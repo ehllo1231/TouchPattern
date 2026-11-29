@@ -35,7 +35,9 @@ var _next_demo_beat := INF
 var _warning_accent := GameGrid.VIOLET
 var state := "ready"
 var offset_ms := 0.0
+var av_offset_ms := 0.0
 var _last_time := -1000.0
+var _last_sound_time := -1000.0
 var _start_seconds := 0.0
 var _session_start_beat := -INF
 var _visual_phase := ""
@@ -62,6 +64,7 @@ var settings_button: Button
 var song_select_button: Button
 var settings_panel := VBoxContainer.new()
 var timing_spin := SpinBox.new()
+var av_sync_spin := SpinBox.new()
 var open_dialog := FileDialog.new()
 
 
@@ -74,6 +77,7 @@ func _ready() -> void:
 	var settings := ConfigFile.new()
 	settings.load(preferences_path)
 	offset_ms = float(settings.get_value("timing", "offset_ms", 0.0))
+	av_offset_ms = clampf(float(settings.get_value("timing", "av_offset_ms", 0.0)), -500.0, 500.0)
 	detailed_judgment = bool(settings.get_value("display", "detailed_judgment", false))
 	hit_vibration.strength_percent = float(settings.get_value("haptics", "strength_percent", 0.0))
 	manual_hit_confirmed.connect(hit_vibration.play)
@@ -278,7 +282,7 @@ func _build_settings() -> void:
 	settings_panel.add_child(vibration_control)
 	var timing_row := HBoxContainer.new()
 	settings_panel.add_child(timing_row)
-	var timing_caption := AppStyle.label("타이밍 보정", 16, AppStyle.MUTED)
+	var timing_caption := AppStyle.label("입력 판정 보정", 16, AppStyle.MUTED)
 	timing_caption.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	timing_caption.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	timing_row.add_child(timing_caption)
@@ -294,6 +298,24 @@ func _build_settings() -> void:
 	var hint := AppStyle.label("입력이 늦으면 + 방향으로 조정하세요.", 13, AppStyle.MUTED)
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	settings_panel.add_child(hint)
+	var sync_row := HBoxContainer.new()
+	settings_panel.add_child(sync_row)
+	var sync_caption := AppStyle.label("음악·화면 싱크", 16, AppStyle.MUTED)
+	sync_caption.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	sync_caption.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	sync_row.add_child(sync_caption)
+	av_sync_spin.min_value = -500
+	av_sync_spin.max_value = 500
+	av_sync_spin.step = 1
+	av_sync_spin.suffix = " ms"
+	av_sync_spin.value = av_offset_ms
+	av_sync_spin.custom_minimum_size = timing_spin.custom_minimum_size
+	av_sync_spin.add_theme_font_size_override("font_size", 16)
+	av_sync_spin.value_changed.connect(_save_av_offset)
+	sync_row.add_child(av_sync_spin)
+	var sync_hint := AppStyle.label("화면이 음악보다 빠르면 +로 조정하세요.", 13, AppStyle.MUTED)
+	sync_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	settings_panel.add_child(sync_hint)
 
 
 func apply_gui_layout(layout: GuiLayout) -> void:
@@ -378,12 +400,13 @@ func _start() -> void:
 		return
 	_reset_session()
 	_last_time = _start_seconds - 0.000001
+	_last_sound_time = _last_time
 	state = "playing"
 	clock.start(stream, _start_seconds, _music_end_seconds(), TouchChart.audio_fade_out_seconds(chart, stream.get_length()))
 	progress.value = clampf(_start_seconds / _run_end_seconds(), 0.0, 1.0) * 100.0
 	menu.hide()
 	input_pad.interactive = not auto_mode
-	_update_phase(_start_seconds)
+	_update_phase(_chart_time(clock.seconds()))
 
 
 func _toggle() -> void:
@@ -398,7 +421,7 @@ func _toggle() -> void:
 			demo_pad.visuals_paused = false
 			input_pad.visuals_paused = false
 			timing_readout.visuals_paused = false
-			_update_phase(clock.seconds())
+			_update_phase(_chart_time(clock.seconds()))
 		_: _start()
 
 
@@ -444,8 +467,7 @@ func _process(_delta: float) -> void:
 	if not _music_finished and clock.audio_finished() and time >= _music_end_seconds():
 		_music_finished = true
 	if not _judging_finished:
-		_advance_gameplay(time)
-		var judge_time := time if auto_mode else time - offset_ms / 1000.0
+		var judge_time := _advance_gameplay(time)
 		var end_seconds := TouchChart.beat_to_seconds(chart, session.end_beat)
 		if judge_time > end_seconds + RhythmSession.WINDOW:
 			# Seal the result at the original judgment deadline, then let the
@@ -461,23 +483,32 @@ func _process(_delta: float) -> void:
 		_finish()
 
 
-func _advance_gameplay(time: float) -> void:
+func _advance_gameplay(audio_time: float) -> float:
+	var chart_time := _chart_time(audio_time)
 	# Select the phrase color before its very first demonstration flash.
-	_update_phase(time)
+	_update_phase(chart_time)
+	var judge_time := chart_time if auto_mode else chart_time - offset_ms / 1000.0
 	if auto_mode:
-		session.auto_play(time)
+		session.auto_play(chart_time)
 	else:
-		session.advance(time - offset_ms / 1000.0)
-	for cell in session.demos_between(_last_time, time):
+		session.advance(judge_time)
+	var demos := session.demos_between(_last_time, chart_time)
+	for cell in demos:
 		demo_pad.flash(cell)
-		if not preview_mode:
+	if not preview_mode:
+		var sound_time := clock.demo_sound_time(audio_time)
+		if sound_time != chart_time or _last_sound_time != _last_time:
+			demos = session.demos_between(_last_sound_time, sound_time)
+		for _cell in demos:
 			note_sounds.play_demo()
-	_last_time = time
+		_last_sound_time = maxf(_last_sound_time, sound_time)
+	_last_time = chart_time
 	_update_stats()
+	return judge_time
 
 
 func _run_end_seconds() -> float:
-	var judgment_end := TouchChart.beat_to_seconds(chart, session.end_beat) + RhythmSession.WINDOW
+	var judgment_end := TouchChart.beat_to_seconds(chart, session.end_beat) + RhythmSession.WINDOW + av_offset_ms / 1000.0
 	if not auto_mode:
 		judgment_end += offset_ms / 1000.0
 	return maxf(0.001, maxf(_music_end_seconds(), judgment_end))
@@ -490,6 +521,11 @@ func _music_end_seconds() -> float:
 func _on_music_finished() -> void:
 	if state == "playing" and not clock.player.playing:
 		_music_finished = true
+
+
+func _chart_time(audio_time: float) -> float:
+	# The linked playtest follows the exact same timeline as the chart maker.
+	return audio_time if preview_mode else audio_time - av_offset_ms / 1000.0
 
 
 func _update_phase(time: float) -> void:
@@ -507,7 +543,7 @@ func _update_phase(time: float) -> void:
 
 func _set_phase(kind: String, phrase_index: int = -1, refresh: bool = false) -> void:
 	if phrase_index < 0 and kind in ["demo", "response"] and session != null:
-		phrase_index = int(session.phase_at(clock.seconds()).index)
+		phrase_index = int(session.phase_at(_chart_time(clock.seconds())).index)
 	if not refresh and _visual_phase == kind and _visual_phrase == phrase_index:
 		return
 	_visual_phase = kind
@@ -560,7 +596,7 @@ func _press(cell: int, event: InputEvent = null) -> void:
 	if auto_mode or state != "playing" or _judging_finished:
 		return
 	# Keep the session's early/late window, including taps just before a phase boundary.
-	var result := session.hit(cell, clock.seconds() - offset_ms / 1000.0)
+	var result := session.hit(cell, _chart_time(clock.seconds()) - offset_ms / 1000.0)
 	if result != "IGNORED" and not preview_mode:
 		note_sounds.play_input()
 	if result in ["PERFECT", "GOOD", "OK"]:
@@ -633,6 +669,16 @@ func _save_offset(value: float) -> void:
 	var settings := ConfigFile.new()
 	settings.load(preferences_path)
 	settings.set_value("timing", "offset_ms", offset_ms)
+	settings.save(preferences_path)
+
+
+func _save_av_offset(value: float) -> void:
+	av_offset_ms = value
+	if state == "paused":
+		_last_time = _chart_time(clock.seconds())
+	var settings := ConfigFile.new()
+	settings.load(preferences_path)
+	settings.set_value("timing", "av_offset_ms", av_offset_ms)
 	settings.save(preferences_path)
 
 

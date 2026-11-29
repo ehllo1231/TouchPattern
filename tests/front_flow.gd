@@ -37,13 +37,59 @@ func key(code: int) -> void:
 	await process_frame
 
 
+func song_index(front: FrontMenu, title: String) -> int:
+	for index in range(front.tracks.size()):
+		if front.tracks[index].title == title:
+			return index
+	return -1
+
+
+func select_song(front: FrontMenu, title: String) -> void:
+	var index := song_index(front, title)
+	check(index >= 0, "Song folder was discovered: " + title)
+	if index < 0:
+		return
+	front.track_scroller.ensure_control_visible(front.track_buttons[index])
+	await process_frame
+	await process_frame
+	await touch(front.track_buttons[index], front.track_buttons[index].size * 0.5)
+	await create_timer(0.42).timeout
+	await process_frame
+
+
+func swipe_songs(front: FrontMenu) -> void:
+	# The headless display reports a touchscreen only in emulation mode.
+	# Android provides this capability natively; keep the app setting intact.
+	var previous_emulation := Input.emulate_touch_from_mouse
+	Input.emulate_touch_from_mouse = true
+	var transform := front.track_scroller.get_global_transform_with_canvas()
+	var start := transform * Vector2(220, 450)
+	var press := InputEventScreenTouch.new()
+	press.position = start
+	press.pressed = true
+	Input.parse_input_event(press)
+	await process_frame
+	for step in range(1, 7):
+		var drag := InputEventScreenDrag.new()
+		drag.position = transform * Vector2(220, 450 - step * 40)
+		drag.relative = transform.basis_xform(Vector2(0, -40))
+		drag.velocity = drag.relative * 30.0
+		Input.parse_input_event(drag)
+		await process_frame
+	var release := InputEventScreenTouch.new()
+	release.position = transform * Vector2(220, 210)
+	release.pressed = false
+	Input.parse_input_event(release)
+	await create_timer(0.45).timeout
+	Input.emulate_touch_from_mouse = previous_emulation
+
+
 func _run() -> void:
 	root.size = Vector2i(540, 960)
-	var bundled := SongLibrary.track(SongLibrary.BUNDLED_TRACK)
+	var bundled := SongLibrary.track("res://Songs/The Descent Loop/The Descent Loop.json")
 	check(str(bundled.error).is_empty() and bundled.title == "The Descent Loop", "The real bundled song and authored chart load on a fresh install")
 	check(OS.get_user_data_dir().replace("\\", "/").ends_with("/TouchPattern"), "Renaming RINNER preserves the existing charts and preferences directory")
-	if FileAccess.file_exists(SongLibrary.SAVED_TRACK):
-		check(SongLibrary.track_path() == SongLibrary.SAVED_TRACK, "The song selection uses the author's latest saved chart")
+	var discovered := SongLibrary.tracks()
 	var app: Control = load("res://scenes/app.tscn").instantiate()
 	root.add_child(app)
 	app.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -54,26 +100,27 @@ func _run() -> void:
 		quit(1)
 		return
 	check(front.screen == "title" and front.title_logo.text == "RINNER" and front.title_touch.text.is_empty() and not front.library_view.visible, "The RINNER title has a whole-screen touch target without a visible Start button")
-	check(front.track_titles.size() == 2 and front.track_titles[0].text == "The Descent Loop" and front.track_titles[1].text == "Electric Dreams" and front.library_view.find_children("*", "Button", true, false).size() == 3, "Song selection contains both playable songs and a back control")
-	for index in range(SongLibrary.SONGS.size()):
-		var bundled_song := SongLibrary.track(str(SongLibrary.SONGS[index].bundled))
-		check(str(bundled_song.error).is_empty() and bundled_song.title == SongLibrary.SONGS[index].title, "Bundled chart and audio are playable for %s" % SongLibrary.SONGS[index].title)
-		if FileAccess.file_exists(str(SongLibrary.SONGS[index].saved)):
-			check(SongLibrary.track_path(index) == SongLibrary.SONGS[index].saved, "Latest saved chart is preferred for %s" % SongLibrary.SONGS[index].title)
+	check(front.track_titles.size() == discovered.size() and front.library_view.find_children("*", "Button", true, false).size() == discovered.size() + 1, "Song selection contains every discovered song and a back control")
+	check(song_index(front, "Electric Dreams") >= 0 and song_index(front, "The Descent Loop") >= 0 and song_index(front, "夜明けごっこ") >= 0, "All three song folders appear without a fixed song list")
+	for song in front.tracks:
+		for chart: Dictionary in song.charts:
+			check(str(chart.error).is_empty() and str(chart.path).begins_with("res://Songs/"), "Chart and audio load from Songs: " + str(chart.name))
 	for dimensions in [Vector2(320, 568), Vector2(360, 800), Vector2(390, 844), Vector2(540, 960), Vector2(768, 1024), Vector2(1100, 900), Vector2(960, 540)]:
 		front.size = dimensions
 		await process_frame
 		var bounds := Rect2(Vector2.ZERO, dimensions).grow(0.1)
-		check(bounds.encloses(front.stage.get_global_rect()) and bounds.encloses(front.title_logo.get_global_rect()) and bounds.encloses(front.track_buttons[0].get_global_rect()) and bounds.encloses(front.track_buttons[1].get_global_rect()), "Title and both song cards fit %dx%d" % [dimensions.x, dimensions.y])
+		check(bounds.encloses(front.stage.get_global_rect()) and bounds.encloses(front.title_logo.get_global_rect()) and bounds.encloses(front.track_scroller.get_global_rect()) and bounds.encloses(front.chart_scroller.get_global_rect()), "Title and scrollable lists fit %dx%d" % [dimensions.x, dimensions.y])
 		check(front.back_button.size.y * front.stage.scale.y >= 44.0, "Navigation remains touchable at %dx%d" % [dimensions.x, dimensions.y])
 	front.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	await process_frame
 	await touch(front.title_touch, Vector2(8, 8))
 	await create_timer(0.42).timeout
 	await process_frame
-	check(front.screen == "songs" and front.library_view.visible and not front.title_touch.visible and not front.track_buttons[0].disabled and not front.track_buttons[1].disabled, "A touch away from the logo opens the song selection without also launching gameplay")
-	await touch(front.track_buttons[0], front.track_buttons[0].size * 0.5)
-	await process_frame
+	check(front.screen == "songs" and front.library_view.visible and not front.title_touch.visible and not front.track_buttons[0].disabled, "A touch away from the logo opens the song selection without also launching gameplay")
+	check(front.track_scroller.get_v_scroll_bar().max_value > front.track_scroller.get_v_scroll_bar().page, "The growing song list scrolls instead of extending beyond the screen")
+	await swipe_songs(front)
+	check(app.current_view == front and front.track_scroller.scroll_vertical > 0 and front.screen == "songs", "A finger swipe scrolls the list without accidentally launching the touched song (scroll=%d, touchscreen=%s)" % [front.track_scroller.scroll_vertical, DisplayServer.is_touchscreen_available()])
+	await select_song(front, "The Descent Loop")
 	check(app.current_view is PlayerView, "Touching the first song opens a real player")
 	var player := app.current_view as PlayerView
 	if player == null:
@@ -98,13 +145,12 @@ func _run() -> void:
 	await process_frame
 	check(app.current_view is FrontMenu and not is_instance_valid(player), "Returning to song selection frees the player and its audio")
 	front = app.current_view as FrontMenu
-	check(front.screen == "songs" and not front._switching and not front.track_buttons[0].disabled and not front.track_buttons[1].disabled, "Returning preserves both playable song choices rather than reopening the title")
+	check(front.screen == "songs" and not front._switching and front.track_buttons.size() == discovered.size(), "Returning reloads every discovered song rather than reopening the title")
 	await key(KEY_ESCAPE)
 	check(front.screen == "title", "Escape returns from song selection to the title")
 	await key(KEY_ENTER)
 	check(front.screen == "songs" and app.current_view is FrontMenu, "Enter opens song selection without consuming the same key as a play action")
-	await touch(front.track_buttons[1], front.track_buttons[1].size * 0.5)
-	await process_frame
+	await select_song(front, "Electric Dreams")
 	player = app.current_view as PlayerView
 	if player == null:
 		quit(1)
@@ -136,12 +182,53 @@ func _run() -> void:
 	await process_frame
 	await process_frame
 	front = app.current_view as FrontMenu
-	check(front != null and front.track_buttons.size() == 2 and front.screen == "songs", "Results return to the complete two-song selection")
+	check(front != null and front.track_buttons.size() == discovered.size() and front.screen == "songs", "Results return to the complete discovered song selection")
 	if front != null:
-		front.track_buttons[1].grab_focus()
+		front.track_buttons[song_index(front, "Electric Dreams")].grab_focus()
 		await process_frame
 		await key(KEY_ENTER)
 		check(app.current_view is PlayerView and app.current_view.chart.title == "Electric Dreams", "Keyboard activation of the second card launches the second song")
+	app._show_front(true)
+	await process_frame
+	await process_frame
+	front = app.current_view as FrontMenu
+	await select_song(front, "夜明けごっこ")
+	check(app.current_view == front and front.screen == "charts" and front.chart_view.visible and not front.library_view.visible and front.chart_buttons.size() == 2, "Touching the song with two charts opens a chart picker without starting gameplay")
+	var song: Dictionary = front.tracks[front.active_track]
+	check(song.charts[0].name == "夜明けごっこ" and song.charts[1].name == "夜明けごっこ(hard)", "The default chart appears first and both file names distinguish the choices")
+	for dimensions in [Vector2(320, 568), Vector2(390, 844), Vector2(960, 540)]:
+		front.size = dimensions
+		await process_frame
+		check(Rect2(Vector2.ZERO, dimensions).grow(0.1).encloses(front.chart_scroller.get_global_rect()), "Chart selection fits %dx%d" % [dimensions.x, dimensions.y])
+	front.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	await process_frame
+	await touch(front.chart_back_button, front.chart_back_button.size * 0.5)
+	await create_timer(0.42).timeout
+	check(front.screen == "songs" and front.track_scroller.scroll_vertical > 0, "The chart picker's back button returns to the song list and retains its scroll position")
+	await select_song(front, "夜明けごっこ")
+	await key(KEY_ESCAPE)
+	check(front.screen == "songs", "Escape returns from charts to songs")
+	await select_song(front, "夜明けごっこ")
+	app._notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)
+	await create_timer(0.42).timeout
+	check(front.screen == "songs", "Android Back returns from charts to songs")
+	await select_song(front, "夜明けごっこ")
+	var standard: Dictionary = front.tracks[front.active_track].charts[0]
+	await touch(front.chart_buttons[0], front.chart_buttons[0].size * 0.5)
+	await process_frame
+	player = app.current_view as PlayerView
+	check(player != null and player.initial_path == standard.path and player.session.notes.size() == int(standard.notes) and player.clock.running, "Touching the default chart starts its exact file, note data, and audio")
+	app._show_front(true)
+	await process_frame
+	await process_frame
+	front = app.current_view as FrontMenu
+	await select_song(front, "夜明けごっこ")
+	var hard: Dictionary = front.tracks[front.active_track].charts[1]
+	await key(KEY_DOWN)
+	check(front.selected_chart == 1 and front.chart_buttons[1].has_focus(), "Keyboard navigation selects the other chart")
+	await key(KEY_ENTER)
+	player = app.current_view as PlayerView
+	check(player != null and player.initial_path == hard.path and player.session.notes.size() == int(hard.notes) and hard.notes != standard.notes and player.clock.running, "Keyboard confirmation starts the hard chart instead of the default chart")
 	app.queue_free()
 	await process_frame
 	var invalid := FrontMenu.new()
@@ -152,6 +239,17 @@ func _run() -> void:
 	invalid.show_library(false)
 	check(not str(invalid.tracks[0].error).is_empty() and invalid.track_buttons[0].disabled, "A missing song shows an error instead of silently launching a different track")
 	invalid.queue_free()
+	await process_frame
+	var empty := FrontMenu.new()
+	empty.theme = AppStyle.make_theme()
+	empty.songs_root = "user://tests/no-such-song-library"
+	root.add_child(empty)
+	empty.size = Vector2(540, 960)
+	empty.show_library(false)
+	await key(KEY_DOWN)
+	await key(KEY_ENTER)
+	check(empty.tracks.is_empty() and empty.track_buttons.is_empty() and empty.screen == "songs", "An empty song library remains usable without an invalid selection or division by zero")
+	empty.queue_free()
 	await process_frame
 	await create_timer(0.15).timeout
 	print("Front flow: %d checks, %d failures" % [checks, failures.size()])

@@ -16,12 +16,19 @@ func check(condition: bool, description: String) -> void:
 
 
 func _run() -> void:
+	var android_latency := SongClock.output_latency_seconds("Android", 0.0, 44100.0)
+	check(absf(android_latency - 0.04644) < 0.00001, "Stock Android uses the duration of its two queued buffers when the driver reports zero")
+	check(is_equal_approx(SongClock.output_latency_seconds("Android", 0.061, 44100.0), 0.061), "Android uses the latency reported by a driver that provides it")
+	check(is_equal_approx(SongClock.output_latency_seconds("WASAPI", 0.02, 48000.0), 0.02) and is_zero_approx(SongClock.output_latency_seconds("Dummy", 0.0, 48000.0)), "The fallback only applies to the Android backend")
 	var result := TouchChart.read(TouchChart.SAMPLE)
 	var stream := TouchChart.load_audio(TouchChart.audio_path(result.chart, TouchChart.SAMPLE))
 	var clock := SongClock.new()
 	root.add_child(clock)
+	check(is_zero_approx(clock.player.volume_db), "Music uses the source audio gain by default")
 	clock.player.volume_db = -70.0
 	clock.start(stream)
+	clock._unreported_latency = android_latency
+	check(is_equal_approx(clock.demo_sound_time(1.0), 1.0 + android_latency), "Demo sound dispatch accounts for its own queued Android output")
 	var previous := clock.seconds()
 	var monotonic := true
 	for frame in range(36):
@@ -56,8 +63,8 @@ func _run() -> void:
 	var fade_pause := clock.seconds()
 	check(is_equal_approx(clock.player.volume_db, -70.0), "Pausing restores the base volume instead of retaining a faded level")
 	clock.resume()
-	await create_timer(0.12).timeout
-	check(clock.running and clock.seconds() > fade_pause and clock.player.volume_db < -70.0, "Resuming continues the same fade-out position")
+	var resumed_gain := clampf((1.5 - fade_pause) / 0.4, 0.0001, 1.0)
+	check(clock.running and is_equal_approx(clock.player.volume_db, -70.0 + linear_to_db(resumed_gain)), "Resuming restores the fade gain at the paused song position")
 	await create_timer(0.5).timeout
 	clock.seconds()
 	check(clock.running and clock.audio_finished() and not clock.player.playing and clock.seconds() > 1.5 and is_equal_approx(clock.player.volume_db, -70.0), "An authored ending stops long audio and continues on a silent clock")

@@ -1,0 +1,103 @@
+extends SceneTree
+
+var checks := 0
+var failures: Array[String] = []
+var fixture := "user://tests/song_library_%d" % OS.get_process_id()
+
+
+func _initialize() -> void:
+	_run.call_deferred()
+
+
+func check(condition: bool, description: String) -> void:
+	checks += 1
+	if not condition:
+		failures.append(description)
+		push_error("FAIL: " + description)
+
+
+func write(path: String, content: String) -> void:
+	DirAccess.make_dir_recursive_absolute(path.get_base_dir())
+	var file := FileAccess.open(path, FileAccess.WRITE)
+	file.store_string(content)
+	file.close()
+
+
+func add_chart(folder: String, filename: String, missing_audio: bool = false, bpm: float = 112.0) -> String:
+	var chart: Dictionary = TouchChart.read(TouchChart.SAMPLE).chart
+	chart.title = "Same title"
+	chart.audio = "missing.mp3" if missing_audio else ProjectSettings.globalize_path("res://assets/audio/first_echo.wav")
+	chart.bpm = bpm
+	var path := fixture.path_join(folder).path_join(filename)
+	write(path, JSON.stringify(chart))
+	return path
+
+
+func find_song(songs: Array[Dictionary], name: String) -> Dictionary:
+	for song in songs:
+		if song.directory.get_file() == name:
+			return song
+	return {}
+
+
+func remove_tree(directory: String) -> void:
+	for file in DirAccess.get_files_at(directory):
+		DirAccess.remove_absolute(directory.path_join(file))
+	for folder in DirAccess.get_directories_at(directory):
+		remove_tree(directory.path_join(folder))
+	DirAccess.remove_absolute(directory)
+
+
+func _run() -> void:
+	check(SongLibrary.tracks(fixture).is_empty(), "A missing Songs folder produces an empty list")
+	var standard_path := add_chart("Shared", "Shared.json")
+	var hard_path := add_chart("Shared", "Shared(hard).json", false, 113.125)
+	add_chart("Other", "Other.JSON")
+	add_chart("Mixed", "Mixed(hard).json")
+	write(fixture.path_join("Mixed/Mixed.json"), "{ broken JSON")
+	add_chart("Broken", "Broken.json", true)
+	write(fixture.path_join("Bad JSON/Bad JSON.json"), "[]")
+	add_chart("Nested/深い", "深い.json")
+	add_chart(".hidden", "hidden.json")
+	write(fixture.path_join("Audio only/music.mp3"), "not a chart")
+	write(fixture.path_join("Shared/readme.txt"), "not a chart")
+	var paths := SongLibrary.chart_paths(fixture)
+	check(paths.size() == 8 and paths.has(standard_path) and paths.has(hard_path), "Discovery finds all JSON charts including uppercase extensions and nested Unicode folders")
+	var songs := SongLibrary.tracks(fixture)
+	check(songs.size() == 6 and find_song(songs, "Audio only").is_empty() and find_song(songs, ".hidden").is_empty(), "One entry is created per chart folder, ignoring audio-only and hidden folders")
+	var shared := find_song(songs, "Shared")
+	check(shared.title == "Shared" and shared.charts.size() == 2, "Two charts in one folder create one song even when the chart titles are identical")
+	check(shared.charts[0].path == standard_path and shared.charts[1].path == hard_path, "The folder-named default chart sorts before a difficulty variant")
+	check(shared.charts[0].name != shared.charts[1].name and is_equal_approx(float(shared.charts[1].bpm), 113.125), "Distinct filenames and each chart's own precise BPM are preserved")
+	check(not find_song(songs, "Other").is_empty(), "Another folder remains another song even when its chart title is the same")
+	check(not str(find_song(songs, "Broken").error).is_empty() and not str(find_song(songs, "Bad JSON").error).is_empty(), "Missing audio and malformed chart data become unavailable entries instead of crashing discovery")
+	var mixed := find_song(songs, "Mixed")
+	check(str(mixed.error).is_empty() and not str(mixed.charts[0].error).is_empty() and str(mixed.charts[1].error).is_empty(), "A valid alternate chart keeps a song selectable when its default chart is broken")
+	add_chart("Added later", "Added later.json")
+	check(SongLibrary.tracks(fixture).size() == songs.size() + 1, "A new song appears on the next scan without code or registry edits")
+	remove_tree(fixture.path_join("Added later"))
+	check(SongLibrary.tracks(fixture).size() == songs.size(), "Removing a song is reflected by the next scan")
+	var front := FrontMenu.new()
+	front.theme = AppStyle.make_theme()
+	front.songs_root = fixture
+	root.add_child(front)
+	front.size = Vector2(540, 960)
+	front.show_library(false)
+	var index := -1
+	for candidate in range(front.tracks.size()):
+		if front.tracks[candidate].directory.get_file() == "Mixed":
+			index = candidate
+	check(index >= 0 and not front.track_buttons[index].disabled, "The mixed-validity song remains selectable in the UI")
+	front.show_charts(index, false)
+	check(front.chart_buttons[0].disabled and not front.chart_buttons[1].disabled, "Only the broken chart is disabled in the chart picker")
+	var launched: Array[String] = []
+	front.play_requested.connect(func(path: String) -> void: launched.append(path))
+	front._play_chart(0)
+	check(launched.is_empty(), "An unavailable chart cannot launch via keyboard or a direct selection")
+	front._play_chart(1)
+	check(launched.size() == 1 and launched[0] == str(mixed.charts[1].path), "The valid alternate launches its own chart path")
+	front.queue_free()
+	await process_frame
+	remove_tree(fixture)
+	print("Song library: %d checks, %d failures" % [checks, failures.size()])
+	quit(0 if failures.is_empty() else 1)

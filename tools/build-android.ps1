@@ -49,7 +49,9 @@ New-Item -ItemType Directory -Force -Path (Split-Path -Parent $OutputPath) | Out
 & $RinnerEngine --headless --path $RinnerRoot --editor --quit
 if ($LASTEXITCODE -ne 0) { throw 'Godot project import failed.' }
 & $RinnerEngine --headless --path $RinnerRoot --script res://tools/sync_songs.gd
-if ($LASTEXITCODE -ne 0) { throw 'Song bundling failed. Check the saved charts and their audio paths.' }
+if ($LASTEXITCODE -ne 0) { throw 'Song bundling failed. Check the JSON charts and audio paths under Songs.' }
+& $RinnerEngine --headless --path $RinnerRoot --editor --quit
+if ($LASTEXITCODE -ne 0) { throw 'Song audio import failed.' }
 & $RinnerEngine --headless --path $RinnerRoot --export-debug Android $OutputPath
 if ($LASTEXITCODE -ne 0) { throw 'Android export failed. Check the Android SDK and Java SDK paths in Godot Editor Settings.' }
 $RinnerApk = Get-Item $OutputPath

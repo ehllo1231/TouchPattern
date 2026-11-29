@@ -44,7 +44,10 @@ func _run() -> void:
 		await process_frame
 		await process_frame
 		var bounds := Rect2(Vector2.ZERO, dimensions).grow(0.1)
-		check(bounds.encloses(player.stage.get_global_rect()) and bounds.encloses(card.get_global_rect()), "Stage and expanded menu fit %dx%d" % [dimensions.x, dimensions.y])
+		var menu_bounds := player.menu_scroller.get_global_rect()
+		var card_bounds := card.get_global_rect()
+		check(bounds.encloses(player.stage.get_global_rect()) and bounds.encloses(menu_bounds) and player.menu_scroller.clip_contents, "Stage and scrollable menu stay within %dx%d" % [dimensions.x, dimensions.y])
+		check(card_bounds.position.x >= menu_bounds.position.x and card_bounds.end.x <= menu_bounds.end.x and menu_bounds.encloses(player.start_button.get_global_rect()), "Expanded settings fit horizontally and keep Start visible at %dx%d" % [dimensions.x, dimensions.y])
 		check(player.input_pad.cell_rect(0).size.x * player.stage.scale.x >= 44.0, "Touch targets stay at least 44 pixels at %dx%d" % [dimensions.x, dimensions.y])
 		check(player.start_button.size.y * player.menu_surface.scale.y >= 42.0 and player.hud.pause_button.size.y * player.stage.scale.y >= 42.0, "Menu and pause targets stay touchable at %dx%d" % [dimensions.x, dimensions.y])
 		player.settings_panel.hide()

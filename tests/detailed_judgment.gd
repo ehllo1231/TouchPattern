@@ -66,15 +66,16 @@ func _run() -> void:
 	player.clock._paused_seconds = first + player.offset_ms / 1000.0 + 0.0234
 	player._press(int(player.session.notes[0].cell))
 	check(player.session.score == 1000 and player.session.counts.PERFECT == 1, "Displaying details retains the original judgment and score")
-	check(player.timing_readout.visible and player.timing_readout.value_label.text == "+23.4" and player.timing_readout.direction_label.text == "LATE" and absf(player.timing_readout.error_ms - 23.4) < 0.000001, "A late hit displays the compensated judgment offset with a plus sign")
+	var label := player.timing_readout.value_label
+	check(player.timing_readout.visible and label.text == "SLOW +23ms" and label.get_theme_color("font_color").is_equal_approx(Color("ff7886")), "A late hit displays its rounded, compensated offset in red")
 	var second := float(player.session.notes[1].time)
 	player.clock._paused_seconds = second + player.offset_ms / 1000.0 - 0.0724
 	player._press(int(player.session.notes[1].cell))
-	check(player.session.score == 1700 and player.session.counts.GOOD == 1 and player.timing_readout.value_label.text == "−72.4" and player.timing_readout.direction_label.text == "EARLY", "An early hit displays a minus sign and retains GOOD scoring")
+	check(player.session.score == 1700 and player.session.counts.GOOD == 1 and label.text == "FAST -72ms" and label.get_theme_color("font_color").is_equal_approx(Color("80b9ff")), "An early hit displays its signed offset in blue and retains GOOD scoring")
 	var readout := player.timing_readout.get_global_rect()
 	var demo := player.demo_pad.get_global_rect()
 	check(readout.end.y <= demo.position.y and is_equal_approx(readout.get_center().x, demo.get_center().x), "The readout sits centered above the demo grid")
-	check(player.timing_readout.mouse_filter == Control.MOUSE_FILTER_IGNORE, "The feedback layer cannot intercept input")
+	check(player.timing_readout.mouse_filter == Control.MOUSE_FILTER_IGNORE and label.mouse_filter == Control.MOUSE_FILTER_IGNORE, "The feedback layer cannot intercept input")
 	player._pause()
 	var alpha := player.timing_readout.modulate.a
 	await create_timer(0.85).timeout
@@ -86,11 +87,11 @@ func _run() -> void:
 	await create_timer(0.35).timeout
 	player._judged("GOOD", 1, 72.4)
 	await create_timer(0.5).timeout
-	check(player.timing_readout.visible and player.timing_readout.value_label.text == "+72.4", "A new input replaces the old readout without an older fade hiding it")
+	check(player.timing_readout.visible and label.text == "SLOW +72ms", "A new input replaces the old readout without an older fade hiding it")
 	player._judged("PERFECT", 0, -0.001)
-	check(player.timing_readout.value_label.text == "+0.0" and player.timing_readout.direction_label.text == "ON TIME", "Near-zero errors do not show a misleading negative zero")
+	check(label.text == "ON TIME 0ms" and label.get_theme_color("font_color").is_equal_approx(AppStyle.TEXT), "An offset that rounds to zero uses neutral text")
 	player._judged("MISS", 0, 0.0)
-	check(player.timing_readout.value_label.text == "—" and player.timing_readout.direction_label.text == "NO TIMING" and not player.timing_readout.has_timing, "MISS does not invent a zero-ms hit or repeat a grade outside the tile")
+	check(not player.timing_readout.visible and label.text.is_empty() and player.input_pad.feedback.kinds[0] == "MISS", "MISS clears the timing readout and stays visible on the tile")
 	player.detailed_judgment_check.button_pressed = false
 	check(not player.detailed_judgment and not player.timing_readout.visible, "Turning the option off clears the current detail immediately")
 	player._judged("OK", 0, 123.4)
@@ -116,6 +117,30 @@ func _run() -> void:
 	check(player.menu_scroller.get_global_rect().encloses(player.song_select_button.get_global_rect()), "A small phone can scroll to the song selection control")
 	player._show_menu()
 	check(player.menu_scroller.scroll_vertical == 0, "Opening the menu resets its scroll position")
+	player._show_settings()
+	player.menu_scroller.ensure_control_visible(player.av_sync_spin)
+	await process_frame
+	check(player.menu_scroller.get_global_rect().encloses(player.av_sync_spin.get_global_rect()), "A small phone can scroll to the audio-visual adjustment")
+	player.av_sync_spin.value = 80.0
+	settings.load(preferences)
+	check(float(settings.get_value("timing", "av_offset_ms")) == 80.0 and float(settings.get_value("timing", "offset_ms")) == 37.0, "Screen synchronization persists separately from manual input timing")
+	player.queue_free()
+	await process_frame
+	player = make_player()
+	check(player.av_sync_spin.value == 80.0 and player.offset_ms == 37.0, "Restart loads both saved adjustments")
+	player._start()
+	player.clock.pause()
+	var demo_time := TouchChart.beat_to_seconds(player.chart, float(player.chart.phrases[0].show_beat))
+	player.clock._paused_seconds = demo_time + 0.04
+	player._process(0.0)
+	check(not player.demo_pad.emphasis and player.demo_pad._glow[0] == 0.0, "An 80 ms compensation holds back demo activation and its first flash")
+	player.clock._paused_seconds = demo_time + 0.081
+	player._process(0.0)
+	check(player.demo_pad.emphasis and player.demo_pad._glow[0] > 0.0, "Demo activation and the note flash use the same corrected audio time")
+	var target: Dictionary = player.session.notes[0]
+	player.clock._paused_seconds = float(target.time) + 0.080 + 0.037
+	player._press(int(target.cell))
+	check(player.session.score == 1000 and player.timing_readout.value_label.text == "ON TIME 0ms", "Input is judged against the adjusted chart time plus the separate input correction")
 	player.queue_free()
 	await process_frame
 	await create_timer(0.15).timeout

@@ -4,7 +4,7 @@
 
 스택은 **Godot 4.7.2 Standard + GDScript**입니다. .NET 버전은 필요하지 않습니다.
 
-[타이틀](docs/screenshots/title.png) · [곡 선택](docs/screenshots/song-select.png) · [보라 시범](docs/screenshots/player.png) · [청록 플레이](docs/screenshots/response.png) · [타일 판정](docs/screenshots/judgments.png) · [채보 메이커](docs/screenshots/chart-maker.png)
+[타이틀](docs/screenshots/title.png) · [곡 선택](docs/screenshots/song-select.png) · [채보 선택](docs/screenshots/chart-select.png) · [보라 시범](docs/screenshots/player.png) · [청록 플레이](docs/screenshots/response.png) · [타일 판정](docs/screenshots/judgments.png) · [채보 메이커](docs/screenshots/chart-maker.png)
 
 ## 다른 PC에서 개발
 
@@ -15,15 +15,15 @@ git clone https://github.com/ehllo1231/TouchPattern.git
 cd TouchPattern
 ```
 
-Windows에서는 `start-game.cmd` 또는 `start-chart-maker.cmd`를 실행하면 필요한 Godot 엔진을 자동으로 준비합니다. 에디터로 개발하려면 준비된 `.tools/Godot_v4.7.2-stable_win64.exe`로 `project.godot`를 여세요. 두 곡의 채보·음원과 폰트는 저장소에 포함되어 있습니다. 엔진·내보내기 템플릿(`.tools/`), 가져오기 캐시(`.godot/`), APK 등 빌드 결과(`builds/`)는 Git에서 제외하고 PC마다 다시 만듭니다. Android 빌드는 아래 안내대로 SDK/JDK를 각 PC에 설정해야 합니다.
+Windows에서는 `start-game.cmd` 또는 `start-chart-maker.cmd`를 실행하면 필요한 Godot 엔진을 자동으로 준비합니다. 에디터로 개발하려면 준비된 `.tools/Godot_v4.7.2-stable_win64.exe`로 `project.godot`를 여세요. `Songs/`의 채보·음원과 폰트는 저장소에 포함되어 있습니다. 엔진·내보내기 템플릿(`.tools/`), 가져오기 캐시(`.godot/`), APK 등 빌드 결과(`builds/`)는 Git에서 제외하고 PC마다 다시 만듭니다. Android 빌드는 아래 안내대로 SDK/JDK를 각 PC에 설정해야 합니다.
 
-이미 복제한 PC에서는 작업 전에 `git pull --ff-only`로 최신 변경을 받고, 작업을 마치면 커밋·푸시합니다. 직접 만든 곡은 저장 창에서 저장소 안의 `Songs/` 같은 폴더를 선택해 채보 JSON과 음원을 함께 커밋하세요. 기존 `user://charts/`에 저장한 두 기본 곡의 수정본은 아래 명령으로 최신 채보·음원을 `assets/`에 반영한 뒤 함께 커밋할 수 있습니다. 원본 저장 채보는 유지되며 음원 경로만 다른 PC에서도 쓸 수 있는 상대 경로로 바뀝니다.
+이미 복제한 PC에서는 작업 전에 `git pull --ff-only`로 최신 변경을 받고, 작업을 마치면 커밋·푸시합니다. 곡은 `Songs/곡 이름/` 폴더에 음원과 채보 JSON을 함께 보관합니다. 폴더 하나가 곡 하나이며, 같은 폴더에 여러 JSON을 두면 그 곡의 채보 선택지가 됩니다. 각 JSON의 `audio`는 같은 폴더의 MP3·OGG·WAV 파일 이름을 가리키도록 저장하세요. 직접 만든 곡도 같은 방식으로 함께 커밋하면 게임을 다시 실행했을 때 자동으로 목록에 나타납니다. 아래 명령은 `Songs/`의 모든 채보·음원 연결을 확인하고, 음원이 외부에 있으면 해당 곡 폴더로 복사합니다.
 
 ```bat
 .tools\Godot_v4.7.2-stable_win64_console.exe --headless --path . --script res://tools/sync_songs.gd
 ```
 
-이전에 작업하던 PC에 `user://charts/` 저장본이 남아 있으면 게임은 그 저장본을 우선 사용합니다. 다른 PC에서 수정한 채보를 이어서 편집할 때는 메이커에서 저장소의 `assets/charts/` 파일을 직접 여세요. 음량·타이밍 보정 같은 개인 설정은 PC마다 따로 저장됩니다.
+게임과 APK는 `Songs/`에서 곡 목록을 자동으로 만듭니다. 채보를 이어서 편집할 때는 메이커에서 해당 곡 폴더의 JSON을 직접 열어 저장하세요. 예전 `user://charts/` 저장본은 보존하지만 곡 목록에는 자동으로 추가되지 않습니다. 필요한 저장본은 음원과 함께 `Songs/`의 곡 폴더로 옮겨 주세요. 음량·타이밍 보정 같은 개인 설정은 PC마다 따로 저장됩니다.
 
 ## Windows에서 실행
 
@@ -66,12 +66,12 @@ godot --path . -- --chart /absolute/path/song.json
 ## Android APK
 
 - **빌드:** `build-android.cmd`를 실행하면 `builds/android/RINNER-debug.apk`를 만듭니다.
-- 빌드할 때 PC에 저장된 두 곡의 최신 채보·음원을 프로젝트의 포함 파일에 동기화합니다. 메이커에서 저장한 편집 내용도 다음 APK에 반영되며, 원본 저장 채보는 수정하지 않습니다.
+- 빌드할 때 `Songs/` 전체의 채보·음원 연결을 확인하고 모든 곡과 채보를 포함합니다. 메이커에서 해당 JSON을 열어 저장한 편집 내용과 새로 추가한 곡도 다음 APK에 반영됩니다. 앱에서도 폴더를 읽어 같은 곡 목록과 채보 선택 화면을 구성합니다.
 - Android SDK와 Java SDK 경로는 Godot의 **Editor Settings → Export → Android**에서 설정합니다. 현재 PC의 기존 SDK/JDK 설정을 사용합니다.
 - 첫 빌드에 내보내기 템플릿이 없으면 공식 Godot 4.7.2 템플릿을 내려받아 SHA512를 검증하고, Android 템플릿만 `.tools/export_templates`에 보관합니다.
 - APK는 휴대폰 설치용 **디버그 서명 빌드**이며 ARM 32/64비트, Android 7.0 이상을 지원합니다. 곡·채보·폰트를 포함하므로 PC의 Downloads 폴더나 외부 음원 없이 플레이할 수 있습니다.
 - 휴대폰으로 APK를 복사한 뒤 파일을 열어 설치합니다. 설치 앱에서 요청하면 해당 앱의 **알 수 없는 앱 설치 허용**을 켭니다.
-- Android 뒤로가기는 플레이 중 일시정지/재개, 곡 선택에서는 타이틀 복귀로 동작합니다. PC 전용 채보 파일 열기·메이커 실행 메뉴는 모바일에서 숨깁니다.
+- Android 뒤로가기는 플레이 중 일시정지/재개, 채보 선택에서는 곡 선택, 곡 선택에서는 타이틀 복귀로 동작합니다. PC 전용 채보 파일 열기·메이커 실행 메뉴는 모바일에서 숨깁니다.
 - 에뮬레이터 검증용 x86_64 빌드는 별도 `Android Emulator` 프리셋을 사용합니다. 휴대폰에는 `RINNER-debug.apk`를 설치하세요.
 
 현재 APK의 빌드·서명(v2/v3)·포함 리소스를 검증했고, APK에서 추출한 실제 게임 콘텐츠도 데스크톱에서 정상 로드했습니다. 이 PC의 Android 에뮬레이터에서는 SwiftShader의 `GL_MAX_FRAGMENT_UNIFORM_VECTORS` 오류로 화면 렌더링 검증을 완료하지 못했습니다([Godot 관련 이슈](https://github.com/godotengine/godot/issues/109550)). 실제 휴대폰에서의 플레이·입력·오디오 지연 검증은 별도로 필요합니다.
@@ -83,10 +83,10 @@ godot --headless --path . --export-debug Android builds/android/RINNER-debug.apk
 ## 플레이
 
 1. **RINNER 타이틀**에서 화면 어디든 터치하거나 클릭합니다. 별도의 Start 버튼은 없습니다. PC에서는 Enter 또는 Space도 사용할 수 있습니다.
-2. **곡 선택**에서 `The Descent Loop` 또는 `Electric Dreams` 카드를 누르면 선택한 곡을 바로 플레이합니다. 두 카드를 세로로 배치하며 BPM·길이·패턴 수는 실제 채보와 음원에서 읽습니다. PC에서는 Tab/방향키로 카드에 초점을 옮긴 뒤 Enter로 선택할 수도 있습니다. 뒤로가기 또는 Esc로 타이틀에 돌아갈 수 있습니다.
-3. 일시정지·결과 메뉴의 **곡 선택으로**를 누르면 음악과 플레이어를 정리하고 곡 선택 화면으로 돌아갑니다.
+2. **곡 선택**에서 `Songs/`의 곡 폴더를 이름순으로 표시합니다. 목록을 위아래로 스크롤하고 카드를 누르세요. 채보가 하나면 바로 플레이하고, 여러 개면 **채보 선택** 화면에서 파일 이름·BPM·패턴 수·노트 수를 보고 고를 수 있습니다. 폴더와 이름이 같은 JSON을 먼저 표시하며, 나머지는 파일 이름순으로 정렬합니다. PC에서는 Tab/방향키로 카드에 초점을 옮긴 뒤 Enter로 선택할 수도 있습니다.
+3. 뒤로가기 또는 Esc는 채보 선택 → 곡 선택 → 타이틀 순으로 돌아갑니다. 일시정지·결과 메뉴의 **곡 선택으로**를 누르면 음악과 플레이어를 정리하고 새로 읽은 곡 목록으로 돌아갑니다.
 
-현재 곡 목록에는 **The Descent Loop**, **Electric Dreams** 두 곡을 표시합니다. `user://charts/`에 각 곡의 저장 채보가 있으면 최신 편집본을 사용하고, 없으면 프로젝트에 포함한 채보·MP3를 사용합니다. 두 곡 모두 APK에 포함되므로 모바일에서도 외부 파일 없이 선택할 수 있습니다. 게임 이름을 바꾸어도 기존 TouchPattern 사용자 폴더를 유지하므로 채보·음량·타이밍 보정 설정은 그대로 사용할 수 있습니다.
+현재는 **Electric Dreams**, **The Descent Loop**, **夜明けごっこ** 세 곡을 읽으며, `夜明けごっこ`에는 기본·hard 채보가 있습니다. JSON이 없는 폴더는 목록에서 제외하고, 손상된 채보나 음원이 없는 채보는 오류를 표시해 선택을 막습니다. 한 곡에 정상 채보와 오류 채보가 함께 있으면 정상 채보를 계속 고를 수 있습니다. 모든 곡과 채보는 APK에 포함되므로 모바일에서도 외부 파일 없이 선택할 수 있습니다. 게임 이름을 바꾸어도 기존 TouchPattern 사용자 폴더를 유지하므로 개인 설정과 이전 저장 채보는 보존됩니다.
 
 | | 왼쪽 | 오른쪽 |
 |---|---|---|
@@ -104,8 +104,9 @@ godot --headless --path . --export-debug Android builds/android/RINNER-debug.apk
 - 판정은 입력한 **타일 안**에만 잠깐 나타납니다. PERFECT는 청록색 체크와 확산, GOOD은 하늘색 링, OK는 연한 금색 링, MISS는 분홍색 모서리로 구분합니다. 같은 타일의 새 판정은 이전 효과를 교체하며, 모든 판정은 0.44초 이내에 사라집니다.
 - 상단에는 점수, 콤보, 얇은 진행 게이지와 일시정지 아이콘만 표시합니다. **다시 시작 / 채보 열기 / 메이커 / 소리·타이밍 설정**은 일시정지 메뉴에서 사용할 수 있습니다. 결과와 정확도는 곡이 끝난 뒤 메뉴에서 확인합니다.
 - 마지막 패턴의 판정 유예 시간이 끝나면 입력과 점수를 확정하고, 남은 음악은 끝까지 재생한 뒤 결과를 표시합니다. 반대로 채보가 음원보다 길면 음악이 끝난 뒤 무음 상태로 시범·재현과 노트 효과음을 계속 진행합니다. 진행 게이지는 음원과 채보 중 더 긴 전체 플레이 구간을 기준으로 움직입니다. 후주나 무음 구간에서도 일시정지·재개·다시 시작할 수 있습니다.
-- **타이밍 보정:** 일시정지 메뉴의 **소리 · 타이밍 설정**에서 조절합니다. 입력이 지속적으로 늦게 판정되면 + 방향으로 조정합니다. 노트 판정에 적용되며 변경 즉시 사용자 폴더에 저장됩니다.
-- **상세 판정 보기:** 일시정지 메뉴의 **소리 · 타이밍 설정**에서 켭니다. 시범 그리드 바로 위에 `−23.4 ms`(빠름/EARLY), `+23.4 ms`(늦음/LATE)처럼 현재 입력의 판정 오차를 소수점 한 자리까지 표시합니다. 중앙 기준선과 작은 마커로 방향을 보여 주고 0.75초 안에 사라집니다. 새 입력은 이전 표시를 교체합니다. 기본값은 꺼짐이며 설정은 저장됩니다. 표시값은 기존 타이밍 보정이 적용된 판정 결과를 사용하며 점수·판정 기준은 바꾸지 않습니다. 매칭된 입력이 없는 MISS는 `— ms`로 표시합니다.
+- **음악·화면 싱크**는 일시정지 메뉴의 **소리 · 타이밍 설정**에서 조절합니다. 화면의 시범이 음악보다 먼저 보이면 + 방향, 느리면 − 방향으로 조정합니다. 시범과 재현 표시, 판정 기준 시점이 함께 이동합니다. Godot의 Android 오디오 드라이버가 출력 지연을 보고하지 않으면 게임이 먼저 버퍼 지연을 추정하며, 설정의 0ms는 그 기본값을 뜻합니다.
+- **입력 판정 보정**은 같은 메뉴에서 조절합니다. 화면과 음악이 맞는데도 입력이 지속적으로 늦게 판정되면 + 방향으로 조정합니다. 두 보정값은 기기의 사용자 폴더에 각각 저장됩니다.
+- **상세 판정 보기**는 일시정지 메뉴의 **소리 · 타이밍 설정**에서 켭니다. 시범 그리드 위에 보정된 입력 오차를 1ms 단위로 반올림해 한 줄로 표시합니다. 빠르면 파란색 `FAST -5ms`, 늦으면 빨간색 `SLOW +40ms`, 0ms로 반올림되면 밝은 회색 `ON TIME 0ms`가 표시됩니다. 표시는 0.75초 안에 사라지며 새 입력이 이전 표시를 교체합니다. MISS는 타일 안에 표시됩니다. 기본값은 꺼짐이며 설정은 저장됩니다.
 - **박수 소리:** 시범 노트, 재현 구간의 실제 입력, AUTO 연주에 짧은 박수가 나옵니다. 메이커에서는 **구간 듣기·연속 듣기 옆의 박수 소리**를 켜면 시범과 재현 모두에 적용됩니다. 옆의 **음량 슬라이더(0~100%)**는 음악 음량을 바꾸지 않고 박수만 실시간으로 조절합니다. 0%는 무음입니다. 플레이어에서는 일시정지 메뉴의 **소리 · 타이밍 설정 → 노트 효과음**에서 켜짐과 음량을 조절합니다. 설정은 저장되며 창에 다시 돌아오면 다른 창에서 바꾼 값도 반영됩니다. 동시치기는 한 번의 박수로 합치고, 일시정지·직접 정지·재시작 시 남은 소리를 끊습니다. 에디터의 구간이 자연스럽게 끝날 때는 마지막 박수가 마저 재생됩니다.
 
 개발·테스트용 샘플 **First Echo**도 유지합니다. 직접 합성한 112 BPM, 약 37.5초 곡으로, 8개 패턴과 42개 정답 노트에 쉼표·엇박자·동시치기가 포함됩니다. `--chart res://assets/charts/first_echo.json`처럼 채보를 직접 지정하면 타이틀을 거치지 않고 플레이어를 엽니다.
@@ -169,10 +170,10 @@ godot --headless --path . --export-debug Android builds/android/RINNER-debug.apk
 - `scripts/core/note_sounds.gd`, `note_sound_config.gd`: 교체 가능한 노트 효과음과 설정
 - `scripts/ui/player_view.gd`: 플레이어
 - `scripts/ui/gui_editor.gd`, `gui_layout.gd`, `assets/ui/gui_layout.tres`: 실제 화면 미리보기, 그리드 크기 편집·저장과 게임 적용
-- `scripts/app.gd`, `scripts/ui/front_menu.gd`: 타이틀 → 곡 선택 → 플레이 → 곡 선택 화면 전환
+- `scripts/app.gd`, `scripts/ui/front_menu.gd`: 타이틀 → 스크롤 곡 목록 → 채보 선택 → 플레이 → 곡 선택 화면 전환
 - `scripts/ui/front_artwork.gd`: 보라·청록 루프 문양과 곡 카드의 벡터 아트
-- `scripts/ui/song_library.gd`: 두 곡의 목록, 기존 저장 채보 우선 사용, 실제 곡 정보·음원 검증
-- `tools/sync_songs.gd`: APK 빌드 전 최신 저장 채보와 음원을 프로젝트에 동기화
+- `scripts/ui/song_library.gd`: `Songs/` 자동 탐색, 폴더별 곡·채보 묶기, 실제 곡 정보·음원 검증
+- `tools/sync_songs.gd`: APK 빌드 전 모든 채보·음원 연결 확인 및 외부 음원의 곡 폴더 복사
 - `scripts/ui/game_grid.gd`, `game_tile.gdshader`: 플레이어 전용 동일 규격 그리드와 보라/청록 타일. 공용 `grid_pad.gd` 및 메이커의 표시는 유지
 - `scripts/ui/tile_feedback.gd`: 타일 내부 판정, 체크·링·모서리 효과. 입력과 판정 시계에는 관여하지 않음
 - `scripts/ui/game_hud.gd`, `pause_icon.gd`: 점수·콤보·진행률·일시정지
@@ -190,6 +191,7 @@ godot --headless --max-fps 120 --path . --script tests/player_ui.gd
 godot --headless --max-fps 120 --path . --script tests/gui_editor.gd
 godot --headless --max-fps 120 --path . --script tests/two_beat_patterns.gd
 godot --headless --max-fps 120 --path . --script tests/front_flow.gd
+godot --headless --max-fps 120 --path . --script tests/song_library.gd
 godot --headless --max-fps 120 --path . --script tests/bpm_precision.gd
 godot --headless --max-fps 120 --path . --script tests/bpm_detection.gd
 godot --headless --max-fps 120 --path . --script tests/detailed_judgment.gd

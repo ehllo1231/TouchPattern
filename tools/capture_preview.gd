@@ -19,12 +19,18 @@ func _capture() -> void:
 	if phase_index >= 0 and phase_index + 1 < args.size():
 		phase = args[phase_index + 1]
 	var app: Node = load("res://scenes/app.tscn").instantiate()
-	app.skip_frontend = phase not in ["title", "songs"]
+	app.skip_frontend = phase not in ["title", "songs", "charts"]
 	root.add_child(app)
 	for frame in range(12):
 		await process_frame
-	if app.get_child(0) is FrontMenu and phase == "songs":
-		app.get_child(0).show_library(false)
+	if app.get_child(0) is FrontMenu and phase in ["songs", "charts"]:
+		var front := app.get_child(0) as FrontMenu
+		front.show_library(false)
+		if phase == "charts":
+			for index in range(front.tracks.size()):
+				if front.tracks[index].charts.size() > 1:
+					front.show_charts(index, false)
+					break
 	if app.get_child(0) is PlayerView and phase != "ready":
 		var player := app.get_child(0) as PlayerView
 		player._start()

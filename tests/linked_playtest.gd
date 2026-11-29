@@ -48,6 +48,7 @@ func run() -> void:
 	maker._refresh()
 	maker._toggle_note(0, 1)
 	maker.playtest.offset_ms = 0.0
+	game.av_offset_ms = 80.0
 	maker._listen()
 	check(maker.chart_path.is_empty() and game.state == "playing" and game.session == maker._preview_session and game.session.notes.size() == 1, "Section listening starts the visible game from the unsaved selected section")
 	at_beat(maker, 4.0)

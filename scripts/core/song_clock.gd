@@ -1,11 +1,17 @@
 class_name SongClock
 extends Node
 
+# Godot 4.7's Android OpenSL driver queues two 1024-frame buffers and
+# reports zero output latency. Their duration estimates the queued audio;
+# the phone's mixer, speaker, and Bluetooth can add more delay.
+const ANDROID_QUEUED_FRAMES := 2 * 1024
+
 var player := AudioStreamPlayer.new()
 var running := false
 var _origin_usec := 0
 var _origin_seconds := 0.0
 var _output_latency := 0.0
+var _unreported_latency := 0.0
 var _last_seconds := 0.0
 var _finished_usec := 0
 var _finished_seconds := 0.0
@@ -13,15 +19,19 @@ var _paused_seconds := 0.0
 var _audio_end_seconds := 0.0
 var _fade_seconds := 0.0
 var _cuts_audio_early := false
-var _normal_volume_db := -5.0
+var _normal_volume_db := 0.0
 var _volume_modified := false
 
 
 func _ready() -> void:
 	add_child(player)
-	player.volume_db = -5.0
-	_normal_volume_db = player.volume_db
 	player.finished.connect(_on_finished)
+
+
+static func output_latency_seconds(driver: String, reported: float, mix_rate: float) -> float:
+	if driver == "Android" and reported <= 0.0 and mix_rate > 0.0:
+		return ANDROID_QUEUED_FRAMES / mix_rate
+	return maxf(0.0, reported)
 
 
 func start(stream: AudioStream, from_seconds: float = 0.0, audio_end_seconds: float = -1.0, fade_seconds: float = 0.0) -> void:
@@ -33,7 +43,9 @@ func start(stream: AudioStream, from_seconds: float = 0.0, audio_end_seconds: fl
 	_audio_end_seconds = clampf(audio_end_seconds if audio_end_seconds >= 0.0 else stream.get_length(), 0.0, stream.get_length())
 	_fade_seconds = minf(maxf(0.0, fade_seconds), _audio_end_seconds)
 	_cuts_audio_early = _audio_end_seconds < stream.get_length() - 0.000001
-	_output_latency = AudioServer.get_output_latency()
+	var reported_latency := AudioServer.get_output_latency()
+	_output_latency = output_latency_seconds(AudioServer.get_driver_name(), reported_latency, AudioServer.get_mix_rate())
+	_unreported_latency = _output_latency - maxf(0.0, reported_latency)
 	_last_seconds = _origin_seconds - _output_latency
 	_finished_usec = 0
 	_finished_seconds = 0.0
@@ -72,6 +84,12 @@ func seconds() -> float:
 
 func audio_finished() -> bool:
 	return _finished_usec > 0 and not player.playing
+
+
+func demo_sound_time(audible_time: float) -> float:
+	# Keep demo claps on the original enqueue timeline. They travel through
+	# the same Android audio queue as the music after they are triggered.
+	return audible_time + _unreported_latency if running and not audio_finished() else audible_time
 
 
 func _on_finished() -> void:

@@ -86,7 +86,9 @@ func _run() -> void:
 	var cancelled := BpmDetector.new()
 	cancelled.cancel()
 	check(cancelled.analyze(clicks(120.0)).error == "cancelled", "Cancellation stops offline decoding")
-	for chart_path in [TouchChart.SAMPLE, "res://assets/charts/electric_dreams.json", "res://assets/charts/the_descent_loop.json"]:
+	var bundled_paths := SongLibrary.chart_paths()
+	bundled_paths.append(TouchChart.SAMPLE)
+	for chart_path in bundled_paths:
 		var chart: Dictionary = TouchChart.read(chart_path).chart
 		var started := Time.get_ticks_msec()
 		var result := BpmDetector.new().analyze(TouchChart.load_audio(TouchChart.audio_path(chart, chart_path)))

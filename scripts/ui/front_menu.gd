@@ -7,17 +7,29 @@ const DESIGN_SIZE := Vector2(540, 960)
 const BACKDROP_SHADER = preload("res://scripts/ui/game_backdrop.gdshader")
 
 var initial_chart := ""
+var songs_root := SongLibrary.ROOT
 var screen := "title"
 var tracks: Array[Dictionary] = []
 var track_buttons: Array[Button] = []
+var chart_buttons: Array[Button] = []
 var stage := Control.new()
 var title_view := Control.new()
 var library_view := Control.new()
+var chart_view := Control.new()
+var track_scroller := ScrollContainer.new()
+var chart_scroller := ScrollContainer.new()
+var track_list := VBoxContainer.new()
+var chart_list := VBoxContainer.new()
 var title_touch := Button.new()
 var back_button := Button.new()
+var chart_back_button := Button.new()
 var title_logo: Label
+var chart_song_title: Label
+var chart_count: Label
 var track_titles: Array[Label] = []
 var selected_track := 0
+var selected_chart := 0
+var active_track := -1
 var _switching := false
 var _transition: Tween
 
@@ -34,17 +46,22 @@ func _ready() -> void:
 	stage.name = "FrontStage"
 	stage.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(stage)
-	for view in [title_view, library_view]:
+	for view in [title_view, library_view, chart_view]:
 		view.size = DESIGN_SIZE
 		view.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		stage.add_child(view)
 	if initial_chart.is_empty():
-		tracks = SongLibrary.tracks()
+		tracks = SongLibrary.tracks(songs_root)
 	else:
-		tracks.append(SongLibrary.track(initial_chart))
+		var entry := SongLibrary.track(initial_chart)
+		var charts: Array[Dictionary] = [entry.duplicate()]
+		entry["charts"] = charts
+		tracks.append(entry)
 	_build_title()
 	_build_library()
+	_build_chart_picker()
 	library_view.hide()
+	chart_view.hide()
 	# The title's entire viewport is a touch target, including tall/wide margins.
 	_flat_button(title_touch)
 	add_child(title_touch)
@@ -69,34 +86,63 @@ func _build_title() -> void:
 
 
 func _build_library() -> void:
-	_flat_button(back_button)
-	back_button.position = Vector2(20, 25)
-	back_button.size = Vector2(80, 80)
-	back_button.text = "‹"
+	_build_header(library_view, back_button, "곡 선택", go_back)
 	back_button.tooltip_text = "타이틀로"
-	back_button.add_theme_font_size_override("font_size", 36)
-	back_button.add_theme_color_override("font_color", Color("c0b3d2"))
-	back_button.pressed.connect(show_title)
-	library_view.add_child(back_button)
-	_label(library_view, "RINNER", Rect2(150, 45, 240, 40), 20, Color("d7c8e9"), 5, 350)
-	_label(library_view, "곡 선택", Rect2(44, 154, 452, 54), 34, Color("eee7f8"), 0, 400).horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	_label(library_view, "SELECT A TRACK", Rect2(44, 213, 350, 28), 11, Color("8a7d9a"), 3).horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	_label(library_view, "%02d TRACKS" % tracks.size(), Rect2(378, 213, 118, 28), 11, Color("9a8aa9"), 1).horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_setup_list(library_view, track_scroller, track_list)
 	for index in range(tracks.size()):
 		_build_track_card(index)
+	if tracks.is_empty():
+		_label(library_view, "아직 등록된 곡이 없어요.", Rect2(44, 400, 452, 40), 18, Color("a69bb7"))
 	_footer(library_view)
 
 
-func _build_track_card(index: int) -> void:
-	var entry: Dictionary = tracks[index]
-	var accent := GameGrid.TEAL if entry.get("id", "") == "electric_dreams" else GameGrid.VIOLET
+func _build_header(view: Control, back: Button, heading: String, action: Callable) -> void:
+	_flat_button(back)
+	back.position = Vector2(20, 25)
+	back.size = Vector2(80, 80)
+	back.text = "‹"
+	back.add_theme_font_size_override("font_size", 36)
+	back.add_theme_color_override("font_color", Color("c0b3d2"))
+	back.pressed.connect(action)
+	view.add_child(back)
+	_label(view, "RINNER", Rect2(150, 45, 240, 40), 20, Color("d7c8e9"), 5, 350)
+	_label(view, heading, Rect2(44, 154, 452, 54), 34, Color("eee7f8"), 0, 400).horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+
+
+func _setup_list(view: Control, scroller: ScrollContainer, content: VBoxContainer) -> void:
+	scroller.position = Vector2(44, 270)
+	scroller.size = Vector2(452, 594)
+	scroller.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroller.follow_focus = true
+	scroller.scroll_deadzone = 16
+	var scrollbar := scroller.get_v_scroll_bar()
+	var rail := StyleBoxFlat.new()
+	rail.bg_color = Color("211a2a")
+	rail.set_corner_radius_all(3)
+	rail.content_margin_left = 2
+	rail.content_margin_right = 2
+	scrollbar.add_theme_stylebox_override("scroll", rail)
+	for state in ["grabber", "grabber_highlight", "grabber_pressed"]:
+		var grip := rail.duplicate() as StyleBoxFlat
+		grip.bg_color = Color("79618e") if state != "grabber" else Color("51405f")
+		scrollbar.add_theme_stylebox_override(state, grip)
+	view.add_child(scroller)
+	content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	content.mouse_filter = Control.MOUSE_FILTER_PASS
+	content.add_theme_constant_override("separation", 20)
+	scroller.add_child(content)
+
+
+func _card_button(height: float, accent: Color) -> Button:
 	var button := Button.new()
-	button.name = str(entry.title).replace(" ", "")
-	button.position = Vector2(44, 270 + index * 256)
-	button.size = Vector2(452, 236)
+	button.custom_minimum_size = Vector2(0, height)
+	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	button.focus_mode = Control.FOCUS_ALL
+	# Let the parent ScrollContainer receive touch drags over a song card.
+	button.mouse_filter = Control.MOUSE_FILTER_PASS
 	button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	button.tooltip_text = str(entry.title) + " 플레이"
 	for button_state in ["normal", "hover", "pressed", "disabled"]:
 		var border := Color("51405f")
 		var fill := Color("191622")
@@ -107,9 +153,19 @@ func _build_track_card(index: int) -> void:
 			border = GameGrid.TEAL
 		button.add_theme_stylebox_override(button_state, AppStyle.box(fill, 22, border))
 	button.add_theme_stylebox_override("focus", AppStyle.box(Color(0, 0, 0, 0), 22, accent))
+	return button
+
+
+func _build_track_card(index: int) -> void:
+	var entry: Dictionary = tracks[index]
+	var artwork_variant := 1 if entry.get("id", "") == "electric_dreams" else 0
+	var accent := GameGrid.TEAL if artwork_variant == 1 else GameGrid.VIOLET
+	var button := _card_button(236, accent)
+	button.name = str(entry.title).replace(" ", "")
+	button.tooltip_text = str(entry.title)
 	button.pressed.connect(_play_track.bind(index))
 	button.focus_entered.connect(func() -> void: selected_track = index)
-	library_view.add_child(button)
+	track_list.add_child(button)
 	track_buttons.append(button)
 	var cover := Panel.new()
 	cover.position = Vector2(12, 12)
@@ -121,7 +177,7 @@ func _build_track_card(index: int) -> void:
 	button.add_child(cover)
 	var art := FrontArtwork.new()
 	art.cover = true
-	art.variant = 1 if entry.get("id", "") == "electric_dreams" else 0
+	art.variant = artwork_variant
 	art.size = cover.size
 	cover.add_child(art)
 	_label(cover, "%02d" % (index + 1), Rect2(13, 12, 80, 24), 11, Color("8d7d9f"), 2).horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
@@ -133,13 +189,61 @@ func _build_track_card(index: int) -> void:
 	if str(entry.error).is_empty():
 		var duration := int(ceil(float(entry.duration)))
 		_label(button, "%s BPM" % str(entry.bpm), Rect2(174, 116, 250, 28), 14, Color("a69bb7")).horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
-		_label(button, "%02d:%02d    ·    %d 패턴" % [duration / 60, duration % 60, int(entry.phrases)], Rect2(174, 146, 250, 28), 13, Color("8d819f")).horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
-		_label(button, "터치해서 플레이", Rect2(174, 189, 200, 28), 12, accent).horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+		var count: int = entry.charts.size()
+		var detail := "%d개 채보" % count if count > 1 else "%d 패턴" % int(entry.phrases)
+		_label(button, "%02d:%02d    ·    %s" % [duration / 60, duration % 60, detail], Rect2(174, 146, 250, 28), 13, Color("8d819f")).horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+		_label(button, "채보 선택" if count > 1 else "터치해서 플레이", Rect2(174, 189, 200, 28), 12, accent).horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 		_label(button, "↗", Rect2(380, 180, 44, 40), 25, accent)
 	else:
 		var error := _label(button, str(entry.error), Rect2(174, 116, 250, 90), 12, AppStyle.RED)
 		error.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		button.disabled = true
+
+
+func _build_chart_picker() -> void:
+	_build_header(chart_view, chart_back_button, "채보 선택", go_back)
+	chart_back_button.tooltip_text = "곡 선택으로"
+	chart_song_title = _label(chart_view, "", Rect2(44, 213, 330, 28), 16, Color("a69bb7"))
+	chart_song_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	chart_count = _label(chart_view, "", Rect2(378, 213, 118, 28), 11, Color("9a8aa9"), 1)
+	chart_count.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_setup_list(chart_view, chart_scroller, chart_list)
+	_footer(chart_view)
+
+
+func show_charts(index: int, animated: bool = true) -> void:
+	if _switching or index < 0 or index >= tracks.size():
+		return
+	active_track = index
+	selected_chart = 0
+	chart_song_title.text = str(tracks[index].title)
+	var charts: Array = tracks[index].charts
+	chart_count.text = "%02d CHARTS" % charts.size()
+	for child in chart_list.get_children():
+		chart_list.remove_child(child)
+		child.queue_free()
+	chart_buttons.clear()
+	for chart_index in range(charts.size()):
+		var entry: Dictionary = charts[chart_index]
+		var accent := GameGrid.VIOLET if chart_index == 0 else GameGrid.TEAL
+		var button := _card_button(168, accent)
+		button.tooltip_text = str(entry.name)
+		button.pressed.connect(_play_chart.bind(chart_index))
+		button.focus_entered.connect(func() -> void: selected_chart = chart_index)
+		chart_list.add_child(button)
+		chart_buttons.append(button)
+		_label(button, "CHART %02d" % (chart_index + 1), Rect2(24, 15, 350, 22), 10, accent, 2).horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+		var name_label := _label(button, str(entry.name), Rect2(24, 43, 356, 62), 24, Color("eee7fa"), 0, 450)
+		name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+		name_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		if str(entry.error).is_empty():
+			_label(button, "%s BPM  ·  %d 패턴  ·  %d 노트" % [str(entry.bpm), int(entry.phrases), int(entry.notes)], Rect2(24, 118, 370, 28), 12, Color("a69bb7")).horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+			_label(button, "↗", Rect2(388, 108, 40, 40), 25, accent)
+		else:
+			_label(button, str(entry.error), Rect2(24, 110, 390, 44), 11, AppStyle.RED).autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			button.disabled = true
+	chart_scroller.scroll_vertical = 0
+	_switch_screen("charts", animated)
 
 
 func _label(parent: Control, text: String, rect: Rect2, font_size: int, color: Color, spacing: int = 0, weight: int = 400) -> Label:
@@ -194,6 +298,20 @@ func show_title(animated: bool = true) -> void:
 	_switch_screen("title", animated)
 
 
+func go_back() -> void:
+	if screen == "charts":
+		show_library()
+	elif screen == "songs":
+		show_title()
+
+
+func _view_for(target: String) -> Control:
+	match target:
+		"songs": return library_view
+		"charts": return chart_view
+	return title_view
+
+
 func _switch_screen(target: String, animated: bool) -> void:
 	if _switching or screen == target:
 		return
@@ -201,8 +319,10 @@ func _switch_screen(target: String, animated: bool) -> void:
 	title_touch.disabled = true
 	for button in track_buttons:
 		button.disabled = true
-	var previous := title_view if screen == "title" else library_view
-	var next := library_view if target == "songs" else title_view
+	for button in chart_buttons:
+		button.disabled = true
+	var previous := _view_for(screen)
+	var next := _view_for(target)
 	var swap := func() -> void:
 		previous.hide()
 		next.show()
@@ -213,6 +333,8 @@ func _switch_screen(target: String, animated: bool) -> void:
 		title_touch.disabled = false
 		for index in range(track_buttons.size()):
 			track_buttons[index].disabled = not str(tracks[index].error).is_empty()
+		for index in range(chart_buttons.size()):
+			chart_buttons[index].disabled = not str(tracks[active_track].charts[index].error).is_empty()
 	if not animated:
 		swap.call()
 		previous.modulate.a = 1.0
@@ -230,9 +352,26 @@ func _switch_screen(target: String, animated: bool) -> void:
 func _play_track(index: int) -> void:
 	if _switching or screen != "songs" or index < 0 or index >= tracks.size() or not str(tracks[index].error).is_empty():
 		return
-	for button in track_buttons:
+	if tracks[index].charts.size() > 1:
+		show_charts(index)
+	else:
+		_launch_chart(str(tracks[index].charts[0].path))
+
+
+func _play_chart(index: int) -> void:
+	if _switching or screen != "charts" or active_track < 0:
+		return
+	var charts: Array = tracks[active_track].charts
+	if index < 0 or index >= charts.size() or not str(charts[index].error).is_empty():
+		return
+	_launch_chart(str(charts[index].path))
+
+
+func _launch_chart(path: String) -> void:
+	_switching = true
+	for button in track_buttons + chart_buttons:
 		button.disabled = true
-	play_requested.emit(str(tracks[index].path))
+	play_requested.emit(path)
 
 
 func _unhandled_key_input(event: InputEvent) -> void:
@@ -245,18 +384,25 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		if screen == "title":
 			show_library()
 		else:
-			var focused := track_buttons.find(viewport.gui_get_focus_owner())
-			_play_track(focused if focused >= 0 else selected_track)
-	elif key in [KEY_UP, KEY_DOWN] and screen == "songs":
+			var buttons := chart_buttons if screen == "charts" else track_buttons
+			var selected := selected_chart if screen == "charts" else selected_track
+			var focused := buttons.find(viewport.gui_get_focus_owner())
+			if screen == "charts":
+				_play_chart(focused if focused >= 0 else selected)
+			else:
+				_play_track(focused if focused >= 0 else selected)
+	elif key in [KEY_UP, KEY_DOWN] and screen in ["songs", "charts"]:
 		viewport.set_input_as_handled()
 		var direction := 1 if key == KEY_DOWN else -1
-		for attempt in range(track_buttons.size()):
-			selected_track = posmod(selected_track + direction, track_buttons.size())
-			if not track_buttons[selected_track].disabled:
-				track_buttons[selected_track].grab_focus()
+		var buttons := chart_buttons if screen == "charts" else track_buttons
+		var selected := selected_chart if screen == "charts" else selected_track
+		for attempt in range(buttons.size()):
+			selected = posmod(selected + direction, buttons.size())
+			if not buttons[selected].disabled:
+				buttons[selected].grab_focus()
 				break
-	elif key == KEY_ESCAPE and screen == "songs":
+	elif key == KEY_ESCAPE and screen in ["songs", "charts"]:
 		viewport.set_input_as_handled()
-		show_title()
+		go_back()
 	else:
 		return

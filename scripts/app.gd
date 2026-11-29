@@ -82,7 +82,7 @@ func _notification(what: int) -> void:
 		else:
 			current_view._pause()
 	elif current_view is FrontMenu:
-		if current_view.screen == "songs":
-			current_view.show_title()
+		if current_view.screen in ["songs", "charts"]:
+			current_view.go_back()
 		elif not current_view._switching:
 			get_tree().quit()
