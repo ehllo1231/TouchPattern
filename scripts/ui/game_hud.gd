@@ -3,6 +3,8 @@ extends Control
 
 signal pause_requested
 
+const SIDE_MARGIN := 75.0
+
 var score_label := AppStyle.label("000000", 30, Color("e7dff7"))
 var combo_label := AppStyle.label("0", 30, Color("e7dff7"))
 var progress := ProgressBar.new()
@@ -29,25 +31,33 @@ func _ready() -> void:
 	pause_button.size = Vector2(76, 76)
 	pause_button.pressed.connect(func() -> void: pause_requested.emit())
 	add_child(pause_button)
-	score_label.position = Vector2(99, 72)
-	score_label.size = Vector2(177, 44)
+	var stats := HBoxContainer.new()
+	stats.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	stats.add_theme_constant_override("separation", 0)
+	add_child(stats)
+	stats.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
+	stats.offset_left = SIDE_MARGIN
+	stats.offset_right = -SIDE_MARGIN
+	stats.offset_top = 72
+	stats.offset_bottom = 116
+	score_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	score_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	score_label.add_theme_constant_override("outline_size", 0)
 	var score_font := FontVariation.new()
 	score_font.base_font = get_theme_default_font()
 	score_font.spacing_glyph = 4
 	score_label.add_theme_font_override("font", score_font)
-	add_child(score_label)
-	var caption := AppStyle.label("C O M B O", 14, Color("827b94"))
-	caption.position = Vector2(332, 84)
-	add_child(caption)
-	combo_label.position = Vector2(422, 72)
-	combo_label.size = Vector2(55, 44)
-	combo_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	add_child(combo_label)
+	stats.add_child(score_label)
+	var combo_group := HBoxContainer.new()
+	combo_group.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	combo_group.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	combo_group.alignment = BoxContainer.ALIGNMENT_CENTER
+	stats.add_child(combo_group)
+	combo_group.add_child(AppStyle.label("C O M B O", 14, Color("827b94")))
+	combo_group.add_child(combo_label)
 	auto_badge.position = Vector2(455, 25)
 	add_child(auto_badge)
-	progress.position = Vector2(75, 133)
-	progress.size = Vector2(390, 6)
+	progress.position = Vector2(SIDE_MARGIN, 133)
 	progress.show_percentage = false
 	progress.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	progress.add_theme_stylebox_override("background", _track_style(Color("393248")))
@@ -56,7 +66,7 @@ func _ready() -> void:
 	_fill.shadow_size = 5
 	progress.add_theme_stylebox_override("fill", _fill)
 	add_child(progress)
-	progress.size = Vector2(390, 6)
+	progress.size = Vector2(size.x - 2.0 * SIDE_MARGIN, 6)
 
 
 func _track_style(color: Color) -> StyleBoxFlat:
@@ -87,4 +97,5 @@ func _set_accent(value: Color) -> void:
 
 
 func _draw() -> void:
-	draw_line(Vector2(288, 81), Vector2(288, 114), Color("a69ab8"), 0.75, true)
+	var center_x := size.x * 0.5
+	draw_line(Vector2(center_x, 78), Vector2(center_x, 111), Color("8b819b"), 1.5, true)
