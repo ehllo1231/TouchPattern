@@ -2,16 +2,20 @@ class_name BpmDetector
 extends RefCounted
 
 # Offline decoding uses Godot's own WAV/OGG/MP3 decoders; no audio is played.
+const GradualTempo = preload("res://scripts/core/gradual_tempo.gd")
 const SAMPLE_RATE := 8000.0
 const HOP := 32
 const ENVELOPE_RATE := SAMPLE_RATE / HOP
 const MIN_SECONDS := 8.0
-const MIN_BPM := 30.0
-const MAX_BPM := 300.0
+const MIN_BPM := TouchChart.MIN_BPM
+const MAX_BPM := TouchChart.MAX_BPM
+const OFFSET_LOOKAHEAD := 24.0
+const MAX_OFFSET_SHIFT := 0.120
 
 var _mutex := Mutex.new()
 var _cancelled := false
 var _progress := 0
+var _fixed_progress_end := 100
 
 
 func cancel() -> void:
@@ -36,11 +40,459 @@ func _report(value: int) -> bool:
 
 
 func analyze(audio: AudioStream, preferred_bpm: float = 120.0) -> Dictionary:
+	var sampled := _read_envelope(audio)
+	if not str(sampled.error).is_empty():
+		return sampled
+	var envelope: PackedFloat32Array = sampled.envelope
+	return _fixed_tempo(envelope, _onsets(envelope), audio.get_length(), preferred_bpm)
+
+
+func _report_fixed(value: int) -> bool:
+	return _report(60 + roundi((value - 60) * (_fixed_progress_end - 60) / 40.0))
+
+
+func _fixed_tempo(envelope: PackedFloat32Array, peaks: Array[Vector2], duration: float, preferred_bpm: float) -> Dictionary:
+	if peaks.size() < 8:
+		return {"error": "규칙적인 박자를 찾지 못했어요. BPM을 직접 입력해 주세요."}
+	preferred_bpm = clampf(preferred_bpm, MIN_BPM, MAX_BPM)
+	var candidates := _tempo_candidates(envelope, preferred_bpm)
+	if candidates.is_empty():
+		return {"error": "BPM을 찾지 못했어요. BPM을 직접 입력해 주세요."}
+	var best_bpm := 0.0
+	var best_score := 0.0
+	for index in range(candidates.size()):
+		if not _report_fixed(80 + int(18.0 * index / candidates.size())):
+			return {"error": "cancelled"}
+		var center: float = candidates[index].bpm
+		var radius := maxf(2.0, center * 0.025)
+		var bpm := maxf(MIN_BPM, center - radius)
+		var search_step := clampf(center * center / (240.0 * duration), 0.001, 0.05)
+		var attempts := 0
+		while bpm <= minf(MAX_BPM, center + radius):
+			if attempts % 16 == 0 and not _report_fixed(80 + int(18.0 * index / candidates.size())):
+				return {"error": "cancelled"}
+			var score := _periodicity(peaks, bpm) * float(candidates[index].score) * _tempo_prior(bpm, preferred_bpm)
+			if score > best_score:
+				best_score = score
+				best_bpm = bpm
+			bpm += search_step
+			attempts += 1
+	if best_score < 0.015:
+		return {"error": "박자가 불분명해서 BPM을 결정할 수 없어요. BPM을 직접 입력해 주세요."}
+	# A whole-song phase fit avoids rounding to an integer autocorrelation lag.
+	var refined := best_bpm
+	var fine_score := _periodicity(peaks, best_bpm)
+	for step in range(-60, 61):
+		if step % 16 == 0 and not _report_fixed(98):
+			return {"error": "cancelled"}
+		var bpm := best_bpm + step * 0.001
+		if bpm < MIN_BPM or bpm > MAX_BPM:
+			continue
+		var score := _periodicity(peaks, bpm)
+		if score > fine_score:
+			fine_score = score
+			refined = bpm
+	refined = _fit_beats(peaks, refined)
+	if not _report_fixed(100):
+		return {"error": "cancelled"}
+	return {"error": "", "bpm": snappedf(clampf(refined, MIN_BPM, MAX_BPM), 0.001)}
+
+
+# Track repeated local tempos, then fit their junctions on one continuous beat grid.
+func analyze_changes(audio: AudioStream, preferred_bpm: float, offset: float) -> Dictionary:
+	if not is_finite(offset) or not is_finite(preferred_bpm) or preferred_bpm < MIN_BPM or preferred_bpm > MAX_BPM:
+		return {"error": "BPM과 첫 박자 오프셋을 확인해 주세요."}
+	var sampled := _read_envelope(audio)
+	if not str(sampled.error).is_empty():
+		return sampled
+	var peaks := _onsets(sampled.envelope)
+	var duration := audio.get_length()
+	var audible := _peak_range(peaks, maxf(0.0, offset - MAX_OFFSET_SHIFT), duration)
+	var accents := _accents(audible, 0.85)
+	var stepped := _accent_map(accents, offset)
+	if not accents.is_empty() and audible[-1].x - accents[-1] < 2.0 and accents[0] - audible[0].x < 2.0:
+		var gradual := GradualTempo.from_accents(accents, offset)
+		# Keep exact step positions if a succession of small jumps also looks
+		# gradual. Compare both fits to the attacks before choosing the curve.
+		if not gradual.is_empty() and (stepped.is_empty() or _accent_error(gradual, accents, offset) + 0.008 < _accent_error(stepped, accents, offset)):
+			return gradual if _report(100) else {"error": "cancelled"}
+	if stepped.is_empty():
+		stepped = _section_map(sampled.envelope, peaks, duration, preferred_bpm, offset)
+	if stepped.get("error") == "cancelled":
+		return stepped
+	var timing := {"bpm": stepped.get("bpm", preferred_bpm), "bpm_changes": stepped.get("bpm_changes", []), "offset_seconds": offset}
+	var refined := GradualTempo.refine(peaks, timing, duration, _report)
+	if not _report(100):
+		return {"error": "cancelled"}
+	return stepped if refined.is_empty() else refined
+
+
+func _section_map(envelope: PackedFloat32Array, peaks: Array[Vector2], duration: float, preferred_bpm: float, offset: float) -> Dictionary:
+	_fixed_progress_end = 77
+	var fixed := _fixed_tempo(envelope, peaks, duration, preferred_bpm)
+	_fixed_progress_end = 100
+	if fixed.error == "cancelled":
+		return fixed
+	var reference := float(fixed.get("bpm", preferred_bpm))
+	var start := maxf(0.0, offset)
+	var window := minf(duration - start, clampf(6.0 * 60.0 / reference, 3.0, 14.0))
+	if peaks.size() < 6 or window < 3.0:
+		return {"error": "구간 BPM을 찾을 만큼 반복되는 박자가 부족해요."}
+	var windows := 1 + ceili((duration - start - window) / (window * 0.25))
+	var runs: Array[Dictionary] = []
+	var hint := reference
+	for i in range(windows):
+		if not _report(77 + int(15.0 * i / windows)):
+			return {"error": "cancelled"}
+		var left := start + (duration - start - window) * i / maxi(1, windows - 1)
+		var local := _peak_range(peaks, left, left + window)
+		var center := left + window * 0.5
+		var bpm := _local_tempo(local, hint)
+		if bpm == 0.0:
+			continue
+		if runs.is_empty() or not _similar_tempo(bpm, runs[-1].bpm) or center - float(runs[-1].last) > window * 0.6:
+			runs.append({"first": center, "last": center, "bpm": bpm, "count": 1})
+		else:
+			var run := runs[-1]
+			run.count += 1
+			run.last = center
+			run.bpm += (bpm - float(run.bpm)) / int(run.count)
+			hint = run.bpm
+	var sections: Array[Dictionary] = []
+	for run in runs:
+		if run.count < mini(2, windows):
+			continue
+		# A different drum pattern can suggest another local tempo while staying
+		# locked to the same pulse. Require independent evidence for a new grid.
+		var evidence := _peak_range(peaks, run.first - window * 0.4, run.last + window * 0.4)
+		var candidate := _fit_beats(evidence, run.bpm)
+		var clear_pulse := _similar_tempo(_accent_tempo(evidence), candidate)
+		if not clear_pulse and run.last - run.first >= window:
+			var interior := _peak_range(peaks, run.first, run.last)
+			clear_pulse = _similar_tempo(_accent_tempo(interior), candidate)
+		if run.count < mini(3, windows) and not clear_pulse:
+			continue
+		var strength := _periodicity(evidence, candidate)
+		var reference_strength := _periodicity(evidence, reference)
+		var ratio := candidate / reference
+		var harmonic := maxf(ratio, 1.0 / ratio)
+		var same_subdivision := roundi(harmonic) >= 2 and absf(harmonic - roundf(harmonic)) < 0.025
+		if not clear_pulse and fixed.has("bpm") and (strength < 0.22 or reference_strength >= strength * 0.65 or same_subdivision):
+			run.bpm = reference
+		else:
+			run.bpm = candidate
+		if not sections.is_empty() and _similar_tempo(run.bpm, sections[-1].bpm):
+			sections[-1].last = run.last
+		else:
+			sections.append(run)
+	if sections.is_empty():
+		return {"error": "일정하게 이어지는 BPM 구간을 찾지 못했어요."}
+	if sections.size() == 1 and fixed.has("bpm") and _similar_tempo(sections[0].bpm, reference):
+		if not _report(97):
+			return {"error": "cancelled"}
+		return {"error": "", "bpm": reference, "bpm_changes": []}
+	for i in range(sections.size()):
+		if not _report(92 + int(3.0 * i / sections.size())):
+			return {"error": "cancelled"}
+		var section := sections[i]
+		var first := start if i == 0 else float(section.first) - window * 0.20
+		var last := duration if i == sections.size() - 1 else float(section.last) + window * 0.20
+		var local := _peak_range(peaks, first, last)
+		section.bpm = snappedf(clampf(_fit_beats(local, section.bpm), MIN_BPM, MAX_BPM), 0.001)
+	var changes: Array[Dictionary] = []
+	var first_bpm := float(sections[0].bpm)
+	var period := 60.0 / first_bpm
+	var initial := _peak_range(peaks, sections[0].first - window * 0.5, sections[0].last + window * 0.2)
+	var anchor_time := offset + _phase_error(initial, offset, period)
+	var anchor_beat := 0.0
+	for i in range(1, sections.size()):
+		if not _report(95 + int(2.0 * i / sections.size())):
+			return {"error": "cancelled"}
+		var left := float(sections[i - 1].last) - window * 0.5
+		var right := float(sections[i].first) + window * 0.5
+		if right - left > window * 4.0:
+			return {"error": "박자가 불분명한 구간이 길어 변속 위치를 결정하기 어려워요."}
+		var next_period := 60.0 / float(sections[i].bpm)
+		var nearby := _peak_range(peaks, left - window, right + window)
+		var beat := _change_beat(nearby, left, right, anchor_time, anchor_beat, period, next_period)
+		if beat <= anchor_beat:
+			return {"error": "변속 시작 박을 결정할 수 없어요. 첫 박자 위치를 확인해 주세요."}
+		anchor_time += (beat - anchor_beat) * period
+		anchor_beat = beat
+		period = next_period
+		changes.append({"beat": beat, "bpm": sections[i].bpm})
+	if not _report(97):
+		return {"error": "cancelled"}
+	return {"error": "", "bpm": first_bpm, "bpm_changes": changes}
+
+
+func _peak_range(peaks: Array[Vector2], start: float, end: float) -> Array[Vector2]:
+	return peaks.slice(peaks.bsearch(Vector2(start, -INF)), peaks.bsearch(Vector2(end, -INF)))
+
+
+func _similar_tempo(a: float, b: float) -> bool:
+	return absf(a - b) <= maxf(0.7, b * 0.01)
+
+
+func _phase_error(peaks: Array[Vector2], anchor: float, period: float) -> float:
+	var phase := Vector2.ZERO
+	for peak in peaks:
+		phase += Vector2.from_angle((peak.x - anchor) * TAU / period) * peak.y
+	return phase.angle() * period / TAU
+
+
+# Regular, strongly accented intervals distinguish a real double/half tempo
+# from a busier subdivision. Mixed rhythms fall back to the phase fit below.
+func _accents(peaks: Array[Vector2], minimum_share: float = 0.0) -> PackedFloat64Array:
+	var strongest := 0.0
+	for peak in peaks:
+		strongest = maxf(strongest, peak.y)
+	var times := PackedFloat64Array()
+	var total := 0.0
+	var selected := 0.0
+	for peak in peaks:
+		total += peak.y
+		if peak.y >= strongest * 0.16:
+			times.append(peak.x)
+			selected += peak.y
+	return times if selected >= total * minimum_share else PackedFloat64Array()
+
+
+func _accent_error(result: Dictionary, times: PackedFloat64Array, offset: float) -> float:
+	var timing := {"bpm": result.bpm, "offset_seconds": offset, "bpm_changes": result.bpm_changes}
+	var first := roundi(TouchChart.seconds_to_beat(timing, times[0]))
+	var elapsed := 0.0
+	var period := 60.0 / float(result.bpm)
+	var changes: Array = result.bpm_changes
+	var section := 0
+	var worst := 0.0
+	for i in range(times.size() - 1):
+		var beat := first + i
+		while section < changes.size() and float(changes[section].beat) <= beat:
+			period = 60.0 / float(changes[section].bpm)
+			section += 1
+		elapsed += period
+		worst = maxf(worst, absf(elapsed - (times[i + 1] - times[0])))
+	return worst
+
+
+# For an unbroken train of clear attacks, adjacent intervals locate even a
+# short tempo change more precisely than overlapping analysis windows.
+func _accent_map(times: PackedFloat64Array, offset: float) -> Dictionary:
+	if times.size() < 9:
+		return {}
+	var starts: Array[int] = [0]
+	for i in range(1, times.size() - 1):
+		var start := starts[-1]
+		var period := (times[i] - times[start]) / (i - start)
+		if absf(times[i + 1] - times[i] - period) > maxf(0.006, period * 0.02):
+			if i - start < 4:
+				return {}
+			starts.append(i)
+	if starts.size() < 2 or times.size() - 1 - starts[-1] < 4:
+		return {}
+	var initial_bpm := 0.0
+	var first_beat := 0
+	var changes: Array[Dictionary] = []
+	for index in range(starts.size()):
+		var start := starts[index]
+		var end := starts[index + 1] if index + 1 < starts.size() else times.size() - 1
+		# Least-squares period over every attack in this run.
+		var count := end - start + 1
+		var midpoint := (count - 1) * 0.5
+		var covariance := 0.0
+		for i in range(count):
+			covariance += (i - midpoint) * (times[start + i] - times[start])
+		var period := covariance / (count * (float(count) * count - 1.0) / 12.0)
+		var bpm := 60.0 / period
+		if bpm < MIN_BPM - 0.05 or bpm > MAX_BPM + 0.05:
+			return {}
+		bpm = snappedf(clampf(bpm, MIN_BPM, MAX_BPM), 0.001)
+		if index == 0:
+			initial_bpm = bpm
+			first_beat = roundi((times[0] - offset) / period)
+		else:
+			changes.append({"beat": first_beat + start, "bpm": bpm})
+	return {"error": "", "bpm": initial_bpm, "bpm_changes": changes}
+
+
+func _accent_tempo(peaks: Array[Vector2]) -> float:
+	var times := _accents(peaks)
+	if times.size() < 4:
+		return 0.0
+	var gaps := PackedFloat64Array()
+	for i in range(1, times.size()):
+		gaps.append(times[i] - times[i - 1])
+	gaps.sort()
+	var median := gaps[gaps.size() >> 1]
+	var sum := 0.0
+	var count := 0
+	for gap in gaps:
+		if absf(gap - median) <= median * 0.025:
+			sum += gap
+			count += 1
+	if count < gaps.size() * 0.85:
+		return 0.0
+	var bpm := 60.0 * count / sum
+	return clampf(bpm, MIN_BPM, MAX_BPM) if bpm >= MIN_BPM - 0.1 and bpm <= MAX_BPM + 0.1 else 0.0
+
+
+func _local_tempo(peaks: Array[Vector2], hint: float) -> float:
+	var accent_bpm := _accent_tempo(peaks)
+	if accent_bpm > 0.0:
+		return accent_bpm
+	if peaks.size() < 5:
+		return 0.0
+	# Cap unusually loud attacks so that one drum fill cannot set the whole window.
+	var weight := 0.0
+	for peak in peaks:
+		weight += peak.y
+	var cap := weight * 4.0 / peaks.size()
+	var accent_threshold := weight * 0.25 / peaks.size()
+	for i in range(peaks.size()):
+		peaks[i].y = minf(peaks[i].y, cap)
+	var best_bpm := 0.0
+	var best_score := 0.18
+	var duration := float(peaks[-1].x - peaks[0].x)
+	for candidate in range(int(MIN_BPM), int(MAX_BPM) + 1):
+		var period := 60.0 / candidate
+		var phase := _phase_error(peaks, peaks[0].x, period) + peaks[0].x
+		var support := 0.0
+		var total := 0.0
+		var matches := 0
+		for peak in peaks:
+			var distance := absf(wrapf((peak.x - phase) / period + 0.5, 0.0, 1.0) - 0.5)
+			total += peak.y
+			if distance < 0.13:
+				support += peak.y * (1.0 - distance / 0.13)
+				if peak.y >= accent_threshold:
+					matches += 1
+		var coverage := minf(1.0, matches / (1.0 + duration / period))
+		var score := support / maxf(total, 0.0000001) * coverage * (0.48 + 0.52 * _tempo_prior(candidate, hint))
+		if matches >= 4 and score > best_score:
+			best_score = score
+			best_bpm = candidate
+	return _fit_beats(peaks, best_bpm) if best_bpm > 0.0 else 0.0
+
+
+func _change_beat(peaks: Array[Vector2], left: float, right: float, anchor: float, beat: float, period: float, next_period: float) -> float:
+	# When several attacks on either side give the two distinct intervals,
+	# their shared attack pins the junction even for exact octave changes.
+	var accents := _accents(peaks)
+	var tolerance := minf(minf(period, next_period) * 0.025, absf(period - next_period) * 0.4)
+	for i in range(3, accents.size() - 3):
+		if accents[i] < left or accents[i] > right:
+			continue
+		var matches := true
+		for j in range(i - 3, i + 3):
+			var expected := period if j < i else next_period
+			if absf(accents[j + 1] - accents[j] - expected) > tolerance:
+				matches = false
+				break
+		if matches:
+			var pulse := roundf(beat + (accents[i] - anchor) / period)
+			if pulse > beat:
+				return pulse
+	var first := maxi(floori((beat + (left - anchor) / period) * 4.0), floori(beat * 4.0) + 1)
+	var last := ceili((beat + (right - anchor) / period) * 4.0)
+	var best := -1.0
+	var best_score := -INF
+	for tick in range(first, last + 1):
+		var boundary := tick / 4.0
+		var time := anchor + (boundary - beat) * period
+		var score := 0.0
+		for peak in peaks:
+			var local_period := period if peak.x < time else next_period
+			var phase := boundary + (peak.x - time) / local_period
+			var error := (phase - roundf(phase)) * local_period / 0.022
+			score += peak.y / (1.0 + error * error)
+		if score > best_score:
+			best_score = score
+			best = boundary
+	return best
+
+
+func align_offset(audio: AudioStream, bpm: float, offset_hint: float, changes: Array = []) -> Dictionary:
+	if not is_finite(bpm) or bpm < MIN_BPM or bpm > MAX_BPM or not is_finite(offset_hint):
+		return {"error": "BPM과 첫 박자 오프셋을 확인해 주세요."}
+	var sampled := _read_envelope(audio, maxf(MIN_SECONDS, offset_hint + OFFSET_LOOKAHEAD))
+	if not str(sampled.error).is_empty():
+		return sampled
+	if not _report(75):
+		return {"error": "cancelled"}
+	# Use nearby beats, including time after a soft or silent intro.
+	var envelope: PackedFloat32Array = sampled.envelope
+	var peaks := _onsets(envelope)
+	var shift := _offset_shift(peaks, 60.0 / bpm, offset_hint, changes)
+	if not _report(100):
+		return {"error": "cancelled"}
+	if not is_finite(shift):
+		return {"error": "가까운 박자를 확실히 찾지 못했어요. BPM과 첫 박자 오프셋을 확인해 주세요."}
+	return {"error": "", "offset_seconds": snappedf(offset_hint + shift, 0.001)}
+
+
+func _offset_shift(peaks: Array[Vector2], period: float, offset_hint: float, changes: Array = []) -> float:
+	var timing := {"bpm": 60.0 / period, "offset_seconds": offset_hint, "bpm_changes": changes}
+	var limit := minf(MAX_OFFSET_SHIFT, period * 0.20)
+	var tolerance := minf(0.022, period * 0.08)
+	var residuals: Array[Vector2] = []
+	var beat_strengths := {}
+	for peak in peaks:
+		if peak.x < offset_hint - 4.0:
+			continue
+		var beat := roundi((peak.x - offset_hint) / period)
+		var residual := peak.x - (offset_hint + beat * period)
+		if not changes.is_empty():
+			beat = roundi(TouchChart.seconds_to_beat(timing, peak.x))
+			residual = peak.x - TouchChart.beat_to_seconds(timing, beat)
+		var strength := sqrt(peak.y)
+		beat_strengths[beat] = maxf(float(beat_strengths.get(beat, 0.0)), strength)
+		if absf(residual) <= limit + tolerance:
+			residuals.append(Vector2(residual, strength))
+	if residuals.size() < 6:
+		return NAN
+	var total_strength := 0.0
+	for strength in beat_strengths.values():
+		total_strength += float(strength)
+	# Compare shifts at the envelope's resolution, then refine the best cluster.
+	var steps := ceili(limit * ENVELOPE_RATE)
+	var scores := PackedFloat64Array()
+	var best_index := 0
+	var best_score := 0.0
+	for step in range(-steps, steps + 1):
+		var shift := limit * step / steps
+		var score := 0.0
+		for residual in residuals:
+			score += residual.y * maxf(0.0, 1.0 - absf(residual.x - shift) / tolerance)
+		scores.append(score)
+		if score > best_score:
+			best_score = score
+			best_index = scores.size() - 1
+	if best_score < total_strength * 0.26:
+		return NAN
+	var best_shift := limit * (best_index - steps) / steps
+	for index in range(scores.size()):
+		var distance := limit * absi(index - best_index) / steps
+		if distance >= tolerance * 1.6 and scores[index] >= best_score * 0.85:
+			return NAN
+	var matching_beats := 0
+	var weighted_shift := 0.0
+	for residual in residuals:
+		var weight := residual.y * maxf(0.0, 1.0 - absf(residual.x - best_shift) / tolerance)
+		if weight > 0.0:
+			weighted_shift += residual.x * weight
+			matching_beats += 1
+	var shift := weighted_shift / best_score
+	return shift if matching_beats >= 6 and absf(shift) <= limit else NAN
+
+
+func _read_envelope(audio: AudioStream, max_duration: float = INF) -> Dictionary:
 	if audio == null:
 		return {"error": "음원을 열 수 없어요. 음원 경로를 확인해 주세요."}
-	var duration := audio.get_length()
-	if not is_finite(duration) or duration < MIN_SECONDS:
-		return {"error": "BPM을 찾으려면 8초 이상의 음원이 필요해요."}
+	var length := audio.get_length()
+	if not is_finite(length) or length < MIN_SECONDS:
+		return {"error": "박자를 분석하려면 8초 이상의 음원이 필요해요."}
+	var duration := minf(length, max_duration)
 	var playback := audio.instantiate_playback()
 	if playback == null:
 		return {"error": "이 음원을 분석할 수 없어요."}
@@ -85,51 +537,7 @@ func analyze(audio: AudioStream, preferred_bpm: float = 120.0) -> Dictionary:
 	if maximum > 0.0000001:
 		for index in range(envelope.size()):
 			envelope[index] /= maximum
-	var peaks := _onsets(envelope)
-	if peaks.size() < 8:
-		return {"error": "규칙적인 박자를 찾지 못했어요. BPM을 직접 입력해 주세요."}
-	preferred_bpm = clampf(preferred_bpm, MIN_BPM, MAX_BPM)
-	var candidates := _tempo_candidates(envelope, preferred_bpm)
-	if candidates.is_empty():
-		return {"error": "BPM을 찾지 못했어요. BPM을 직접 입력해 주세요."}
-	var best_bpm := 0.0
-	var best_score := 0.0
-	for index in range(candidates.size()):
-		if not _report(80 + int(18.0 * index / candidates.size())):
-			return {"error": "cancelled"}
-		var center: float = candidates[index].bpm
-		var radius := maxf(2.0, center * 0.025)
-		var bpm := maxf(MIN_BPM, center - radius)
-		var search_step := clampf(center * center / (240.0 * duration), 0.001, 0.05)
-		var attempts := 0
-		while bpm <= minf(MAX_BPM, center + radius):
-			if attempts % 16 == 0 and not _report(80 + int(18.0 * index / candidates.size())):
-				return {"error": "cancelled"}
-			var score := _periodicity(peaks, bpm) * float(candidates[index].score) * _tempo_prior(bpm, preferred_bpm)
-			if score > best_score:
-				best_score = score
-				best_bpm = bpm
-			bpm += search_step
-			attempts += 1
-	if best_score < 0.015:
-		return {"error": "박자가 불분명해서 BPM을 결정할 수 없어요. BPM을 직접 입력해 주세요."}
-	# A whole-song phase fit avoids rounding to an integer autocorrelation lag.
-	var refined := best_bpm
-	var fine_score := _periodicity(peaks, best_bpm)
-	for step in range(-60, 61):
-		if step % 16 == 0 and not _report(98):
-			return {"error": "cancelled"}
-		var bpm := best_bpm + step * 0.001
-		if bpm < MIN_BPM or bpm > MAX_BPM:
-			continue
-		var score := _periodicity(peaks, bpm)
-		if score > fine_score:
-			fine_score = score
-			refined = bpm
-	refined = _fit_beats(peaks, refined)
-	if not _report(100):
-		return {"error": "cancelled"}
-	return {"error": "", "bpm": snappedf(clampf(refined, MIN_BPM, MAX_BPM), 0.001)}
+	return {"error": "", "envelope": envelope}
 
 
 func _onsets(envelope: PackedFloat32Array) -> Array[Vector2]:
@@ -176,7 +584,7 @@ func _tempo_candidates(envelope: PackedFloat32Array, preferred_bpm: float) -> Ar
 	var correlations := PackedFloat64Array()
 	correlations.resize(last_lag + 2)
 	for lag in range(first_lag - 1, last_lag + 2):
-		if not _report(60 + int(20.0 * (lag - first_lag) / (last_lag - first_lag + 1))):
+		if not _report_fixed(60 + int(20.0 * (lag - first_lag) / (last_lag - first_lag + 1))):
 			return []
 		var product := 0.0
 		var energy := 0.0

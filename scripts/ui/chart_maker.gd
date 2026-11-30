@@ -30,11 +30,14 @@ var auto_mode_check := CheckBox.new()
 var title_edit := LineEdit.new()
 var bpm_spin := SpinBox.new()
 var bpm_find_button: Button
-var _bpm_thread: Thread
-var _bpm_detector: BpmDetector
-var _bpm_revision := 0
-var _bpm_request_revision := 0
+var variable_bpm_check := CheckBox.new()
+var tempo_list_button: Button
 var offset_spin := SpinBox.new()
+var offset_align_button: Button
+var _beat_analysis_thread: Thread
+var _beat_detector: BpmDetector
+var _beat_analysis_button: Button
+var _beat_analysis_cancelled := false
 var audio_edit := LineEdit.new()
 var show_spin := SpinBox.new()
 var length_spin := SpinBox.new()
@@ -159,10 +162,19 @@ func _build_ui() -> void:
 	bpm_find_button = AppStyle.button("BPM 자동 찾기", _find_bpm)
 	bpm_find_button.tooltip_text = "음원을 분석해 소수점 셋째 자리까지 입력해요. 반·두 배 박자는 현재 BPM을 참고해 선택해요."
 	bpm_controls.add_child(bpm_find_button)
+	variable_bpm_check.text = "변속 고려"
+	variable_bpm_check.tooltip_text = "음원의 박 간격을 따라 구간별 BPM을 찾아요. 서서히 느려지거나 빨라지는 부분도 여러 시작 박과 BPM으로 반영해요."
+	bpm_controls.add_child(variable_bpm_check)
 	_field(fields, "BPM", bpm_controls)
 	_setup_spin(offset_spin, -600, 600, 0.001)
 	offset_spin.suffix = " 초"
-	_field(fields, "첫 박자 오프셋", offset_spin)
+	offset_spin.custom_minimum_size.x = 105
+	var offset_controls := HBoxContainer.new()
+	offset_controls.add_child(offset_spin)
+	offset_align_button = AppStyle.button("미세 보정", _start_beat_analysis.bind(true))
+	offset_align_button.tooltip_text = "대략 맞춘 첫 박자 주변의 반복되는 박자를 찾아 현재 BPM으로 미세 보정해요."
+	offset_controls.add_child(offset_align_button)
+	_field(fields, "첫 박자 오프셋", offset_controls)
 	title_edit.text_changed.connect(func(value: String) -> void:
 		if not _updating:
 			chart.title = value
@@ -170,23 +182,28 @@ func _build_ui() -> void:
 	)
 	bpm_spin.value_changed.connect(func(value: float) -> void:
 		if not _updating:
-			_invalidate_bpm_search()
+			_cancel_beat_analysis()
 			_stop_preview()
 			chart.bpm = value
 			_mark_dirty()
 	)
+	bpm_spin.get_line_edit().text_changed.connect(func(_text: String) -> void: _cancel_beat_analysis())
 	offset_spin.value_changed.connect(func(value: float) -> void:
 		if not _updating:
+			_cancel_offset_alignment()
 			_stop_preview()
 			chart.offset_seconds = value
 			_mark_dirty()
 	)
+	offset_spin.get_line_edit().text_changed.connect(func(_text: String) -> void: _cancel_offset_alignment())
 	var audio_row := HBoxContainer.new()
 	root.add_child(audio_row)
 	audio_row.add_child(AppStyle.label("음원", 12, AppStyle.MUTED))
 	audio_edit.editable = false
 	audio_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	audio_row.add_child(audio_edit)
+	tempo_list_button = AppStyle.button("구간 BPM", _edit_tempos)
+	audio_row.add_child(tempo_list_button)
 	audio_row.add_child(AppStyle.button("WAV / OGG / MP3 선택", func() -> void: audio_dialog.popup_centered_ratio(0.8)))
 	var editor := VBoxContainer.new()
 	editor.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -356,8 +373,9 @@ func _load_chart(path: String) -> bool:
 		_status(str(result.error), true)
 		return false
 	_stop_preview()
-	_invalidate_bpm_search()
+	_cancel_beat_analysis()
 	chart = result.chart
+	variable_bpm_check.button_pressed = not chart.get("bpm_changes", []).is_empty()
 	chart_path = path
 	selected = 0
 	dirty = false
@@ -387,6 +405,7 @@ func _refresh() -> void:
 	_updating = true
 	title_edit.text = str(chart.title)
 	bpm_spin.value = float(chart.bpm)
+	_refresh_tempo_count()
 	offset_spin.value = float(chart.offset_seconds)
 	audio_edit.text = TouchChart.audio_path(chart, chart_path)
 	_refresh_strip()
@@ -540,11 +559,12 @@ func _change_fade_out(value: float) -> void:
 
 func _new_chart() -> void:
 	_stop_preview()
-	_invalidate_bpm_search()
+	_cancel_beat_analysis()
 	var audio := TouchChart.audio_path(chart, chart_path)
 	chart = {"format_version": 1, "title": "새 곡", "artist": "", "bpm": 112.0, "offset_seconds": 0.0, "audio": audio, "grid": {"rows": 2, "columns": 2}, "phrases": [{"show_beat": 4.0, "response_beat": 8.0, "length_beats": 4.0, "notes": []}]}
 	# A new document has no destination until the user confirms a save.
 	chart_path = ""
+	variable_bpm_check.button_pressed = false
 	selected = 0
 	_refresh()
 	_mark_dirty()
@@ -556,7 +576,7 @@ func _set_audio(path: String) -> void:
 		_status("음원을 열 수 없어요. 지원하는 WAV / OGG / MP3 파일을 선택해 주세요.", true)
 		return
 	_stop_preview()
-	_invalidate_bpm_search()
+	_cancel_beat_analysis()
 	chart.audio = path
 	audio_edit.text = path
 	_mark_dirty()
@@ -565,58 +585,124 @@ func _set_audio(path: String) -> void:
 
 
 func _find_bpm() -> void:
-	if _bpm_thread != null:
+	_start_beat_analysis(false)
+
+
+func _edit_tempos() -> void:
+	var dialog := preload("res://scripts/ui/bpm_changes_dialog.gd").new()
+	add_child(dialog)
+	dialog.applied.connect(_set_tempos)
+	dialog.edit(chart)
+
+
+func _refresh_tempo_count() -> void:
+	tempo_list_button.text = "구간 BPM · %d개" % (1 + chart.get("bpm_changes", []).size())
+
+
+func _set_tempos(initial_bpm: float, changes: Array) -> void:
+	if absf(float(chart.bpm) - initial_bpm) < 0.0000001 and TouchChart.same_bpm_changes(chart.get("bpm_changes", []), changes):
 		return
+	_stop_preview()
+	chart.bpm = initial_bpm
+	bpm_spin.set_value_no_signal(initial_bpm)
+	if changes.is_empty():
+		chart.erase("bpm_changes")
+	else:
+		chart.bpm_changes = changes
+		variable_bpm_check.button_pressed = true
+	_refresh_tempo_count()
+	_mark_dirty()
+
+
+func _start_beat_analysis(aligning_offset: bool) -> void:
+	if _beat_analysis_thread != null:
+		return
+	if bpm_spin.get_line_edit().has_focus():
+		bpm_spin.apply()
+	if (aligning_offset or variable_bpm_check.button_pressed) and offset_spin.get_line_edit().has_focus():
+		offset_spin.apply()
 	_stop_preview()
 	var audio := TouchChart.load_audio(TouchChart.audio_path(chart, chart_path))
 	if audio == null:
 		_status("음원을 열 수 없어요. 음원 경로를 확인해 주세요.", true)
 		return
-	_bpm_detector = BpmDetector.new()
-	_bpm_request_revision = _bpm_revision
-	_bpm_thread = Thread.new()
-	var error := _bpm_thread.start(_bpm_detector.analyze.bind(audio.duplicate(), bpm_spin.value), Thread.PRIORITY_LOW)
-	if error != OK:
-		_bpm_thread = null
-		_bpm_detector = null
-		_status("BPM 분석을 시작할 수 없어요. 다시 시도해 주세요.", true)
+	var detector := BpmDetector.new()
+	var thread := Thread.new()
+	var analysis_audio := audio.duplicate() as AudioStream
+	var action := detector.analyze.bind(analysis_audio, bpm_spin.value)
+	if aligning_offset:
+		action = detector.align_offset.bind(analysis_audio, float(chart.bpm), float(chart.offset_seconds), chart.get("bpm_changes", []).duplicate(true))
+	elif variable_bpm_check.button_pressed:
+		action = detector.analyze_changes.bind(analysis_audio, bpm_spin.value, float(chart.offset_seconds))
+	if thread.start(action, Thread.PRIORITY_LOW) != OK:
+		_status("음원 분석을 시작할 수 없어요. 다시 시도해 주세요.", true)
 		return
+	_beat_analysis_thread = thread
+	_beat_detector = detector
+	_beat_analysis_cancelled = false
+	_beat_analysis_button = offset_align_button if aligning_offset else bpm_find_button
 	bpm_find_button.disabled = true
-	bpm_find_button.text = "분석 중 · 0%"
-	_status("음원에서 BPM을 찾고 있어요. 분석이 끝나면 BPM 칸에 입력해요.")
+	variable_bpm_check.disabled = true
+	tempo_list_button.disabled = true
+	offset_align_button.disabled = true
+	_beat_analysis_button.text = "분석 중 · 0%"
+	_status("현재 오프셋 주변의 박자를 찾고 있어요." if aligning_offset else "음원에서 BPM을 찾고 있어요. 분석이 끝나면 BPM 칸에 입력해요.")
 
 
-func _invalidate_bpm_search() -> void:
-	_bpm_revision += 1
-	if _bpm_detector != null:
-		_bpm_detector.cancel()
+func _cancel_beat_analysis() -> void:
+	if _beat_detector != null and not _beat_analysis_cancelled:
+		_beat_analysis_cancelled = true
+		_beat_detector.cancel()
+		_status("음원 분석을 취소했어요.")
 
 
-func _poll_bpm_search() -> void:
-	if _bpm_thread == null:
+func _cancel_offset_alignment() -> void:
+	if _beat_analysis_button == offset_align_button or variable_bpm_check.button_pressed:
+		_cancel_beat_analysis()
+
+
+func _poll_beat_analysis() -> void:
+	if _beat_analysis_thread == null:
 		return
-	if _bpm_thread.is_alive():
-		bpm_find_button.text = "분석 중 · %d%%" % _bpm_detector.progress()
+	if _beat_analysis_thread.is_alive():
+		_beat_analysis_button.text = "분석 중 · %d%%" % _beat_detector.progress()
 		return
-	var result: Dictionary = _bpm_thread.wait_to_finish()
-	_bpm_thread = null
-	_bpm_detector = null
+	var result: Dictionary = _beat_analysis_thread.wait_to_finish()
+	var aligning_offset := _beat_analysis_button == offset_align_button
+	_beat_analysis_button.text = "미세 보정" if aligning_offset else "BPM 자동 찾기"
+	_beat_analysis_button = null
+	_beat_analysis_thread = null
+	_beat_detector = null
 	bpm_find_button.disabled = false
-	bpm_find_button.text = "BPM 자동 찾기"
-	# Loading another chart/audio or typing BPM supersedes the old result.
-	if _bpm_request_revision != _bpm_revision:
+	variable_bpm_check.disabled = false
+	tempo_list_button.disabled = false
+	offset_align_button.disabled = false
+	if _beat_analysis_cancelled:
 		return
 	if not str(result.error).is_empty():
 		_status(str(result.error), true)
 		return
-	bpm_spin.value = float(result.bpm)
-	_status("BPM 자동 찾기 완료 · %.3f BPM을 입력했어요. 구간 듣기로 박자를 확인해 주세요." % float(result.bpm))
+	if aligning_offset:
+		var before := float(chart.offset_seconds)
+		offset_spin.value = float(result.offset_seconds)
+		var after := float(chart.offset_seconds)
+		var change_ms := roundi((after - before) * 1000.0)
+		if change_ms == 0:
+			_status("찾은 첫 박자가 현재 값과 같아요 · %.3f초" % after)
+		else:
+			_status("첫 박자 보정 · %.3f초 → %.3f초 (%+dms) · 구간 듣기로 확인해 보세요." % [before, after, change_ms])
+		return
+	_set_tempos(float(result.bpm), result.get("bpm_changes", []))
+	if result.has("bpm_changes"):
+		_status("변속 분석 완료 · 시작 %.3f BPM, 변속 %d곳 · 구간 BPM에서 시작 박과 BPM을 확인하세요." % [float(result.bpm), result.bpm_changes.size()])
+	else:
+		_status("BPM 자동 찾기 완료 · %.3f BPM을 입력했어요. 구간 듣기로 박자를 확인해 주세요." % float(result.bpm))
 
 
 func _exit_tree() -> void:
-	if _bpm_thread != null:
-		_bpm_detector.cancel()
-		_bpm_thread.wait_to_finish()
+	if _beat_analysis_thread != null:
+		_beat_detector.cancel()
+		_beat_analysis_thread.wait_to_finish()
 
 
 func _save() -> void:
@@ -743,7 +829,7 @@ func _stop_preview(stop_feedback: bool = true) -> void:
 
 
 func _process(_delta: float) -> void:
-	_poll_bpm_search()
+	_poll_beat_analysis()
 	if not clock.running:
 		return
 	var time := clock.seconds()

@@ -3,6 +3,8 @@ extends RefCounted
 
 const SAMPLE := "res://assets/charts/first_echo.json"
 const VERSION := 1
+const MIN_BPM := 30.0
+const MAX_BPM := 300.0
 const DEFAULT_FADE_OUT_SECONDS := 3.0
 const MAX_FADE_OUT_SECONDS := 60.0
 
@@ -33,8 +35,11 @@ static func validate(data: Dictionary, require_notes: bool = true) -> String:
 		return "곡 제목을 입력해 주세요."
 	if not data.get("audio") is String or str(data.audio).is_empty():
 		return "음원 파일을 지정해 주세요."
-	if not _number(data.get("bpm")) or float(data.bpm) < 30.0 or float(data.bpm) > 300.0:
+	if not _number(data.get("bpm")) or float(data.bpm) < MIN_BPM or float(data.bpm) > MAX_BPM:
 		return "BPM은 30~300 사이여야 해요."
+	var tempo_error := validate_bpm_changes(data.get("bpm_changes", []))
+	if not tempo_error.is_empty():
+		return tempo_error
 	if not _number(data.get("offset_seconds")) or absf(float(data.offset_seconds)) > 600.0:
 		return "곡 오프셋은 -600~600초 사이여야 해요."
 	if not data.get("grid") is Dictionary:
@@ -103,12 +108,55 @@ static func validate(data: Dictionary, require_notes: bool = true) -> String:
 	return ""
 
 
+static func validate_bpm_changes(changes: Variant) -> String:
+	if not changes is Array:
+		return "변속 목록 형식을 확인해 주세요."
+	var previous := 0.0
+	for change in changes:
+		if not change is Dictionary or not _number(change.get("beat")) or float(change.beat) <= previous:
+			return "변속 시작 박은 0보다 크고, 중복 없이 오름차순이어야 해요."
+		if not _number(change.get("bpm")) or float(change.bpm) < MIN_BPM or float(change.bpm) > MAX_BPM:
+			return "구간 BPM은 30~300 사이여야 해요."
+		previous = float(change.beat)
+	return ""
+
+
+static func same_bpm_changes(a: Array, b: Array) -> bool:
+	if a.size() != b.size():
+		return false
+	for i in range(a.size()):
+		if absf(float(a[i].beat) - float(b[i].beat)) > 0.0000001 or absf(float(a[i].bpm) - float(b[i].bpm)) > 0.0000001:
+			return false
+	return true
+
+
 static func beat_to_seconds(chart: Dictionary, beat: float) -> float:
-	return float(chart.offset_seconds) + beat * 60.0 / float(chart.bpm)
+	var start_beat := 0.0
+	var seconds := float(chart.offset_seconds)
+	var period := 60.0 / float(chart.bpm)
+	for change in chart.get("bpm_changes", []):
+		var boundary := float(change.beat)
+		if beat <= boundary:
+			break
+		seconds += (boundary - start_beat) * period
+		start_beat = boundary
+		period = 60.0 / float(change.bpm)
+	return seconds + (beat - start_beat) * period
 
 
 static func seconds_to_beat(chart: Dictionary, seconds: float) -> float:
-	return (seconds - float(chart.offset_seconds)) * float(chart.bpm) / 60.0
+	var start_beat := 0.0
+	var start_time := float(chart.offset_seconds)
+	var period := 60.0 / float(chart.bpm)
+	for change in chart.get("bpm_changes", []):
+		var boundary := float(change.beat)
+		var next_time := start_time + (boundary - start_beat) * period
+		if seconds <= next_time:
+			break
+		start_beat = boundary
+		start_time = next_time
+		period = 60.0 / float(change.bpm)
+	return start_beat + (seconds - start_time) / period
 
 
 static func end_beat(chart: Dictionary) -> float:
