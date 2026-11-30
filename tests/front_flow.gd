@@ -99,7 +99,8 @@ func _run() -> void:
 	if front == null:
 		quit(1)
 		return
-	check(front.screen == "title" and front.title_logo.text == "RINNER" and front.title_touch.text.is_empty() and not front.library_view.visible, "The RINNER title has a whole-screen touch target without a visible Start button")
+	check(front.screen == "title" and front.title_art.texture == preload("res://assets/ui/title_screen.png") and front.title_touch.text.is_empty() and not front.library_view.visible, "The RINNER title has a whole-screen touch target without a visible Start button")
+	check(front.title_music.playing and front.title_music.stream.loop, "Title music starts and loops on a normal launch")
 	check(front.track_titles.size() == discovered.size() and front.library_view.find_children("*", "Button", true, false).size() == discovered.size() + 1, "Song selection contains every discovered song and a back control")
 	check(song_index(front, "Electric Dreams") >= 0 and song_index(front, "The Descent Loop") >= 0 and song_index(front, "夜明けごっこ") >= 0, "All three song folders appear without a fixed song list")
 	for song in front.tracks:
@@ -109,7 +110,7 @@ func _run() -> void:
 		front.size = dimensions
 		await process_frame
 		var bounds := Rect2(Vector2.ZERO, dimensions).grow(0.1)
-		check(bounds.encloses(front.stage.get_global_rect()) and bounds.encloses(front.title_logo.get_global_rect()) and bounds.encloses(front.track_scroller.get_global_rect()) and bounds.encloses(front.chart_scroller.get_global_rect()), "Title and scrollable lists fit %dx%d" % [dimensions.x, dimensions.y])
+		check(bounds.encloses(front.stage.get_global_rect()) and bounds.encloses(front.title_art.get_global_rect()) and bounds.encloses(front.track_scroller.get_global_rect()) and bounds.encloses(front.chart_scroller.get_global_rect()), "Title and scrollable lists fit %dx%d" % [dimensions.x, dimensions.y])
 		check(front.back_button.size.y * front.stage.scale.y >= 44.0, "Navigation remains touchable at %dx%d" % [dimensions.x, dimensions.y])
 	front.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	await process_frame
@@ -117,6 +118,7 @@ func _run() -> void:
 	await create_timer(0.42).timeout
 	await process_frame
 	check(front.screen == "songs" and front.library_view.visible and not front.title_touch.visible and not front.track_buttons[0].disabled, "A touch away from the logo opens the song selection without also launching gameplay")
+	check(not front.title_music.playing, "Leaving the title stops its music")
 	check(front.track_scroller.get_v_scroll_bar().max_value > front.track_scroller.get_v_scroll_bar().page, "The growing song list scrolls instead of extending beyond the screen")
 	await swipe_songs(front)
 	check(app.current_view == front and front.track_scroller.scroll_vertical > 0 and front.screen == "songs", "A finger swipe scrolls the list without accidentally launching the touched song (scroll=%d, touchscreen=%s)" % [front.track_scroller.scroll_vertical, DisplayServer.is_touchscreen_available()])
@@ -145,9 +147,9 @@ func _run() -> void:
 	await process_frame
 	check(app.current_view is FrontMenu and not is_instance_valid(player), "Returning to song selection frees the player and its audio")
 	front = app.current_view as FrontMenu
-	check(front.screen == "songs" and not front._switching and front.track_buttons.size() == discovered.size(), "Returning reloads every discovered song rather than reopening the title")
+	check(front.screen == "songs" and not front.title_music.playing and not front._switching and front.track_buttons.size() == discovered.size(), "Returning reloads every discovered song rather than reopening the title")
 	await key(KEY_ESCAPE)
-	check(front.screen == "title", "Escape returns from song selection to the title")
+	check(front.screen == "title" and front.title_music.playing, "Escape returns to the title and restarts its music")
 	await key(KEY_ENTER)
 	check(front.screen == "songs" and app.current_view is FrontMenu, "Enter opens song selection without consuming the same key as a play action")
 	await select_song(front, "Electric Dreams")

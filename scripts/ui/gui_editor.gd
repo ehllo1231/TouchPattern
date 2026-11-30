@@ -279,6 +279,7 @@ func _build_preview() -> void:
 	player_preview.hud.score_label.text = "024000"
 	player_preview.hud.combo_label.text = "24"
 	player_preview.progress.value = 42
+	title_preview.title_music_enabled = false
 	title_preview.initial_chart = TouchChart.SAMPLE
 	preview_viewport.add_child(title_preview)
 	title_preview.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)

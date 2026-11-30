@@ -46,10 +46,9 @@ func _ready() -> void:
 func _show_front(songs: bool = false) -> void:
 	DisplayServer.window_set_title("RINNER")
 	var front := FrontMenu.new()
+	front.start_in_library = songs
 	front.play_requested.connect(_play_song)
 	_replace_view(front)
-	if songs:
-		front.show_library(false)
 
 
 func _play_song(path: String) -> void:

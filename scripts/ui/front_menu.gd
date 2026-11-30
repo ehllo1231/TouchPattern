@@ -23,7 +23,10 @@ var chart_list := VBoxContainer.new()
 var title_touch := Button.new()
 var back_button := Button.new()
 var chart_back_button := Button.new()
-var title_logo: Label
+var title_art := TextureRect.new()
+var title_music := AudioStreamPlayer.new()
+var title_music_enabled := true
+var start_in_library := false
 var chart_song_title: Label
 var chart_count: Label
 var track_titles: Array[Label] = []
@@ -66,23 +69,27 @@ func _ready() -> void:
 	_flat_button(title_touch)
 	add_child(title_touch)
 	title_touch.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	title_touch.accessibility_name = "RINNER · 곡 선택으로"
 	title_touch.pressed.connect(show_library)
 	resized.connect(_layout_ui)
 	_layout_ui()
+	if start_in_library:
+		show_library(false)
+	elif title_music_enabled:
+		title_music.play()
 
 
 func _build_title() -> void:
-	_label(title_view, "MEMORY  /  RHYTHM", Rect2(70, 116, 400, 30), 12, Color("8d819f"), 3)
-	var art := FrontArtwork.new()
-	art.position = Vector2(100, 207)
-	art.size = Vector2(340, 340)
-	title_view.add_child(art)
-	title_logo = _label(title_view, "RINNER", Rect2(35, 553, 470, 95), 63, Color("ede5fa"), 9, 300)
-	var prompt := _label(title_view, "TOUCH TO BEGIN", Rect2(70, 769, 400, 36), 12, Color("b6a9c8"), 3)
-	var breath := create_tween().set_loops()
-	breath.tween_property(prompt, "modulate:a", 0.45, 1.9).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
-	breath.tween_property(prompt, "modulate:a", 1.0, 1.9).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
-	_footer(title_view)
+	title_art.texture = preload("res://assets/ui/title_screen.png")
+	title_art.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	title_art.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	title_art.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	title_art.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	title_view.add_child(title_art)
+	title_art.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	if title_music_enabled:
+		title_music.stream = preload("res://assets/audio/title_theme.mp3")
+	add_child(title_music)
 
 
 func _build_library() -> void:
@@ -316,6 +323,8 @@ func _switch_screen(target: String, animated: bool) -> void:
 	if _switching or screen == target:
 		return
 	_switching = true
+	if screen == "title":
+		title_music.stop()
 	title_touch.disabled = true
 	for button in track_buttons:
 		button.disabled = true
@@ -327,6 +336,8 @@ func _switch_screen(target: String, animated: bool) -> void:
 		previous.hide()
 		next.show()
 		screen = target
+		if screen == "title" and title_music_enabled:
+			title_music.play()
 	var complete := func() -> void:
 		_switching = false
 		title_touch.visible = screen == "title"
