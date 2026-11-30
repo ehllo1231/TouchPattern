@@ -25,8 +25,14 @@ func _ready() -> void:
 	add_child(header)
 	header.add_child(AppStyle.label("연출 타임라인", 20))
 	header.add_child(position_label)
-	header.add_child(AppStyle.button("여기부터 듣기", func(): listen_requested.emit()))
-	header.add_child(AppStyle.button("정지", func(): stop_requested.emit()))
+	var play := AppStyle.button("▶", func(): listen_requested.emit())
+	play.tooltip_text = "여기부터 듣기"
+	play.accessibility_name = play.tooltip_text
+	header.add_child(play)
+	var pause := AppStyle.button("⏸", func(): stop_requested.emit())
+	pause.tooltip_text = "일시정지"
+	pause.accessibility_name = pause.tooltip_text
+	header.add_child(pause)
 	var card := AppStyle.card()
 	add_child(card)
 	var column := VBoxContainer.new()
