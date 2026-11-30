@@ -4,6 +4,12 @@ extends RefCounted
 const SAMPLE := "res://assets/charts/first_echo.json"
 const DEFAULT_SNOW_RATE := 7.5
 const MAX_SNOW_RATE := 300.0
+# Minimum, maximum and legacy default for each optional snow setting.
+const SNOW_SETTINGS := {
+	"brightness_min": [0, 100, 38], "brightness_max": [0, 100, 83],
+	"size_min": [0.1, 24, 1.2], "size_max": [0.1, 24, 3],
+	"wind_x": [-600, 600, 0], "wind_y": [-600, 600, 142]
+}
 const VERSION := 1
 const MIN_BPM := 30.0
 const MAX_BPM := 300.0
@@ -123,7 +129,18 @@ static func validate_effects(effects: Variant) -> String:
 			return "눈 연출의 끝 박은 시작 박보다 커야 해요."
 		if not _number(effect.get("rate")) or effect.rate <= 0 or effect.rate > MAX_SNOW_RATE:
 			return "눈 발생량은 0보다 크고 %d개/초 이하여야 해요." % int(MAX_SNOW_RATE)
+		for key in SNOW_SETTINGS:
+			var limits: Array = SNOW_SETTINGS[key]
+			var value: Variant = effect.get(key, limits[2])
+			if not _number(value) or value < limits[0] or value > limits[1]:
+				return "눈 연출 설정 범위를 확인해 주세요 (%s)." % key
+		if snow_value(effect, "brightness_min") > snow_value(effect, "brightness_max") or snow_value(effect, "size_min") > snow_value(effect, "size_max"):
+			return "눈의 최솟값은 최댓값 이하여야 해요."
 	return ""
+
+
+static func snow_value(effect: Dictionary, key: String) -> float:
+	return float(effect.get(key, SNOW_SETTINGS[key][2]))
 
 
 static func validate_bpm_changes(changes: Variant) -> String:

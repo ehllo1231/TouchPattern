@@ -27,6 +27,14 @@ func run() -> void:
 	panel.end.value = 16
 	panel.rate.value = 0.5
 	check(maker.chart.effects[0] == {"type":"snow", "start_beat":8.0, "end_beat":16.0, "rate":0.5} and maker.dirty, "Edit sparse snow at the cursor")
+	check(panel.detail_fields.wind_y.value == 142 and panel.detail_fields.brightness_min.value == 38, "Existing snow uses its original downward speed and opacity")
+	panel.detail_fields.brightness_min.value = 90
+	check(panel.detail_fields.brightness_max.value == 90 and is_equal_approx(panel.brightness_samples.brightness_max.get_shader_parameter("brightness"), 0.9), "Crossing the brightness endpoints updates both the field and its swatch")
+	panel.detail_fields.size_max.value = 0.5
+	check(panel.detail_fields.size_min.value == 0.5, "Size endpoints may coincide without reversing the range")
+	panel.detail_fields.size_max.value = 6
+	panel.detail_fields.wind_x.value = -120
+	panel.detail_fields.wind_y.value = -80
 	panel.rate.value = 150
 	panel.track.edge_moved.emit(0, "start_beat", 6.0)
 	check(maker.chart.effects[0].start_beat == 6 and maker.chart.effects[0].rate == 150, "Dragging the edge and entering heavy snow updates the chart")
@@ -50,6 +58,8 @@ func run() -> void:
 	player._start()
 	player._advance_gameplay(TouchChart.beat_to_seconds(player.chart, 12))
 	check(player.snow.sections.size() == 1 and player.snow.sections[0].layer.visible, "A normal player renders snow from the saved chart")
+	var material: ShaderMaterial = player.snow.sections[0].layer.material
+	check(material.get_shader_parameter("wind") == Vector2(-120, -80) and material.get_shader_parameter("radii") == Vector2(0.5, 6), "The saved chart supplies custom wind and both radii to the game")
 	player._pause()
 	check(player.state == "paused" and player.snow.sections[0].layer.visible, "Pause holds the current snow scene")
 	player.queue_free()
@@ -58,6 +68,10 @@ func run() -> void:
 	check(not maker.chart.has("effects") and maker.playtest.snow.sections.is_empty(), "Deleting the last region clears the frozen preview")
 	for invalid in [null, [{}], [{"type":"snow","start_beat":3,"end_beat":2,"rate":1}], [{"type":"snow","start_beat":0,"end_beat":2,"rate":0}]]:
 		check(not TouchChart.validate_effects(invalid).is_empty(), "Reject malformed effect")
+	var malformed := {"type":"snow", "rate":1.0, "start_beat":0, "end_beat":1}
+	for change in [{"wind_y":"slow"}, {"size_min":6}, {"brightness_max":-1}, {"wind_x":INF}]:
+		check(not TouchChart.validate_effects([malformed.merged(change)]).is_empty(), "Invalid snow settings are rejected")
+	check(TouchChart.validate_effects([malformed.merged({"size_min":0.1, "size_max":0.1})]).is_empty(), "The smallest supported radius round-trips")
 	maker.queue_free()
 	await process_frame
 
@@ -88,6 +102,30 @@ func run() -> void:
 		snow.show_at(5.25)
 		await RenderingServer.frame_post_draw
 		check(active.get_data() == viewport.get_texture().get_image().get_data(), "Seeking reconstructs the same visible flakes")
+		var effect: Dictionary = chart.effects[0]
+		effect.merge({"wind_y":-142, "size_min":8, "size_max":8, "brightness_min":100, "brightness_max":100}, true)
+		snow.configure(chart)
+		snow.show_at(2.25)
+		await RenderingServer.frame_post_draw
+		var upward := viewport.get_texture().get_image()
+		var bottom := Rect2i(0, 760, 540, 200)
+		var top := Rect2i(0, 0, 540, 200)
+		check(upward.get_region(bottom).get_data() != empty.get_region(bottom).get_data() and upward.get_region(top).get_data() == empty.get_region(top).get_data(), "Upward wind emits at the bottom edge")
+		effect.wind_y = 0
+		effect.wind_x = -200
+		snow.configure(chart)
+		snow.show_at(2.25)
+		await RenderingServer.frame_post_draw
+		var sideways := viewport.get_texture().get_image()
+		var right := Rect2i(300, 0, 240, 960)
+		var left := Rect2i(0, 0, 200, 960)
+		check(sideways.get_region(right).get_data() != empty.get_region(right).get_data() and sideways.get_region(left).get_data() == empty.get_region(left).get_data(), "Leftward wind emits from the right edge")
+		effect.brightness_min = 0
+		effect.brightness_max = 0
+		snow.configure(chart)
+		snow.show_at(2.25)
+		await RenderingServer.frame_post_draw
+		check(viewport.get_texture().get_image().get_data() == empty.get_data(), "Zero brightness makes every flake transparent")
 	viewport.queue_free()
 	await process_frame
 	print("Chart effects: %d checks, %d failures" % [checks, failures])

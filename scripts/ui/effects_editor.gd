@@ -11,6 +11,8 @@ var choice := OptionButton.new()
 var start := SpinBox.new()
 var end := SpinBox.new()
 var rate := SpinBox.new()
+var detail_fields := {}
+var brightness_samples := {}
 var remove: Button
 var restore: Button
 var position_label := AppStyle.label("", 14, AppStyle.MINT)
@@ -71,6 +73,42 @@ func _ready() -> void:
 	restore = AppStyle.button("시안값 복원", func(): _edit(TouchChart.DEFAULT_SNOW_RATE, "rate", selected))
 	restore.size_flags_vertical = Control.SIZE_SHRINK_END
 	fields.add_child(restore)
+	var appearance := HBoxContainer.new()
+	add_child(appearance)
+	_detail(appearance, "밝기 최소 (%)", "brightness_min", 1)
+	_detail(appearance, "밝기 최대 (%)", "brightness_max", 1)
+	_detail(appearance, "크기 최소 (반경 px)", "size_min", 0.1)
+	_detail(appearance, "크기 최대 (반경 px)", "size_max", 0.1)
+	var wind := HBoxContainer.new()
+	add_child(wind)
+	_detail(wind, "X 바람 (px/초)", "wind_x", 1)
+	_detail(wind, "Y 바람 (px/초)", "wind_y", 1)
+	var direction := AppStyle.label("X + 오른쪽 / − 왼쪽     Y + 아래 / − 위", 13, AppStyle.MUTED)
+	direction.size_flags_vertical = Control.SIZE_SHRINK_END
+	wind.add_child(direction)
+
+
+func _detail(row: Control, caption: String, key: String, increment: float) -> void:
+	var spin := SpinBox.new()
+	var limits: Array = TouchChart.SNOW_SETTINGS[key]
+	detail_fields[key] = spin
+	_field(row, spin, caption, limits[0], limits[1], increment, key)
+	if key in ["brightness_min", "brightness_max"]:
+		var sample := ColorRect.new()
+		sample.custom_minimum_size = Vector2(36, 36)
+		sample.size_flags_vertical = Control.SIZE_SHRINK_END
+		sample.tooltip_text = caption
+		var material := ShaderMaterial.new()
+		material.shader = preload("res://scripts/ui/snow_swatch.gdshader")
+		sample.material = material
+		brightness_samples[key] = material
+		row.add_child(sample)
+
+
+func apply_focused_field() -> void:
+	for field in [start, end, rate] + detail_fields.values():
+		if field.get_line_edit().has_focus():
+			field.apply()
 
 
 func _field(row: Control, spin: SpinBox, label: String, minimum: float, maximum: float, step: float, key: String) -> void:
@@ -80,7 +118,7 @@ func _field(row: Control, spin: SpinBox, label: String, minimum: float, maximum:
 	spin.min_value = minimum
 	spin.max_value = maximum
 	spin.step = step
-	spin.allow_greater = key != "rate"
+	spin.allow_greater = key in ["start_beat", "end_beat"]
 	spin.custom_minimum_size.x = 130
 	field.add_child(spin)
 	spin.value_changed.connect(func(value: float): _edit(value, key, selected))
@@ -110,7 +148,13 @@ func select_effect(index: int) -> void:
 		end.set_value_no_signal(4)
 		choice.add_item("눈 구간 없음")
 		rate.set_value_no_signal(TouchChart.DEFAULT_SNOW_RATE)
-	for field in [start, end, rate]:
+	var settings: Dictionary = effects[selected] if selected >= 0 else {}
+	for key in detail_fields:
+		var value := TouchChart.snow_value(settings, key)
+		detail_fields[key].set_value_no_signal(value)
+		if brightness_samples.has(key):
+			brightness_samples[key].set_shader_parameter("brightness", value / 100.0)
+	for field in [start, end, rate] + detail_fields.values():
 		field.editable = selected >= 0
 	choice.disabled = selected < 0
 	remove.disabled = selected < 0
@@ -163,7 +207,16 @@ func _edit(value: float, key: String, index: int) -> void:
 		value = clampf(value, 0, maxf(0, effect.end_beat - 0.25))
 	elif key == "end_beat":
 		value = maxf(value, effect.start_beat + 0.25)
-	if effect[key] == value:
+	# Move the opposite endpoint along when a range is collapsed past it.
+	elif key.ends_with("_min"):
+		var other := key.trim_suffix("_min") + "_max"
+		if value > TouchChart.snow_value(effect, other):
+			effect[other] = value
+	elif key.ends_with("_max"):
+		var other := key.trim_suffix("_max") + "_min"
+		if value < TouchChart.snow_value(effect, other):
+			effect[other] = value
+	if effect.get(key) == value:
 		select_effect(index)
 		return
 	effect[key] = value

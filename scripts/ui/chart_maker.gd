@@ -787,9 +787,7 @@ func _save_directory() -> String:
 
 
 func _save_to(path: String) -> void:
-	for field in [effects.start, effects.end, effects.rate]:
-		if field.get_line_edit().has_focus():
-			field.apply()
+	effects.apply_focused_field()
 	if path.get_extension().to_lower() != "json":
 		path += ".json"
 	var error := TouchChart.write(chart, chart_path, path)

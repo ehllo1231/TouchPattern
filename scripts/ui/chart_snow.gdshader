@@ -1,6 +1,12 @@
 shader_type canvas_item;
 render_mode unshaded;
 
+#include "snow_appearance.gdshaderinc"
+
+uniform vec2 wind;
+uniform vec2 radii;
+uniform vec2 brightness;
+uniform float max_age;
 uniform int seed_value;
 uniform float rate;
 uniform float duration;
@@ -24,22 +30,28 @@ void vertex() {
 	float age = slot_age + (float(INSTANCE_ID) - jitter) / rate;
 	float depth = random_unit(key + 1u);
 	float phase = random_unit(key + 2u) * 6.283185;
-	float x = mix(12.0, 528.0, random_unit(key + 3u))
-		+ mix(-3.0, 4.0, random_unit(key + 4u)) * age
+	float margin = max(5.0, radii.y * 1.4);
+	float along_edge = random_unit(key + 3u);
+	float side_flux = abs(wind.x) * 960.0;
+	float total_flux = side_flux + abs(wind.y) * 540.0;
+	vec2 origin = vec2(mix(12.0, 528.0, along_edge), wind.y < 0.0 ? 960.0 + margin : -margin);
+	if (total_flux == 0.0) {
+		origin.y = random_unit(key + 6u) * 960.0;
+	} else if (random_unit(key + 6u) * total_flux < side_flux) {
+		origin = vec2(wind.x < 0.0 ? 540.0 + margin : -margin, along_edge * 960.0);
+	}
+	float x = origin.x + (wind.x + mix(-3.0, 4.0, random_unit(key + 4u))) * age
 		+ mix(6.0, 17.0, random_unit(key + 5u)) * sin(age * 0.85 + phase);
-	float y = age * mix(124.0, 160.0, depth) - 5.0;
-	opacity = mix(0.38, 0.83, depth) * mix(0.35, 1.0, smoothstep(65.0, 185.0, abs(x - 270.0)));
-	if (slot < 0 || age < 0.0 || float(slot) + jitter >= duration * rate || y > 967.0) {
+	float y = origin.y + age * wind.y * (mix(124.0, 160.0, depth) / 142.0);
+	opacity = mix(brightness.x, brightness.y, depth) * mix(0.35, 1.0, smoothstep(65.0, 185.0, abs(x - 270.0)));
+	opacity *= 1.0 - smoothstep(max_age - 1.0, max_age, age);
+	if (slot < 0 || age < 0.0 || age >= max_age || float(slot) + jitter >= duration * rate) {
 		VERTEX = vec2(-16.0);
 	} else {
-		VERTEX = vec2(x, y) + VERTEX * mix(1.2, 3.0, depth) * 2.8;
+		VERTEX = vec2(x, y) + VERTEX * mix(radii.x, radii.y, depth) * 2.8;
 	}
 }
 
 void fragment() {
-	float radius = length(UV - 0.5) * 2.8;
-	float aa = max(fwidth(radius), 0.02);
-	float core = 1.0 - smoothstep(0.85 - aa * 0.5, 0.85 + aa * 0.5, radius);
-	float halo = 1.0 - smoothstep(0.85, 1.25, radius);
-	COLOR = vec4(0.255, 0.24, 0.35, opacity * max(core, halo * 0.16));
+	COLOR = snow_color(length(UV - 0.5) * 2.8, opacity);
 }
