@@ -11,7 +11,7 @@ const MAX_TIMING_OFFSET_X := 270.0
 const MIN_TIMING_OFFSET_Y := -240.0
 const MAX_TIMING_OFFSET_Y := 800.0
 const WARNING_LEAD_BEATS := 2.0
-const DIAMOND_CYCLE_BEATS := 2.0
+const MAX_DIAMOND_PERIOD := 4.0
 const MAX_DIAMOND_DISTANCE := 200.0
 const BEAT_COLORS := {4: &"four_beat_color", 2: &"two_beat_color", 1: &"one_beat_color"}
 
@@ -34,9 +34,15 @@ const BEAT_COLORS := {4: &"four_beat_color", 2: &"two_beat_color", 1: &"one_beat
 @export_range(MIN_TIMING_OFFSET_Y, MAX_TIMING_OFFSET_Y, 1) var timing_offset_y := 0.0:
 	set(value):
 		timing_offset_y = clampf(value, MIN_TIMING_OFFSET_Y, MAX_TIMING_OFFSET_Y) if is_finite(value) else 0.0
-@export_range(0, DIAMOND_CYCLE_BEATS, 0.05) var diamond_fade_beats := DIAMOND_CYCLE_BEATS:
+@export_range(1, MAX_DIAMOND_PERIOD, 1) var diamond_period_beats := 2.0:
 	set(value):
-		diamond_fade_beats = clampf(value, 0, DIAMOND_CYCLE_BEATS) if is_finite(value) else DIAMOND_CYCLE_BEATS
+		diamond_period_beats = clampf(roundf(value), 1, MAX_DIAMOND_PERIOD) if is_finite(value) else 2.0
+@export_range(0, MAX_DIAMOND_PERIOD, 0.25) var diamond_offset_beats := 0.0:
+	set(value):
+		diamond_offset_beats = clampf(value, 0, MAX_DIAMOND_PERIOD) if is_finite(value) else 0.0
+@export_range(0, MAX_DIAMOND_PERIOD, 0.05) var diamond_fade_beats := 2.0:
+	set(value):
+		diamond_fade_beats = clampf(value, 0, MAX_DIAMOND_PERIOD) if is_finite(value) else 2.0
 @export_range(0, MAX_DIAMOND_DISTANCE, 1) var diamond_distance := 72.0:
 	set(value):
 		diamond_distance = clampf(value, 0, MAX_DIAMOND_DISTANCE) if is_finite(value) else 72.0

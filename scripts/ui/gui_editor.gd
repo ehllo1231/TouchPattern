@@ -23,6 +23,7 @@ var tempo_row := HBoxContainer.new()
 var preview_bpm := SpinBox.new()
 var preview_play_button: Button
 var preview_beat_label := AppStyle.label("", 13, AppStyle.MUTED)
+var cue_beat_label := AppStyle.label("", 14, AppStyle.MUTED)
 var preview_beat := 0.0
 var preview_start_beat := 0.0
 var title_hint: Label
@@ -107,9 +108,11 @@ func _build_ui() -> void:
 	var cue_settings := VBoxContainer.new()
 	game_settings.add_child(cue_settings)
 	cue_settings.add_child(AppStyle.label("정박 마름모", 16))
-	_add_control(cue_settings, "diamond_fade_beats", "나타나는 시간", AppStyle.TEXT, 0, GuiLayout.DIAMOND_CYCLE_BEATS, 0.05, "박")
+	_add_control(cue_settings, "diamond_period_beats", "주기", AppStyle.TEXT, 1, GuiLayout.MAX_DIAMOND_PERIOD, 1, "박")
+	_add_control(cue_settings, "diamond_offset_beats", "오프셋", AppStyle.TEXT, 0, GuiLayout.MAX_DIAMOND_PERIOD, 0.25, "박")
+	_add_control(cue_settings, "diamond_fade_beats", "페이드인 시간", AppStyle.TEXT, 0, GuiLayout.MAX_DIAMOND_PERIOD, 0.05, "박")
 	_add_control(cue_settings, "diamond_distance", "이동 거리", AppStyle.TEXT, 0, GuiLayout.MAX_DIAMOND_DISTANCE, 1, "px")
-	cue_settings.add_child(_hint("양쪽 테두리가 두 박마다 중앙에 도착합니다."))
+	cue_settings.add_child(_hint("주기 2박에서 오프셋이 0이면 0·2박, 1이면 1·3박에 중앙에 도착합니다."))
 	var timing_settings := VBoxContainer.new()
 	timing_settings.add_theme_constant_override("separation", 12)
 	game_settings.add_child(timing_settings)
@@ -132,6 +135,7 @@ func _build_ui() -> void:
 	caption.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	caption.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	toolbar.add_child(caption)
+	toolbar.add_child(cue_beat_label)
 	phase_select.add_item("시범")
 	phase_select.add_item("플레이")
 	phase_select.custom_minimum_size.y = 40
@@ -285,6 +289,7 @@ func _layout_preview() -> void:
 
 
 func _show_screen(index: int) -> void:
+	cue_beat_label.visible = index == 0
 	game_settings.visible = index == 0
 	tempo_row.visible = index != 1
 	title_hint.visible = index == 1
@@ -356,7 +361,8 @@ func _start_transition_preview() -> void:
 
 func _process(delta: float) -> void:
 	if game_settings.visible:
-		preview_beat = fposmod(preview_beat + delta * preview_bpm.value / 60.0, GuiLayout.DIAMOND_CYCLE_BEATS)
+		preview_beat += delta * preview_bpm.value / 60.0
+		cue_beat_label.text = "%d박" % floori(preview_beat)
 		player_preview.decor.show_beat(preview_beat)
 		return
 	var end_beat := TransitionWarning.LEAD_BEATS + 1.0

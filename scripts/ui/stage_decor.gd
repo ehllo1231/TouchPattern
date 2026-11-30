@@ -4,6 +4,8 @@ extends Control
 var accent := GameGrid.VIOLET
 var diamonds := ColorRect.new()
 var diamond_material := ShaderMaterial.new()
+var _layout: GuiLayout
+var _song_beat := NAN
 var _transition: Tween
 
 
@@ -17,20 +19,29 @@ func _ready() -> void:
 
 
 func configure(layout: GuiLayout, gap: Vector2) -> void:
+	_layout = layout
 	var spacing := minf(13.0, (gap.y - gap.x) * 0.25)
 	diamonds.size = Vector2(layout.diamond_distance + 6.0, spacing + 6.0) * 2.0
 	diamonds.position = Vector2(270, (gap.x + gap.y) * 0.5 + 3.0) - diamonds.size * 0.5
 	diamond_material.set_shader_parameter("rect_size", diamonds.size)
 	diamond_material.set_shader_parameter("spacing", spacing)
 	diamond_material.set_shader_parameter("distance_px", layout.diamond_distance)
-	diamond_material.set_shader_parameter("fade_beats", layout.diamond_fade_beats)
+	diamond_material.set_shader_parameter("period_beats", layout.diamond_period_beats)
+	diamond_material.set_shader_parameter("fade_beats", minf(layout.diamond_fade_beats, layout.diamond_period_beats))
+	if is_finite(_song_beat):
+		show_beat(_song_beat)
 
 
 func show_beat(beat: float) -> void:
-	diamond_material.set_shader_parameter("cycle_beat", fposmod(beat, GuiLayout.DIAMOND_CYCLE_BEATS))
+	_song_beat = beat
+	var period := _layout.diamond_period_beats
+	var elapsed := fposmod(beat - _layout.diamond_offset_beats, period)
+	# Seconds-to-beats conversion can land just below an exact arrival.
+	diamond_material.set_shader_parameter("cycle_beat", 0.0 if period - elapsed < 0.0000001 else elapsed)
 
 
 func clear_beat() -> void:
+	_song_beat = NAN
 	diamond_material.set_shader_parameter("cycle_beat", -1.0)
 
 

@@ -4,13 +4,14 @@ render_mode unshaded;
 uniform vec2 rect_size;
 uniform float spacing = 13.0;
 uniform float distance_px = 72.0;
+uniform float period_beats = 2.0;
 uniform float fade_beats = 2.0;
 uniform float cycle_beat = -1.0;
 
 void fragment() {
 	vec2 p = (UV - vec2(0.5)) * rect_size;
 	float width_px = max(dot(fwidth(p), vec2(0.7071)), 0.001);
-	float offset = distance_px * (1.0 - cycle_beat * 0.5);
+	float offset = distance_px * (1.0 - cycle_beat / period_beats);
 	float opacity = fade_beats > 0.0 ? smoothstep(0.0, max(fade_beats, 0.001), cycle_beat) : 1.0;
 	float alpha = 0.0;
 	float pulse = 0.0;
