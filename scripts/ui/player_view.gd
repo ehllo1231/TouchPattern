@@ -546,7 +546,7 @@ func _update_phase(time: float) -> void:
 	_set_phase(str(phase.kind), int(phase.index))
 	var beat: float = phase.song_beat
 	if phase.kind != "complete":
-		decor.show_beat(beat - session.first_phrase_beat)
+		decor.show_transition_cue(session.diamond_cue_at(beat))
 	if is_finite(_next_demo_beat):
 		var phrase: Dictionary = session.chart.phrases[_visual_phrase]
 		# Use song beats so the same flicker continues across the demo/response boundary.

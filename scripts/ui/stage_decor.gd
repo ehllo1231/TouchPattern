@@ -5,8 +5,7 @@ var accent := GameGrid.VIOLET
 var diamonds := ColorRect.new()
 var diamond_material := ShaderMaterial.new()
 var _fade_points := PackedVector2Array()
-var _layout: GuiLayout
-var _pattern_relative_beat := NAN
+var _cue := Vector2(-1, -1)
 var _transition: Tween
 
 
@@ -20,45 +19,32 @@ func _ready() -> void:
 
 
 func configure(layout: GuiLayout, gap: Vector2) -> void:
-	_layout = layout
 	var spacing := minf(13.0, (gap.y - gap.x) * 0.25)
 	diamonds.size = Vector2(layout.diamond_distance + 6.0, spacing + 6.0) * 2.0
 	diamonds.position = Vector2(270, (gap.x + gap.y) * 0.5 + 3.0) - diamonds.size * 0.5
 	diamond_material.set_shader_parameter("rect_size", diamonds.size)
 	diamond_material.set_shader_parameter("spacing", spacing)
 	diamond_material.set_shader_parameter("distance_px", layout.diamond_distance)
-	diamond_material.set_shader_parameter("period_beats", layout.diamond_period_beats)
 	_fade_points = layout.fade_points()
-	if is_finite(_pattern_relative_beat):
-		show_beat(_pattern_relative_beat)
+	show_transition_cue(_cue)
 
 
-func show_beat(beat: float) -> void:
-	_pattern_relative_beat = beat
-	var period := _layout.diamond_period_beats
-	var relative := beat - _layout.diamond_offset_beats
-	var cycle := floori(relative / period)
-	var elapsed := relative - cycle * period
-	# Seconds-to-beats conversion can land just below an exact arrival.
-	if period - elapsed < 0.0000001:
-		elapsed = 0.0
-		cycle += 1
-	var phase := elapsed / period
+func show_transition_cue(cue: Vector2) -> void:
+	_cue = cue
+	diamond_material.set_shader_parameter("flight_progress", cue.x)
+	diamond_material.set_shader_parameter("arrival_age", cue.y)
+	if cue.x < 0:
+		return
+	var phase := cue.x
 	var middle := _fade_points[1]
 	var a := _fade_points[0] if phase < middle.x else middle
 	var b := middle if phase < middle.x else _fade_points[2]
 	var opacity := lerpf(a.y, b.y, clampf(inverse_lerp(a.x, b.x, phase), 0, 1))
-	# The pulse belongs to the last arrival, the incoming outlines to the next.
-	var even_arrival := posmod(cycle, 2) == 0
-	var alternate := _layout.diamond_skip_alternate
-	diamond_material.set_shader_parameter("pulse_enabled", not alternate or even_arrival)
-	diamond_material.set_shader_parameter("opacity", 0.0 if alternate and even_arrival else opacity)
-	diamond_material.set_shader_parameter("cycle_beat", elapsed)
+	diamond_material.set_shader_parameter("opacity", opacity)
 
 
 func clear_beat() -> void:
-	_pattern_relative_beat = NAN
-	diamond_material.set_shader_parameter("cycle_beat", -1.0)
+	show_transition_cue(Vector2(-1, -1))
 
 
 func set_phase(kind: String, demo_accent: Color = GameGrid.VIOLET) -> void:

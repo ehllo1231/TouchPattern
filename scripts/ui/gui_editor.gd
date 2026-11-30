@@ -16,7 +16,7 @@ var phase_select := OptionButton.new()
 var beat_select := OptionButton.new()
 var color_button := ColorPickerButton.new()
 var color_hex := AppStyle.label("", 14)
-var alternate_check := CheckButton.new()
+var cue_preview: RhythmSession
 var fade_graph := preload("res://scripts/ui/diamond_fade_graph.gd").new()
 var game_settings := VBoxContainer.new()
 var transition_settings := VBoxContainer.new()
@@ -109,19 +109,13 @@ func _build_ui() -> void:
 	game_settings.add_child(_hint("2×2 그리드의 한 변 길이를 조절합니다.\n중심 위치는 유지됩니다.\n\n기준 화면: 540 × 960\n기본 크기: 260 × 260"))
 	var cue_settings := VBoxContainer.new()
 	game_settings.add_child(cue_settings)
-	cue_settings.add_child(AppStyle.label("정박 마름모", 16))
-	_add_control(cue_settings, "diamond_period_beats", "주기", AppStyle.TEXT, 1, GuiLayout.MAX_DIAMOND_PERIOD, 1, "박")
-	_add_control(cue_settings, "diamond_offset_beats", "오프셋", AppStyle.TEXT, 0, GuiLayout.MAX_DIAMOND_PERIOD, 0.25, "박")
-	alternate_check.text = "퐁당퐁당"
-	alternate_check.tooltip_text = "도착을 한 번씩 건너뜁니다. 주기 2박, 오프셋 0이면 0·4·8박에 모여요."
-	alternate_check.toggled.connect(_change_setting.bind("diamond_skip_alternate"))
-	cue_settings.add_child(alternate_check)
+	cue_settings.add_child(AppStyle.label("전환 마름모", 16))
 	cue_settings.add_child(AppStyle.label("페이드인 밝기", 16))
 	cue_settings.add_child(fade_graph)
 	cue_settings.add_child(_hint("점을 좌우로 끌어 박자를, 위아래로 끌어 밝기를 조절하세요."))
 	fade_graph.edited.connect(_change_fade_points)
 	_add_control(cue_settings, "diamond_distance", "이동 거리", AppStyle.TEXT, 0, GuiLayout.MAX_DIAMOND_DISTANCE, 1, "px")
-	cue_settings.add_child(_hint("첫 시범 패턴의 시작이 0박입니다. 주기 2박에서 오프셋이 0이면 0·2박, 1이면 1·3박에 중앙에 도착합니다."))
+	cue_settings.add_child(_hint("플레이와 다음 시범의 첫 박에 테두리가 모입니다. 전환 2박 전부터 움직이며, 1박 패턴에서는 한 박에 모입니다."))
 	var timing_settings := VBoxContainer.new()
 	timing_settings.add_theme_constant_override("separation", 12)
 	game_settings.add_child(timing_settings)
@@ -324,6 +318,11 @@ func _show_screen(index: int) -> void:
 
 
 func _show_phase(index: int) -> void:
+	var length := beat_select.get_selected_id()
+	cue_preview = RhythmSession.new({"phrases": [
+		{"show_beat": 0, "response_beat": length, "length_beats": length, "notes": []},
+		{"show_beat": length * 2, "response_beat": length * 3, "length_beats": length, "notes": []}
+	]})
 	player_preview.demo_pad.clear()
 	player_preview.apply_phase_colors("demo" if index == 0 else "response", beat_select.get_selected_id())
 	if index == 0:
@@ -372,8 +371,11 @@ func _start_transition_preview() -> void:
 func _process(delta: float) -> void:
 	if game_settings.visible:
 		preview_beat += delta * preview_bpm.value / 60.0
-		cue_beat_label.text = "%d박" % floori(preview_beat)
-		player_preview.decor.show_beat(preview_beat)
+		var length := beat_select.get_selected_id()
+		var elapsed := fposmod(preview_beat, length)
+		var start := length if phase_select.selected == 1 else length * 2
+		cue_beat_label.text = "%s까지 %d박" % ["시범" if phase_select.selected == 1 else "플레이", ceili(length - elapsed)]
+		player_preview.decor.show_transition_cue(cue_preview.diamond_cue_at(start + elapsed))
 		return
 	var end_beat := TransitionWarning.LEAD_BEATS + 1.0
 	preview_beat = minf(preview_beat + delta * preview_bpm.value / 60.0, end_beat)
@@ -400,8 +402,6 @@ func _render_transition() -> void:
 
 
 func _change_setting(value: Variant, key: String) -> void:
-	if key == "diamond_period_beats":
-		layout.diamond_fade_points = layout.fade_points()
 	layout.set(key, value)
 	_sync_controls()
 	player_preview.apply_gui_layout(layout)
@@ -415,8 +415,7 @@ func _change_fade_points(points: PackedVector2Array) -> void:
 
 
 func _sync_controls() -> void:
-	alternate_check.set_pressed_no_signal(layout.diamond_skip_alternate)
-	fade_graph.configure(layout.fade_points(), layout.diamond_period_beats)
+	fade_graph.configure(layout.fade_points(), RhythmSession.DIAMOND_LEAD_BEATS)
 	for key in size_spins:
 		var value := float(layout.get(key))
 		size_sliders[key].set_value_no_signal(value)
@@ -424,7 +423,7 @@ func _sync_controls() -> void:
 
 
 func _values() -> Dictionary:
-	var values := {"diamond_fade_points": layout.fade_points().duplicate(), "diamond_skip_alternate": layout.diamond_skip_alternate}
+	var values := {"diamond_fade_points": layout.fade_points().duplicate()}
 	for key in size_spins:
 		values[key] = layout.get(key)
 	for key in GuiLayout.BEAT_COLORS.values():
@@ -461,7 +460,6 @@ func _reset() -> void:
 		if key.begins_with("warning_") == transition_settings.visible:
 			layout.set(key, defaults.get(key))
 	if not transition_settings.visible:
-		layout.diamond_skip_alternate = defaults.diamond_skip_alternate
 		layout.diamond_fade_points = defaults.fade_points()
 	if game_settings.visible:
 		for key in GuiLayout.BEAT_COLORS.values():

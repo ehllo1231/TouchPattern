@@ -11,7 +11,6 @@ const MAX_TIMING_OFFSET_X := 270.0
 const MIN_TIMING_OFFSET_Y := -240.0
 const MAX_TIMING_OFFSET_Y := 800.0
 const WARNING_LEAD_BEATS := 2.0
-const MAX_DIAMOND_PERIOD := 4.0
 const MAX_DIAMOND_DISTANCE := 200.0
 const BEAT_COLORS := {4: &"four_beat_color", 2: &"two_beat_color", 1: &"one_beat_color"}
 
@@ -34,14 +33,8 @@ const BEAT_COLORS := {4: &"four_beat_color", 2: &"two_beat_color", 1: &"one_beat
 @export_range(MIN_TIMING_OFFSET_Y, MAX_TIMING_OFFSET_Y, 1) var timing_offset_y := 0.0:
 	set(value):
 		timing_offset_y = clampf(value, MIN_TIMING_OFFSET_Y, MAX_TIMING_OFFSET_Y) if is_finite(value) else 0.0
-@export var diamond_skip_alternate := false
-@export_range(1, MAX_DIAMOND_PERIOD, 1) var diamond_period_beats := 2.0:
-	set(value):
-		diamond_period_beats = clampf(roundf(value), 1, MAX_DIAMOND_PERIOD) if is_finite(value) else 2.0
-@export_range(0, MAX_DIAMOND_PERIOD, 0.25) var diamond_offset_beats := 0.0:
-	set(value):
-		diamond_offset_beats = clampf(value, 0, MAX_DIAMOND_PERIOD) if is_finite(value) else 0.0
-# Old .tres files may still assign this duration when loaded.
+# Read legacy timing fields only to migrate layouts predating the fade graph.
+var diamond_period_beats := 2.0
 var diamond_fade_beats := 2.0
 @export_storage var diamond_fade_points := PackedVector2Array()
 @export_range(0, MAX_DIAMOND_DISTANCE, 1) var diamond_distance := 72.0:
@@ -83,7 +76,7 @@ func demo_color(length: float) -> Color:
 	return get(BEAT_COLORS.get(palette_beats(length), &"four_beat_color"))
 
 
-# X is a fraction of one cycle so changing the period scales the whole graph.
+# X is the fraction of the approach completed.
 func fade_points() -> PackedVector2Array:
 	if diamond_fade_points.size() == 3:
 		var previous := -1.0
@@ -95,7 +88,7 @@ func fade_points() -> PackedVector2Array:
 			previous = point.x
 		if valid:
 			return diamond_fade_points
-	var duration := clampf(diamond_fade_beats / diamond_period_beats, 0, 1) if is_finite(diamond_fade_beats) else 1.0
+	var duration := clampf(diamond_fade_beats / clampf(diamond_period_beats, 1, 4), 0, 1) if is_finite(diamond_fade_beats) else 1.0
 	if duration <= 0:
 		return PackedVector2Array([Vector2(0, 1), Vector2(0.5, 1), Vector2.ONE])
 	return PackedVector2Array([Vector2.ZERO, Vector2(duration * 0.5, 0.5), Vector2(duration, 1)])

@@ -7,8 +7,11 @@ const PERFECT := 0.050
 const GOOD := 0.100
 const WINDOW := 0.150
 
+const DIAMOND_LEAD_BEATS := 2.0
+
 var chart: Dictionary
-var first_phrase_beat := 0.0
+var _transition_beats := PackedFloat64Array()
+var _approach_starts := PackedFloat64Array()
 var start_beat := -INF
 var end_beat := 0.0
 var phrase_indices: Array[int] = []
@@ -25,12 +28,14 @@ var counts: Dictionary = {"PERFECT": 0, "GOOD": 0, "OK": 0, "MISS": 0}
 func _init(data: Dictionary, from_beat: float = -INF, only_phrase: int = -1) -> void:
 	chart = data
 	start_beat = from_beat
+	var sections: Array[Dictionary] = []
 	for index in chart.phrases.size():
 		var phrase: Dictionary = chart.phrases[index]
-		# The visual beat origin belongs to the whole chart, even in a partial playtest.
 		var show_beat := float(phrase.show_beat)
-		first_phrase_beat = show_beat if index == 0 else minf(first_phrase_beat, show_beat)
-		if show_beat < start_beat or (only_phrase >= 0 and index != only_phrase):
+		var included: bool = show_beat >= start_beat and (only_phrase < 0 or index == only_phrase)
+		sections.append({"beat": show_beat, "demo": true, "included": included})
+		sections.append({"beat": float(phrase.response_beat), "demo": false, "included": included})
+		if not included:
 			continue
 		phrase_indices.append(index)
 		end_beat = maxf(end_beat, float(phrase.response_beat) + float(phrase.length_beats))
@@ -39,6 +44,25 @@ func _init(data: Dictionary, from_beat: float = -INF, only_phrase: int = -1) -> 
 			_demo_cells.append(int(note.cell))
 			notes.append({"time": TouchChart.beat_to_seconds(chart, float(phrase.response_beat) + float(note.beat)), "cell": int(note.cell), "done": false})
 	notes.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a.time < b.time)
+
+	sections.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a.beat < b.beat)
+	for i in range(1, sections.size()):
+		var current := sections[i]
+		var previous := sections[i - 1]
+		if current.included and current.demo != previous.demo:
+			_transition_beats.append(current.beat)
+			_approach_starts.append(maxf(previous.beat, current.beat - DIAMOND_LEAD_BEATS))
+
+
+# x is incoming flight progress, y is beats since arrival. Negative means inactive.
+func diamond_cue_at(beat: float) -> Vector2:
+	var next := _transition_beats.bsearch(beat + 0.0000001, false)
+	var cue := Vector2(-1, -1)
+	if next > 0:
+		cue.y = maxf(0, beat - _transition_beats[next - 1])
+	if next < _transition_beats.size() and beat >= _approach_starts[next]:
+		cue.x = inverse_lerp(_approach_starts[next], _transition_beats[next], beat)
+	return cue
 
 
 func advance(song_seconds: float) -> void:

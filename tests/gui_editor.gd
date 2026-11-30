@@ -52,29 +52,13 @@ func _run() -> void:
 	editor.size_sliders.diamond_distance.value = 100
 	var cue := editor.player_preview.decor.diamond_material
 	for beat: float in [0.0, 0.5, 1.0, 1.5, 1.9]:
-		editor.player_preview.decor.show_beat(beat)
+		editor.preview_beat = 2 + beat
+		editor._process(0)
 		check(is_equal_approx(cue.get_shader_parameter("opacity"), maxf(0, beat - 1)), "Preview follows the delayed fade at beat %s" % beat)
 	check(cue.get_shader_parameter("distance_px") == 100.0, "Diamond distance immediately reaches the renderer")
-	editor.preview_beat = 1.75
-	editor._process(0.25)
-	check(is_equal_approx(cue.get_shader_parameter("cycle_beat"), 0.25), "At 120 BPM the game preview loops after two beats")
-	editor.preview_beat = 0
-	for period in [1, 2, 3, 4]:
-		editor.size_sliders.diamond_period_beats.value = period
-		for offset in [0, 1]:
-			editor.size_spins.diamond_offset_beats.value = offset
-			for beat in range(8):
-				editor.preview_beat = beat
-				editor._process(0)
-				check(cue.get_shader_parameter("period_beats") == float(period) and cue.get_shader_parameter("cycle_beat") == float(posmod(beat - offset, period)), "Preview period %d, offset %d at beat %d" % [period, offset, beat])
-	editor.alternate_check.button_pressed = true
-	for cycle in range(-2, 5):
-		var arrival := 1.0 + 4.0 * cycle
-		var enabled := posmod(cycle, 2) == 0
-		editor.player_preview.decor.show_beat(arrival - 0.1)
-		check((cue.get_shader_parameter("opacity") > 0.0) == enabled, "Only retained arrivals have incoming outlines")
-		editor.player_preview.decor.show_beat(arrival - 0.00000001)
-		check(cue.get_shader_parameter("pulse_enabled") == enabled and cue.get_shader_parameter("cycle_beat") == 0.0, "Pulse follows the offset and alternating arrival even at a rounded boundary")
+	editor.preview_beat = 3.75
+	editor._process(0.125)
+	check(is_zero_approx(cue.get_shader_parameter("arrival_age")), "Preview arrives on the next phase at the selected BPM")
 	var default_center := readout.position + readout.size * 0.5
 	editor.size_sliders.timing_scale_percent.value = 140
 	editor.size_spins.timing_offset_x.value = 45
@@ -95,29 +79,27 @@ func _run() -> void:
 	player.note_sounds.set_volume_percent(0.0, false)
 	await process_frame
 	check(player.demo_pad.size == editor.player_preview.demo_pad.size and player.input_pad.size == editor.player_preview.input_pad.size, "A real game loads exactly the saved preview geometry")
-	check(player.gui_layout.diamond_skip_alternate and player.gui_layout.diamond_period_beats == 4 and player.gui_layout.diamond_offset_beats == 1 and player.gui_layout.fade_points() == delayed_fade and player.gui_layout.diamond_distance == 100.0, "Gameplay loads the saved diamond settings")
+	check(player.gui_layout.fade_points() == delayed_fade and player.gui_layout.diamond_distance == 100.0, "Gameplay loads the saved diamond settings")
 	var cue_chart := {"bpm": 120, "offset_seconds": 0.2, "bpm_changes": [{"beat": 4, "bpm": 60}], "phrases": [
 		{"show_beat": 14, "response_beat": 18, "length_beats": 4, "notes": []},
 		{"show_beat": 3.5, "response_beat": 7.5, "length_beats": 4, "notes": [{"beat": 1, "cell": 0}, {"beat": 3, "cell": 1}]}
 	]}
 	player.session = RhythmSession.new(cue_chart)
-	player.gui_layout.diamond_period_beats = 2
-	player.gui_layout.diamond_offset_beats = 0
-	player.apply_gui_layout(player.gui_layout)
 	var material := player.decor.diamond_material
 	player._update_phase(TouchChart.beat_to_seconds(cue_chart, 3.5))
-	check(is_zero_approx(material.get_shader_parameter("cycle_beat")), "Offset zero converges on the silent start of the earliest pattern")
-	player.gui_layout.diamond_offset_beats = 1
-	player.apply_gui_layout(player.gui_layout)
-	player._update_phase(TouchChart.beat_to_seconds(cue_chart, 4.5))
-	check(is_zero_approx(material.get_shader_parameter("cycle_beat")), "Offset one converges one musical beat later, across a tempo change")
-	player.session = RhythmSession.new(cue_chart, 14, 0)
-	player._update_phase(TouchChart.beat_to_seconds(cue_chart, 14.5))
-	check(is_zero_approx(material.get_shader_parameter("cycle_beat")), "A later isolated pattern keeps the chart-wide origin")
-	player._update_phase(TouchChart.beat_to_seconds(cue_chart, 14))
-	check(is_equal_approx(material.get_shader_parameter("cycle_beat"), 1.5), "Seeking back preserves the phase relative to the first pattern")
-	player._update_phase(TouchChart.beat_to_seconds(cue_chart, 23))
-	check(player.decor.diamond_material.get_shader_parameter("cycle_beat") == -1.0, "Finishing a chart clears the moving outlines")
+	check(material.get_shader_parameter("arrival_age") < 0 and material.get_shader_parameter("flight_progress") < 0, "No cue at the first demo")
+	for beat in [7.5, 14.0, 18.0]:
+		player._update_phase(TouchChart.beat_to_seconds(cue_chart, beat - 1))
+		check(is_equal_approx(material.get_shader_parameter("flight_progress"), 0.5), "Incoming outlines follow chart beats even during rests")
+		player._update_phase(TouchChart.beat_to_seconds(cue_chart, beat))
+		check(is_zero_approx(material.get_shader_parameter("arrival_age")), "Both directions converge exactly at the new section")
+	player._update_phase(TouchChart.beat_to_seconds(cue_chart, 21.0))
+	check(material.get_shader_parameter("flight_progress") < 0, "Final play has no outgoing cue")
+	player.session = RhythmSession.new(cue_chart, 3.5, 1)
+	player._update_phase(TouchChart.beat_to_seconds(cue_chart, 12.5))
+	check(material.get_shader_parameter("flight_progress") < 0 and material.get_shader_parameter("arrival_age") < 0, "Isolated play clears the cue on completion")
+	var short_cue := RhythmSession.new({"phrases": [{"show_beat": 0, "response_beat": 1, "length_beats": 1, "notes": []}]})
+	check(short_cue.diamond_cue_at(-0.1).x < 0 and is_equal_approx(short_cue.diamond_cue_at(0.5).x, 0.5), "A one-beat demo fits the whole approach before play")
 	check(not player.timing_readout.visible, "A real game starts without the editor's example readout")
 	player.detailed_judgment = true
 	player._judged("GOOD", 0, 62.0)
@@ -296,7 +278,6 @@ func _run() -> void:
 		await process_frame
 		check(editor.preview_viewport.size == GuiEditor.PREVIEW_SIZES[index] and Rect2(Vector2.ZERO, editor.preview_area.size).grow(0.1).encloses(editor.preview_frame.get_rect()), "Preview preserves the chosen resolution and fits preset %d" % index)
 	editor.reset_button.pressed.emit()
-	check(not editor.alternate_check.button_pressed and not editor.layout.diamond_skip_alternate, "Reset turns alternating cues off")
 	check(editor.layout.fade_points() == GuiLayout.new().fade_points(), "Reset restores the three default graph points")
 	check(editor.layout.demo_grid_size == 260 and editor.layout.play_grid_size == 260 and editor.unsaved, "Reset restores defaults in the preview and waits for Save")
 	check(editor.layout.timing_scale_percent == 100 and editor.layout.timing_offset_x == 0 and editor.layout.timing_offset_y == 0, "Reset restores the default readout size and position")
