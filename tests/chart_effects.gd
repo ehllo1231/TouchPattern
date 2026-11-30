@@ -133,6 +133,19 @@ func run() -> void:
 		snow.show_at(2.25)
 		await RenderingServer.frame_post_draw
 		check(viewport.get_texture().get_image().get_data() == empty.get_data(), "Zero brightness makes every flake transparent")
+		var swatch := ColorRect.new()
+		swatch.size = Vector2(36, 36)
+		var sample := ShaderMaterial.new()
+		sample.shader = preload("res://scripts/ui/snow_swatch.gdshader")
+		swatch.material = sample
+		viewport.add_child(swatch)
+		var readings: Array[float] = []
+		for step in range(11):
+			sample.set_shader_parameter("brightness", step / 10.0)
+			await RenderingServer.frame_post_draw
+			readings.append(viewport.get_texture().get_image().get_pixel(18, 18).get_luminance())
+		for step in range(1, 10):
+			check(absf(readings[step] - lerpf(readings.front(), readings.back(), step / 10.0)) < 0.01, "Rendered snow brightness is linear at %d%%" % (step * 10))
 	viewport.queue_free()
 	await process_frame
 	print("Chart effects: %d checks, %d failures" % [checks, failures])
