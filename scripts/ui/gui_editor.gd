@@ -103,6 +103,14 @@ func _build_ui() -> void:
 	_add_control(game_settings, "demo_grid_size", "시범 그리드", AppStyle.TEXT, GuiLayout.MIN_GRID_SIZE, GuiLayout.MAX_GRID_SIZE, 1, "px")
 	_add_control(game_settings, "play_grid_size", "플레이 그리드", GameGrid.TEAL, GuiLayout.MIN_GRID_SIZE, GuiLayout.MAX_GRID_SIZE, 1, "px")
 	game_settings.add_child(_hint("2×2 그리드의 한 변 길이를 조절합니다.\n중심 위치는 유지됩니다.\n\n기준 화면: 540 × 960\n기본 크기: 260 × 260"))
+	var timing_settings := VBoxContainer.new()
+	timing_settings.add_theme_constant_override("separation", 12)
+	game_settings.add_child(timing_settings)
+	timing_settings.add_child(AppStyle.label("상세 판정 보기", 16))
+	_add_control(timing_settings, "timing_scale_percent", "글자 크기", AppStyle.TEXT, GuiLayout.MIN_TIMING_SCALE, GuiLayout.MAX_TIMING_SCALE, 1, "%")
+	_add_control(timing_settings, "timing_offset_x", "가로 이동", AppStyle.TEXT, -GuiLayout.MAX_TIMING_OFFSET_X, GuiLayout.MAX_TIMING_OFFSET_X, 1, "px")
+	_add_control(timing_settings, "timing_offset_y", "세로 이동", AppStyle.TEXT, GuiLayout.MIN_TIMING_OFFSET_Y, GuiLayout.MAX_TIMING_OFFSET_Y, 1, "px")
+	timing_settings.add_child(_hint("기본 위치에서 이동합니다. +값은 오른쪽·아래 방향입니다."))
 	title_hint = _hint("시작 화면 미리보기")
 	inspector.add_child(title_hint)
 	inspector.add_child(transition_settings)
@@ -278,6 +286,10 @@ func _show_screen(index: int) -> void:
 	phase_select.visible = index == 0
 	player_preview.visible = index != 1
 	title_preview.visible = index == 1
+	if index == 0:
+		player_preview.timing_readout.show_judgment("PERFECT", 40.0, false)
+	else:
+		player_preview.timing_readout.clear()
 	set_process(false)
 	if index == 2:
 		_prepare_transition_preview()

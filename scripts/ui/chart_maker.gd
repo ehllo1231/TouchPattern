@@ -93,19 +93,28 @@ func _place_playtest_beside_editor() -> void:
 	var host := get_window()
 	var work := DisplayServer.screen_get_usable_rect(host.current_screen)
 	var gap := 16
+	var titlebar_room := 36
 	var editor_space := work.size.x - playtest_window.min_size.x - gap * 3
-	if host.mode == Window.MODE_WINDOWED and editor_space >= host.min_size.x:
-		host.size.x = mini(host.size.x, editor_space)
-	var height := mini(720, work.size.y - 64)
-	var width := clampi(work.size.x - host.size.x - gap * 3, 240, roundi(height * 9.0 / 16.0))
-	playtest_window.size = Vector2i(width, mini(height, roundi(width * 16.0 / 9.0)))
+	var windowed := host.mode == Window.MODE_WINDOWED
+	if windowed:
+		var editor_size := host.size
+		editor_size.x = mini(editor_size.x, maxi(host.min_size.x, editor_space))
+		editor_size.y = mini(editor_size.y, maxi(host.min_size.y, work.size.y - titlebar_room - gap))
+		host.size = editor_size
+	var height := host.size.y
+	var width := clampi(work.size.x - host.size.x - gap * 3, playtest_window.min_size.x, roundi(height * 9.0 / 16.0))
+	playtest_window.size = Vector2i(width, height)
 	var x := host.position.x + host.size.x + gap
 	if x + width > work.end.x - gap:
 		x = host.position.x - width - gap
 		if x < work.position.x + gap:
 			host.position.x = maxi(work.position.x + gap, work.end.x - host.size.x - width - gap * 2)
 			x = mini(host.position.x + host.size.x + gap, work.end.x - width - gap)
-	playtest_window.position = Vector2i(x, clampi(host.position.y, work.position.y + 36, work.end.y - playtest_window.size.y - gap))
+	var top := work.position.y + titlebar_room
+	var y := clampi(host.position.y, top, maxi(top, work.end.y - height - gap))
+	if windowed:
+		host.position.y = y
+	playtest_window.position = Vector2i(x, y)
 
 
 func _build_ui() -> void:

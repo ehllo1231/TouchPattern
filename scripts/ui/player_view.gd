@@ -124,8 +124,7 @@ func _build_ui() -> void:
 	input_pad.cell_input.connect(_press)
 	stage.add_child(input_pad)
 	timing_readout.name = "DetailedJudgment"
-	timing_readout.position = Vector2(140, 168)
-	timing_readout.size = Vector2(260, 60)
+	timing_readout.size = TimingReadout.BASE_SIZE
 	stage.add_child(timing_readout)
 	stage.add_child(transition_warning)
 	transition_warning.light_changed.connect(demo_pad.set_warning_reflection)
@@ -324,8 +323,8 @@ func apply_gui_layout(layout: GuiLayout) -> void:
 	demo_pad.position = Vector2(270, 368) - demo_pad.size * 0.5
 	input_pad.size = Vector2.ONE * layout.play_grid_size
 	input_pad.position = Vector2(270, 712) - input_pad.size * 0.5
-	timing_readout.position.y = maxf(148.0, demo_pad.position.y - 70.0)
 	transition_warning.configure(layout, demo_pad.get_rect())
+	_position_timing_readout()
 	decor.grid_gap = Vector2(demo_pad.position.y + demo_pad.size.y, input_pad.position.y)
 	decor.queue_redraw()
 	if not preview_mode and not _visual_phase.is_empty():
@@ -333,9 +332,17 @@ func apply_gui_layout(layout: GuiLayout) -> void:
 
 
 func _position_timing_readout() -> void:
-	# Keep both the centered warning and a live timing judgment legible.
-	timing_readout.position.x = 10.0 if transition_warning.visible else 140.0
-	timing_readout.scale = Vector2.ONE * (0.82 if transition_warning.visible else 1.0)
+	var scale_factor := gui_layout.timing_scale_percent / 100.0
+	var bounds := TimingReadout.BASE_SIZE * scale_factor
+	var center := Vector2(DESIGN_SIZE.x * 0.5, maxf(148.0, demo_pad.position.y - 70.0) + TimingReadout.BASE_SIZE.y * 0.5)
+	center += Vector2(gui_layout.timing_offset_x, gui_layout.timing_offset_y)
+	var origin := (center - bounds * 0.5).clamp(Vector2.ZERO, DESIGN_SIZE - bounds)
+	# Only move a readout that would overlap the warning, then restore it when the warning clears.
+	if transition_warning.visible and Rect2(origin, bounds).intersects(transition_warning.get_rect().grow(8.0)):
+		scale_factor = minf(scale_factor, 0.82)
+		origin.x = 10.0 if center.x <= DESIGN_SIZE.x * 0.5 else DESIGN_SIZE.x - TimingReadout.BASE_SIZE.x * scale_factor - 10.0
+	timing_readout.position = origin
+	timing_readout.scale = Vector2.ONE * scale_factor
 
 
 func _layout_ui() -> void:

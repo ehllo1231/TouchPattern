@@ -27,14 +27,24 @@ func _run() -> void:
 	await process_frame
 	check(editor.player_preview.preview_mode and editor.player_preview.chart.is_empty() and not editor.player_preview.clock.running and not editor.player_preview.input_pad.interactive, "Preview uses the real player UI without starting a song or accepting gameplay input")
 	check(not editor.unsaved and editor.save_button.disabled, "A fresh layout starts at the saved defaults")
+	var readout := editor.player_preview.timing_readout
+	check(readout.visible and readout.value_label.text == "SLOW +40ms" and readout._fade == null, "The game editor holds a sample of the real detailed judgment")
 	editor.size_sliders.demo_grid_size.value = 300
 	editor.size_spins.play_grid_size.value = 180
 	check(editor.player_preview.demo_pad.size == Vector2(300, 300) and editor.player_preview.input_pad.size == Vector2(180, 180), "Slider and numeric input independently resize the real preview grids")
 	check(editor.size_spins.demo_grid_size.value == 300 and editor.size_sliders.play_grid_size.value == 180 and editor.unsaved, "Both input styles stay synchronized and mark the edit as unsaved")
+	var default_center := readout.position + readout.size * 0.5
+	editor.size_sliders.timing_scale_percent.value = 140
+	editor.size_spins.timing_offset_x.value = 45
+	editor.size_sliders.timing_offset_y.value = 170
+	var readout_center := readout.position + readout.size * readout.scale * 0.5
+	check(readout.scale.is_equal_approx(Vector2.ONE * 1.4) and readout_center.is_equal_approx(default_center + Vector2(45, 170)), "The editor scales the readout around its center and moves it in both directions")
+	check(editor.size_spins.timing_scale_percent.value == 140 and editor.size_sliders.timing_offset_x.value == 45 and editor.size_spins.timing_offset_y.value == 170, "The detailed judgment sliders and fields stay synchronized")
 	check(not FileAccess.file_exists(layout_path), "Live preview leaves the saved layout untouched until Save")
 	editor.save_button.pressed.emit()
 	var saved := GuiLayout.read(layout_path)
 	check(saved.demo_grid_size == 300 and saved.play_grid_size == 180 and not editor.unsaved, "Save persists both grid sizes and clears the unsaved state")
+	check(saved.timing_scale_percent == 140 and saved.timing_offset_x == 45 and saved.timing_offset_y == 170, "Save persists the detailed judgment size and position")
 	var player := PlayerView.new()
 	player.gui_layout_path = layout_path
 	player.theme = AppStyle.make_theme()
@@ -43,14 +53,20 @@ func _run() -> void:
 	player.note_sounds.set_volume_percent(0.0, false)
 	await process_frame
 	check(player.demo_pad.size == editor.player_preview.demo_pad.size and player.input_pad.size == editor.player_preview.input_pad.size, "A real game loads exactly the saved preview geometry")
+	check(not player.timing_readout.visible, "A real game starts without the editor's example readout")
+	player.detailed_judgment = true
+	player._judged("GOOD", 0, 62.0)
+	check(player.timing_readout.visible and player.timing_readout.value_label.text == "SLOW +62ms" and player.timing_readout.position == readout.position and player.timing_readout.scale == readout.scale, "A real judgment displays using the same layout as the editor")
+	var saved_position := player.timing_readout.position
 	player.hide()
 	editor.size_spins.demo_grid_size.value = 180
 	editor.size_sliders.play_grid_size.value = 300
+	editor.size_spins.timing_offset_y.value = 180
 	await process_frame
 	editor.size_spins.play_grid_size.get_line_edit().grab_focus()
 	await process_frame
 	editor.size_spins.play_grid_size.get_line_edit().text = "320"
-	check(player.demo_pad.size.x == 300 and player.input_pad.size.x == 180, "Unsaved editor changes do not alter a running game")
+	check(player.demo_pad.size.x == 300 and player.input_pad.size.x == 180 and player.timing_readout.position == saved_position, "Unsaved editor changes do not alter a running game")
 	# Send the actual keyboard shortcut; preview children must not consume it.
 	for pressed in [true, false]:
 		var shortcut := InputEventKey.new()
@@ -62,10 +78,12 @@ func _run() -> void:
 	check(not editor.unsaved and GuiLayout.read(layout_path).play_grid_size == 320, "Ctrl+S saves while the preview is present")
 	player._notification(MainLoop.NOTIFICATION_APPLICATION_FOCUS_IN)
 	check(player.demo_pad.size.x == 180 and player.input_pad.size.x == 320, "Returning to the game reloads a saved layout without restarting")
+	check(player.timing_readout.position == readout.position and player.gui_layout.timing_offset_y == 180, "Returning to the game reloads the readout position")
 	editor.screen_select.select(2)
 	editor.screen_select.item_selected.emit(2)
 	var warning := editor.player_preview.transition_warning
 	check(not editor.is_processing() and not warning.visible and not editor.preview_play_button.disabled, "Opening the transition screen waits for Play")
+	check(not readout.visible, "The example readout is hidden in the transition editor")
 	editor.size_sliders.warning_size.value = 64
 	editor.size_spins.warning_flicker_beats.value = 0.5
 	editor.size_spins.warning_flicker_percent.value = 50
@@ -161,6 +179,20 @@ func _run() -> void:
 	check(warning_rect.position.y > player.hud.progress.get_rect().end.y and warning_rect.end.y < player.demo_pad.position.y, "The largest warning and demo grid fit between the HUD and the tiles")
 	check(player.timing_readout.position.y >= player.hud.progress.get_rect().end.y and player.timing_readout.get_rect().end.y <= player.demo_pad.position.y, "Detailed timing stays between the HUD and the largest demo grid")
 	check(not player.demo_pad.get_rect().intersects(player.input_pad.get_rect()), "Independent grid sizes leave the two grids separate")
+	maximum.timing_scale_percent = GuiLayout.MAX_TIMING_SCALE
+	maximum.timing_offset_x = 35
+	player.apply_gui_layout(maximum)
+	var custom_position := player.timing_readout.position
+	player.transition_warning.show()
+	var shifted := Rect2(player.timing_readout.position, player.timing_readout.size * player.timing_readout.scale)
+	check(not shifted.intersects(warning_rect), "A custom readout moves aside if it would cover the warning")
+	player.transition_warning.hide()
+	check(player.timing_readout.position == custom_position and player.timing_readout.scale.is_equal_approx(Vector2.ONE * 1.6), "Clearing the warning restores the saved readout geometry")
+	maximum.timing_offset_x = GuiLayout.MAX_TIMING_OFFSET_X
+	maximum.timing_offset_y = GuiLayout.MAX_TIMING_OFFSET_Y
+	player.apply_gui_layout(maximum)
+	var at_edge := Rect2(player.timing_readout.position, player.timing_readout.size * player.timing_readout.scale)
+	check(Rect2(Vector2.ZERO, PlayerView.DESIGN_SIZE).encloses(at_edge), "The readout fits within the game at the largest size and offsets")
 	player.apply_gui_layout(saved)
 	root.size = Vector2i(540, 960)
 	player.size = Vector2(540, 960)
@@ -200,6 +232,7 @@ func _run() -> void:
 		check(editor.preview_viewport.size == GuiEditor.PREVIEW_SIZES[index] and Rect2(Vector2.ZERO, editor.preview_area.size).grow(0.1).encloses(editor.preview_frame.get_rect()), "Preview preserves the chosen resolution and fits preset %d" % index)
 	editor.reset_button.pressed.emit()
 	check(editor.layout.demo_grid_size == 260 and editor.layout.play_grid_size == 260 and editor.unsaved, "Reset restores defaults in the preview and waits for Save")
+	check(editor.layout.timing_scale_percent == 100 and editor.layout.timing_offset_x == 0 and editor.layout.timing_offset_y == 0, "Reset restores the default readout size and position")
 	check(GuiLayout.read(layout_path).play_grid_size == 320, "Reset does not overwrite the saved layout immediately")
 	editor._save()
 	var reopened := GuiEditor.new()

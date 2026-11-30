@@ -20,6 +20,7 @@ func make_player() -> PlayerView:
 	var player := PlayerView.new()
 	player.theme = AppStyle.make_theme()
 	player.preferences_path = preferences
+	player.gui_layout_path = preferences.get_basename() + ".tres"
 	player.note_sounds.preferences_path = preferences
 	player.show_song_select = true
 	root.add_child(player)
@@ -74,7 +75,7 @@ func _run() -> void:
 	check(player.session.score == 1700 and player.session.counts.GOOD == 1 and label.text == "FAST -72ms" and label.get_theme_color("font_color").is_equal_approx(Color("80b9ff")), "An early hit displays its signed offset in blue and retains GOOD scoring")
 	var readout := player.timing_readout.get_global_rect()
 	var demo := player.demo_pad.get_global_rect()
-	check(readout.end.y <= demo.position.y and is_equal_approx(readout.get_center().x, demo.get_center().x), "The readout sits centered above the demo grid")
+	check(readout.end.y <= demo.position.y and is_equal_approx(readout.get_center().x, demo.get_center().x), "The default layout centers the readout above the demo grid")
 	check(player.timing_readout.mouse_filter == Control.MOUSE_FILTER_IGNORE and label.mouse_filter == Control.MOUSE_FILTER_IGNORE, "The feedback layer cannot intercept input")
 	player._pause()
 	var alpha := player.timing_readout.modulate.a

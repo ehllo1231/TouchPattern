@@ -1,6 +1,7 @@
 class_name TimingReadout
 extends Control
 
+const BASE_SIZE := Vector2(260, 60)
 const FAST_COLOR := Color("80b9ff")
 const SLOW_COLOR := Color("ff7886")
 
@@ -26,7 +27,7 @@ func _ready() -> void:
 	hide()
 
 
-func show_judgment(kind: String, offset: float) -> void:
+func show_judgment(kind: String, offset: float, fade_out: bool = true) -> void:
 	if kind not in ["PERFECT", "GOOD", "OK"]:
 		clear()
 		return
@@ -43,8 +44,11 @@ func show_judgment(kind: String, offset: float) -> void:
 	value_label.add_theme_color_override("font_color", color)
 	if _fade != null:
 		_fade.kill()
+		_fade = null
 	modulate.a = 1.0
 	show()
+	if not fade_out:
+		return
 	_fade = create_tween()
 	_fade.tween_interval(0.45)
 	_fade.tween_property(self, "modulate:a", 0.0, 0.3).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)

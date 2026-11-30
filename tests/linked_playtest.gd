@@ -35,6 +35,8 @@ func run() -> void:
 		var work := DisplayServer.screen_get_usable_rect(root.current_screen)
 		var editor_rect := Rect2i(root.position, root.size)
 		var game_rect := Rect2i(window.position, window.size)
+		check(game_rect.size.y == editor_rect.size.y, "The companion opens at the editor's height (game=%d, editor=%d)" % [game_rect.size.y, editor_rect.size.y])
+		check(game_rect.position.y == editor_rect.position.y, "The companion and editor open aligned at the top")
 		if work.size.x >= editor_rect.size.x + game_rect.size.x + 48:
 			check(work.encloses(game_rect) and not editor_rect.intersects(game_rect), "The companion opens alongside the editor on its monitor")
 	check(game.clock == maker.clock and not game.is_processing(), "One audio clock drives both windows")

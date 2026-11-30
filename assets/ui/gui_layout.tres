@@ -1,8 +1,9 @@
-[gd_resource type="Resource" script_class="GuiLayout" load_steps=2 format=3]
+[gd_resource type="Resource" script_class="GuiLayout" format=3]
 
 [ext_resource type="Script" path="res://scripts/ui/gui_layout.gd" id="1"]
 
 [resource]
 script = ExtResource("1")
-demo_grid_size = 260.0
-play_grid_size = 260.0
+timing_scale_percent = 71.0
+timing_offset_x = -139.0
+timing_offset_y = -36.0
