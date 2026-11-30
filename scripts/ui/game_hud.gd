@@ -9,12 +9,22 @@ var progress := ProgressBar.new()
 var pause_button := PauseIcon.new()
 var auto_badge := AppStyle.label("AUTO", 12, AppStyle.MUTED)
 var accent := GameGrid.VIOLET
+var _ornament := ColorRect.new()
 var _fill: StyleBoxFlat
 var _transition: Tween
 
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_ornament.size = Vector2(280, 35)
+	_ornament.position = Vector2(270, 37.5) - _ornament.size * 0.5
+	_ornament.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_ornament.color = accent
+	var ornament_material := ShaderMaterial.new()
+	ornament_material.shader = preload("res://scripts/ui/hud_ornament.gdshader")
+	ornament_material.set_shader_parameter("rect_size", _ornament.size)
+	_ornament.material = ornament_material
+	add_child(_ornament)
 	pause_button.position = Vector2(7, 1)
 	pause_button.size = Vector2(76, 76)
 	pause_button.pressed.connect(func() -> void: pause_requested.emit())
@@ -73,19 +83,8 @@ func _set_accent(value: Color) -> void:
 	accent = value
 	_fill.bg_color = accent
 	_fill.shadow_color = Color(accent, 0.13)
-	queue_redraw()
+	_ornament.color = accent
 
 
 func _draw() -> void:
 	draw_line(Vector2(288, 81), Vector2(288, 114), Color("a69ab8"), 0.75, true)
-	for index in range(55):
-		var x := 134.0 + index * 2.1
-		var alpha := float(index) / 55.0 * 0.65
-		draw_line(Vector2(x, 37), Vector2(x + 2.1, 37), Color(accent, alpha), 0.75, true)
-		draw_line(Vector2(540 - x, 37), Vector2(537.9 - x, 37), Color(accent, alpha), 0.75, true)
-	var points := PackedVector2Array()
-	for index in range(8):
-		var angle := -PI * 0.5 + index * PI * 0.25
-		var radius := 9.0 if index % 2 == 0 else 2.8
-		points.append(Vector2(270, 37) + Vector2.from_angle(angle) * radius)
-	draw_colored_polygon(points, accent)
