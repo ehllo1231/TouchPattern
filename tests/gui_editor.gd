@@ -88,15 +88,27 @@ func _run() -> void:
 	await process_frame
 	check(player.demo_pad.size == editor.player_preview.demo_pad.size and player.input_pad.size == editor.player_preview.input_pad.size, "A real game loads exactly the saved preview geometry")
 	check(player.gui_layout.diamond_period_beats == 4 and player.gui_layout.diamond_offset_beats == 1 and player.gui_layout.fade_points() == delayed_fade and player.gui_layout.diamond_distance == 100.0, "Gameplay loads the saved diamond settings")
-	var cue_chart := {"bpm": 120, "offset_seconds": 0.2, "bpm_changes": [{"beat": 1, "bpm": 60}], "phrases": [
-		{"show_beat": 0, "response_beat": 1, "length_beats": 3, "notes": []}
+	var cue_chart := {"bpm": 120, "offset_seconds": 0.2, "bpm_changes": [{"beat": 4, "bpm": 60}], "phrases": [
+		{"show_beat": 14, "response_beat": 18, "length_beats": 4, "notes": []},
+		{"show_beat": 3.5, "response_beat": 7.5, "length_beats": 4, "notes": [{"beat": 1, "cell": 0}, {"beat": 3, "cell": 1}]}
 	]}
 	player.session = RhythmSession.new(cue_chart)
-	player._update_phase(2.2)
-	check(is_equal_approx(player.decor.diamond_material.get_shader_parameter("cycle_beat"), 1.5), "The cue tracks the song offset and tempo map")
-	player._update_phase(0.7)
-	check(is_equal_approx(player.decor.diamond_material.get_shader_parameter("cycle_beat"), 0.0), "Seeking back restores the cue at the requested song beat")
-	player._update_phase(10)
+	player.gui_layout.diamond_period_beats = 2
+	player.gui_layout.diamond_offset_beats = 0
+	player.apply_gui_layout(player.gui_layout)
+	var material := player.decor.diamond_material
+	player._update_phase(TouchChart.beat_to_seconds(cue_chart, 3.5))
+	check(is_zero_approx(material.get_shader_parameter("cycle_beat")), "Offset zero converges on the silent start of the earliest pattern")
+	player.gui_layout.diamond_offset_beats = 1
+	player.apply_gui_layout(player.gui_layout)
+	player._update_phase(TouchChart.beat_to_seconds(cue_chart, 4.5))
+	check(is_zero_approx(material.get_shader_parameter("cycle_beat")), "Offset one converges one musical beat later, across a tempo change")
+	player.session = RhythmSession.new(cue_chart, 14, 0)
+	player._update_phase(TouchChart.beat_to_seconds(cue_chart, 14.5))
+	check(is_zero_approx(material.get_shader_parameter("cycle_beat")), "A later isolated pattern keeps the chart-wide origin")
+	player._update_phase(TouchChart.beat_to_seconds(cue_chart, 14))
+	check(is_equal_approx(material.get_shader_parameter("cycle_beat"), 1.5), "Seeking back preserves the phase relative to the first pattern")
+	player._update_phase(TouchChart.beat_to_seconds(cue_chart, 23))
 	check(player.decor.diamond_material.get_shader_parameter("cycle_beat") == -1.0, "Finishing a chart clears the moving outlines")
 	check(not player.timing_readout.visible, "A real game starts without the editor's example readout")
 	player.detailed_judgment = true

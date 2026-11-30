@@ -8,6 +8,7 @@ const GOOD := 0.100
 const WINDOW := 0.150
 
 var chart: Dictionary
+var first_phrase_beat := 0.0
 var start_beat := -INF
 var end_beat := 0.0
 var phrase_indices: Array[int] = []
@@ -26,7 +27,10 @@ func _init(data: Dictionary, from_beat: float = -INF, only_phrase: int = -1) -> 
 	start_beat = from_beat
 	for index in chart.phrases.size():
 		var phrase: Dictionary = chart.phrases[index]
-		if float(phrase.show_beat) < start_beat or (only_phrase >= 0 and index != only_phrase):
+		# The visual beat origin belongs to the whole chart, even in a partial playtest.
+		var show_beat := float(phrase.show_beat)
+		first_phrase_beat = show_beat if index == 0 else minf(first_phrase_beat, show_beat)
+		if show_beat < start_beat or (only_phrase >= 0 and index != only_phrase):
 			continue
 		phrase_indices.append(index)
 		end_beat = maxf(end_beat, float(phrase.response_beat) + float(phrase.length_beats))

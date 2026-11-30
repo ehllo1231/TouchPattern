@@ -6,7 +6,7 @@ var diamonds := ColorRect.new()
 var diamond_material := ShaderMaterial.new()
 var _fade_points := PackedVector2Array()
 var _layout: GuiLayout
-var _song_beat := NAN
+var _pattern_relative_beat := NAN
 var _transition: Tween
 
 
@@ -29,12 +29,12 @@ func configure(layout: GuiLayout, gap: Vector2) -> void:
 	diamond_material.set_shader_parameter("distance_px", layout.diamond_distance)
 	diamond_material.set_shader_parameter("period_beats", layout.diamond_period_beats)
 	_fade_points = layout.fade_points()
-	if is_finite(_song_beat):
-		show_beat(_song_beat)
+	if is_finite(_pattern_relative_beat):
+		show_beat(_pattern_relative_beat)
 
 
 func show_beat(beat: float) -> void:
-	_song_beat = beat
+	_pattern_relative_beat = beat
 	var period := _layout.diamond_period_beats
 	var elapsed := fposmod(beat - _layout.diamond_offset_beats, period)
 	# Seconds-to-beats conversion can land just below an exact arrival.
@@ -50,7 +50,7 @@ func show_beat(beat: float) -> void:
 
 
 func clear_beat() -> void:
-	_song_beat = NAN
+	_pattern_relative_beat = NAN
 	diamond_material.set_shader_parameter("cycle_beat", -1.0)
 
 

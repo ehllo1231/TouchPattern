@@ -116,7 +116,7 @@ func _build_ui() -> void:
 	cue_settings.add_child(_hint("점을 좌우로 끌어 박자를, 위아래로 끌어 밝기를 조절하세요."))
 	fade_graph.edited.connect(_change_fade_points)
 	_add_control(cue_settings, "diamond_distance", "이동 거리", AppStyle.TEXT, 0, GuiLayout.MAX_DIAMOND_DISTANCE, 1, "px")
-	cue_settings.add_child(_hint("주기 2박에서 오프셋이 0이면 0·2박, 1이면 1·3박에 중앙에 도착합니다."))
+	cue_settings.add_child(_hint("첫 시범 패턴의 시작이 0박입니다. 주기 2박에서 오프셋이 0이면 0·2박, 1이면 1·3박에 중앙에 도착합니다."))
 	var timing_settings := VBoxContainer.new()
 	timing_settings.add_theme_constant_override("separation", 12)
 	game_settings.add_child(timing_settings)
