@@ -4,6 +4,7 @@ extends Control
 var accent := GameGrid.VIOLET
 var diamonds := ColorRect.new()
 var diamond_material := ShaderMaterial.new()
+var _fade_points := PackedVector2Array()
 var _layout: GuiLayout
 var _song_beat := NAN
 var _transition: Tween
@@ -27,7 +28,7 @@ func configure(layout: GuiLayout, gap: Vector2) -> void:
 	diamond_material.set_shader_parameter("spacing", spacing)
 	diamond_material.set_shader_parameter("distance_px", layout.diamond_distance)
 	diamond_material.set_shader_parameter("period_beats", layout.diamond_period_beats)
-	diamond_material.set_shader_parameter("fade_beats", minf(layout.diamond_fade_beats, layout.diamond_period_beats))
+	_fade_points = layout.fade_points()
 	if is_finite(_song_beat):
 		show_beat(_song_beat)
 
@@ -37,7 +38,15 @@ func show_beat(beat: float) -> void:
 	var period := _layout.diamond_period_beats
 	var elapsed := fposmod(beat - _layout.diamond_offset_beats, period)
 	# Seconds-to-beats conversion can land just below an exact arrival.
-	diamond_material.set_shader_parameter("cycle_beat", 0.0 if period - elapsed < 0.0000001 else elapsed)
+	if period - elapsed < 0.0000001:
+		elapsed = 0.0
+	var phase := elapsed / period
+	var middle := _fade_points[1]
+	var a := _fade_points[0] if phase < middle.x else middle
+	var b := middle if phase < middle.x else _fade_points[2]
+	var opacity := lerpf(a.y, b.y, clampf(inverse_lerp(a.x, b.x, phase), 0, 1))
+	diamond_material.set_shader_parameter("opacity", opacity)
+	diamond_material.set_shader_parameter("cycle_beat", elapsed)
 
 
 func clear_beat() -> void:

@@ -33,10 +33,28 @@ func _run() -> void:
 	editor.size_spins.play_grid_size.value = 180
 	check(editor.player_preview.demo_pad.size == Vector2(300, 300) and editor.player_preview.input_pad.size == Vector2(180, 180), "Slider and numeric input independently resize the real preview grids")
 	check(editor.size_spins.demo_grid_size.value == 300 and editor.size_sliders.play_grid_size.value == 180 and editor.unsaved, "Both input styles stay synchronized and mark the edit as unsaved")
-	editor.size_spins.diamond_fade_beats.value = 0.75
+	var graph := editor.fade_graph
+	var press := InputEventMouseButton.new()
+	press.button_index = MOUSE_BUTTON_LEFT
+	press.pressed = true
+	press.position = graph._position(Vector2(0.5, 0.5))
+	graph._gui_input(press)
+	var drag := InputEventMouseMotion.new()
+	drag.position = graph._position(Vector2(0.5, 0))
+	graph._gui_input(drag)
+	press.pressed = false
+	graph._gui_input(press)
+	var delayed_fade := PackedVector2Array([Vector2.ZERO, Vector2(0.5, 0), Vector2.ONE])
+	check(editor.layout.fade_points() == delayed_fade, "Dragging the midpoint sets a one-beat hold")
+	var legacy := GuiLayout.new()
+	legacy.diamond_fade_beats = 0.75
+	check(legacy.fade_points()[2] == Vector2(0.375, 1), "Legacy fade duration maps to the full-brightness beat")
 	editor.size_sliders.diamond_distance.value = 100
 	var cue := editor.player_preview.decor.diamond_material
-	check(cue.get_shader_parameter("fade_beats") == 0.75 and cue.get_shader_parameter("distance_px") == 100.0, "Diamond settings immediately reach the preview renderer")
+	for beat: float in [0.0, 0.5, 1.0, 1.5, 1.9]:
+		editor.player_preview.decor.show_beat(beat)
+		check(is_equal_approx(cue.get_shader_parameter("opacity"), maxf(0, beat - 1)), "Preview follows the delayed fade at beat %s" % beat)
+	check(cue.get_shader_parameter("distance_px") == 100.0, "Diamond distance immediately reaches the renderer")
 	editor.preview_beat = 1.75
 	editor._process(0.25)
 	check(is_equal_approx(cue.get_shader_parameter("cycle_beat"), 0.25), "At 120 BPM the game preview loops after two beats")
@@ -69,7 +87,7 @@ func _run() -> void:
 	player.note_sounds.set_volume_percent(0.0, false)
 	await process_frame
 	check(player.demo_pad.size == editor.player_preview.demo_pad.size and player.input_pad.size == editor.player_preview.input_pad.size, "A real game loads exactly the saved preview geometry")
-	check(player.gui_layout.diamond_period_beats == 4 and player.gui_layout.diamond_offset_beats == 1 and player.gui_layout.diamond_fade_beats == 0.75 and player.gui_layout.diamond_distance == 100.0, "Gameplay loads the saved diamond settings")
+	check(player.gui_layout.diamond_period_beats == 4 and player.gui_layout.diamond_offset_beats == 1 and player.gui_layout.fade_points() == delayed_fade and player.gui_layout.diamond_distance == 100.0, "Gameplay loads the saved diamond settings")
 	var cue_chart := {"bpm": 120, "offset_seconds": 0.2, "bpm_changes": [{"beat": 1, "bpm": 60}], "phrases": [
 		{"show_beat": 0, "response_beat": 1, "length_beats": 3, "notes": []}
 	]}
@@ -258,6 +276,7 @@ func _run() -> void:
 		await process_frame
 		check(editor.preview_viewport.size == GuiEditor.PREVIEW_SIZES[index] and Rect2(Vector2.ZERO, editor.preview_area.size).grow(0.1).encloses(editor.preview_frame.get_rect()), "Preview preserves the chosen resolution and fits preset %d" % index)
 	editor.reset_button.pressed.emit()
+	check(editor.layout.fade_points() == GuiLayout.new().fade_points(), "Reset restores the three default graph points")
 	check(editor.layout.demo_grid_size == 260 and editor.layout.play_grid_size == 260 and editor.unsaved, "Reset restores defaults in the preview and waits for Save")
 	check(editor.layout.timing_scale_percent == 100 and editor.layout.timing_offset_x == 0 and editor.layout.timing_offset_y == 0, "Reset restores the default readout size and position")
 	check(GuiLayout.read(layout_path).play_grid_size == 320, "Reset does not overwrite the saved layout immediately")
