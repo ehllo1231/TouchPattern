@@ -33,6 +33,13 @@ func _run() -> void:
 	editor.size_spins.play_grid_size.value = 180
 	check(editor.player_preview.demo_pad.size == Vector2(300, 300) and editor.player_preview.input_pad.size == Vector2(180, 180), "Slider and numeric input independently resize the real preview grids")
 	check(editor.size_spins.demo_grid_size.value == 300 and editor.size_sliders.play_grid_size.value == 180 and editor.unsaved, "Both input styles stay synchronized and mark the edit as unsaved")
+	editor.size_spins.diamond_fade_beats.value = 0.75
+	editor.size_sliders.diamond_distance.value = 100
+	var cue := editor.player_preview.decor.diamond_material
+	check(cue.get_shader_parameter("fade_beats") == 0.75 and cue.get_shader_parameter("distance_px") == 100.0, "Diamond settings immediately reach the preview renderer")
+	editor.preview_beat = 1.75
+	editor._process(0.25)
+	check(is_equal_approx(cue.get_shader_parameter("cycle_beat"), 0.25), "At 120 BPM the game preview loops after two beats")
 	var default_center := readout.position + readout.size * 0.5
 	editor.size_sliders.timing_scale_percent.value = 140
 	editor.size_spins.timing_offset_x.value = 45
@@ -53,6 +60,17 @@ func _run() -> void:
 	player.note_sounds.set_volume_percent(0.0, false)
 	await process_frame
 	check(player.demo_pad.size == editor.player_preview.demo_pad.size and player.input_pad.size == editor.player_preview.input_pad.size, "A real game loads exactly the saved preview geometry")
+	check(player.gui_layout.diamond_fade_beats == 0.75 and player.gui_layout.diamond_distance == 100.0, "Gameplay loads the saved diamond settings")
+	var cue_chart := {"bpm": 120, "offset_seconds": 0.2, "bpm_changes": [{"beat": 1, "bpm": 60}], "phrases": [
+		{"show_beat": 0, "response_beat": 1, "length_beats": 3, "notes": []}
+	]}
+	player.session = RhythmSession.new(cue_chart)
+	player._update_phase(2.2)
+	check(is_equal_approx(player.decor.diamond_material.get_shader_parameter("cycle_beat"), 0.5), "The cue tracks the song offset and tempo map")
+	player._update_phase(0.7)
+	check(is_equal_approx(player.decor.diamond_material.get_shader_parameter("cycle_beat"), 1.0), "Seeking back restores the cue at the requested song beat")
+	player._update_phase(10)
+	check(player.decor.diamond_material.get_shader_parameter("cycle_beat") == -1.0, "Finishing a chart clears the moving outlines")
 	check(not player.timing_readout.visible, "A real game starts without the editor's example readout")
 	player.detailed_judgment = true
 	player._judged("GOOD", 0, 62.0)
@@ -161,7 +179,7 @@ func _run() -> void:
 	editor.preview_play_button.pressed.emit()
 	editor.screen_select.select(0)
 	editor.screen_select.item_selected.emit(0)
-	check(not editor.is_processing() and not warning.visible and editor.player_preview.demo_pad.accent == GameGrid.VIOLET, "Leaving the transition screen mid-playback restores the ordinary grid preview")
+	check(editor.is_processing() and not warning.visible and editor.player_preview.demo_pad.accent == GameGrid.VIOLET, "Leaving the transition screen mid-playback restores the ordinary grid preview")
 	player.show()
 	for dimensions in [Vector2(320, 568), Vector2(360, 800), Vector2(390, 844), Vector2(540, 960), Vector2(768, 1024), Vector2(1100, 900), Vector2(960, 540)]:
 		player.size = dimensions

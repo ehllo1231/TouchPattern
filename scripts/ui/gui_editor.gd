@@ -19,6 +19,7 @@ var color_hex := AppStyle.label("", 14)
 var game_settings := VBoxContainer.new()
 var transition_settings := VBoxContainer.new()
 var direction_select := OptionButton.new()
+var tempo_row := HBoxContainer.new()
 var preview_bpm := SpinBox.new()
 var preview_play_button: Button
 var preview_beat_label := AppStyle.label("", 13, AppStyle.MUTED)
@@ -103,6 +104,12 @@ func _build_ui() -> void:
 	_add_control(game_settings, "demo_grid_size", "시범 그리드", AppStyle.TEXT, GuiLayout.MIN_GRID_SIZE, GuiLayout.MAX_GRID_SIZE, 1, "px")
 	_add_control(game_settings, "play_grid_size", "플레이 그리드", GameGrid.TEAL, GuiLayout.MIN_GRID_SIZE, GuiLayout.MAX_GRID_SIZE, 1, "px")
 	game_settings.add_child(_hint("2×2 그리드의 한 변 길이를 조절합니다.\n중심 위치는 유지됩니다.\n\n기준 화면: 540 × 960\n기본 크기: 260 × 260"))
+	var cue_settings := VBoxContainer.new()
+	game_settings.add_child(cue_settings)
+	cue_settings.add_child(AppStyle.label("정박 마름모", 16))
+	_add_control(cue_settings, "diamond_fade_beats", "나타나는 시간", AppStyle.TEXT, 0, GuiLayout.DIAMOND_CYCLE_BEATS, 0.05, "박")
+	_add_control(cue_settings, "diamond_distance", "이동 거리", AppStyle.TEXT, 0, GuiLayout.MAX_DIAMOND_DISTANCE, 1, "px")
+	cue_settings.add_child(_hint("양쪽 테두리가 두 박마다 중앙에 도착합니다."))
 	var timing_settings := VBoxContainer.new()
 	timing_settings.add_theme_constant_override("separation", 12)
 	game_settings.add_child(timing_settings)
@@ -113,6 +120,7 @@ func _build_ui() -> void:
 	timing_settings.add_child(_hint("기본 위치에서 이동합니다. +값은 오른쪽·아래 방향입니다."))
 	title_hint = _hint("시작 화면 미리보기")
 	inspector.add_child(title_hint)
+	inspector.add_child(tempo_row)
 	inspector.add_child(transition_settings)
 	_build_transition_settings()
 	var preview_column := VBoxContainer.new()
@@ -201,16 +209,14 @@ func _build_transition_settings() -> void:
 	_add_control(transition_settings, "warning_flicker_percent", "깜빡임 강도", AppStyle.TEXT, 0, 100, 1, "%")
 	_add_control(transition_settings, "warning_gap_beats", "시범 전 소등 간격", AppStyle.TEXT, 0, TransitionWarning.LEAD_BEATS, 0.05, "박")
 	transition_settings.add_child(HSeparator.new())
-	var row := HBoxContainer.new()
-	transition_settings.add_child(row)
 	var label := AppStyle.label("미리보기 BPM", 14)
 	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	row.add_child(label)
+	tempo_row.add_child(label)
 	preview_bpm.min_value = 30
 	preview_bpm.max_value = 300
 	preview_bpm.value = 120
 	preview_bpm.custom_minimum_size = Vector2(116, 38)
-	row.add_child(preview_bpm)
+	tempo_row.add_child(preview_bpm)
 	preview_play_button = AppStyle.button("재생", _start_transition_preview)
 	transition_settings.add_child(preview_play_button)
 	transition_settings.add_child(preview_beat_label)
@@ -280,6 +286,7 @@ func _layout_preview() -> void:
 
 func _show_screen(index: int) -> void:
 	game_settings.visible = index == 0
+	tempo_row.visible = index != 1
 	title_hint.visible = index == 1
 	transition_settings.visible = index == 2
 	direction_select.visible = index == 2
@@ -290,7 +297,8 @@ func _show_screen(index: int) -> void:
 		player_preview.timing_readout.show_judgment("PERFECT", 40.0, false)
 	else:
 		player_preview.timing_readout.clear()
-	set_process(false)
+	preview_beat = 0.0
+	set_process(index == 0)
 	if index == 2:
 		_prepare_transition_preview()
 	else:
@@ -308,6 +316,7 @@ func _show_phase(index: int) -> void:
 
 
 func _prepare_transition_preview() -> void:
+	player_preview.decor.clear_beat()
 	set_process(false)
 	preview_play_button.disabled = false
 	preview_beat_label.text = "재생 대기"
@@ -346,6 +355,10 @@ func _start_transition_preview() -> void:
 
 
 func _process(delta: float) -> void:
+	if game_settings.visible:
+		preview_beat = fposmod(preview_beat + delta * preview_bpm.value / 60.0, GuiLayout.DIAMOND_CYCLE_BEATS)
+		player_preview.decor.show_beat(preview_beat)
+		return
 	var end_beat := TransitionWarning.LEAD_BEATS + 1.0
 	preview_beat = minf(preview_beat + delta * preview_bpm.value / 60.0, end_beat)
 	_render_transition()

@@ -2,12 +2,36 @@ class_name StageDecor
 extends Control
 
 var accent := GameGrid.VIOLET
-var grid_gap := Vector2(498, 582)
+var diamonds := ColorRect.new()
+var diamond_material := ShaderMaterial.new()
 var _transition: Tween
 
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	diamonds.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	diamond_material.shader = preload("res://scripts/ui/beat_diamonds.gdshader")
+	diamonds.material = diamond_material
+	diamonds.color = accent
+	add_child(diamonds)
+
+
+func configure(layout: GuiLayout, gap: Vector2) -> void:
+	var spacing := minf(13.0, (gap.y - gap.x) * 0.25)
+	diamonds.size = Vector2(layout.diamond_distance + 6.0, spacing + 6.0) * 2.0
+	diamonds.position = Vector2(270, (gap.x + gap.y) * 0.5 + 3.0) - diamonds.size * 0.5
+	diamond_material.set_shader_parameter("rect_size", diamonds.size)
+	diamond_material.set_shader_parameter("spacing", spacing)
+	diamond_material.set_shader_parameter("distance_px", layout.diamond_distance)
+	diamond_material.set_shader_parameter("fade_beats", layout.diamond_fade_beats)
+
+
+func show_beat(beat: float) -> void:
+	diamond_material.set_shader_parameter("cycle_beat", fposmod(beat, GuiLayout.DIAMOND_CYCLE_BEATS))
+
+
+func clear_beat() -> void:
+	diamond_material.set_shader_parameter("cycle_beat", -1.0)
 
 
 func set_phase(kind: String, demo_accent: Color = GameGrid.VIOLET) -> void:
@@ -20,6 +44,7 @@ func set_phase(kind: String, demo_accent: Color = GameGrid.VIOLET) -> void:
 
 func _set_accent(value: Color) -> void:
 	accent = value
+	diamonds.color = value
 	queue_redraw()
 
 
@@ -33,10 +58,6 @@ func _draw() -> void:
 		draw_line(center + Vector2.from_angle(angle) * 238.0, center + Vector2.from_angle(next) * 238.0, Color(accent, alpha), 0.85, true)
 	for x in [32.0, 508.0]:
 		_diamond(Vector2(x, 403), 4.2, Color(accent, 0.85))
-	for index in range(3):
-		var spacing := minf(13.0, (grid_gap.y - grid_gap.x) * 0.25)
-		var y := (grid_gap.x + grid_gap.y) * 0.5 + 3.0 + (index - 1) * spacing
-		_diamond(Vector2(270, y), 3.6 - index * 0.7, Color(accent, 0.9 - index * 0.32))
 	for index in range(70):
 		var opacity := float(index) / 70.0 * 0.6
 		var x := 80.0 + index * 2.0

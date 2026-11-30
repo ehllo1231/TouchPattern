@@ -96,8 +96,8 @@ func phase_at(song_seconds: float) -> Dictionary:
 		for kind in ["demo", "response"]:
 			var start := float(phrase.show_beat if kind == "demo" else phrase.response_beat)
 			if beat >= start and beat < start + length:
-				return {"kind": kind, "index": index, "beat": beat - start, "progress": (beat - start) / length}
-	return {"kind": "complete" if beat >= end_beat else "wait", "index": -1, "beat": beat, "progress": 0.0}
+				return {"kind": kind, "index": index, "song_beat": beat, "beat": beat - start, "progress": (beat - start) / length}
+	return {"kind": "complete" if beat >= end_beat else "wait", "index": -1, "song_beat": beat, "beat": beat, "progress": 0.0}
 
 
 func demos_between(from_seconds: float, to_seconds: float) -> Array[int]:

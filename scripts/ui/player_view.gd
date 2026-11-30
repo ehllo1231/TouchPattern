@@ -325,8 +325,7 @@ func apply_gui_layout(layout: GuiLayout) -> void:
 	input_pad.position = Vector2(270, 712) - input_pad.size * 0.5
 	transition_warning.configure(layout, demo_pad.get_rect())
 	_position_timing_readout()
-	decor.grid_gap = Vector2(demo_pad.position.y + demo_pad.size.y, input_pad.position.y)
-	decor.queue_redraw()
+	decor.configure(layout, Vector2(demo_pad.position.y + demo_pad.size.y, input_pad.position.y))
 	if not preview_mode and not _visual_phase.is_empty():
 		_set_phase(_visual_phase, _visual_phrase, true)
 
@@ -385,6 +384,7 @@ func _load_chart(path: String, from_phrase: int = -1) -> void:
 
 
 func _reset_session(listening_session: RhythmSession = null) -> void:
+	decor.clear_beat()
 	note_sounds.stop()
 	_judging_finished = false
 	_music_finished = false
@@ -538,10 +538,12 @@ func _chart_time(audio_time: float) -> float:
 func _update_phase(time: float) -> void:
 	var phase := session.phase_at(time)
 	_set_phase(str(phase.kind), int(phase.index))
+	var beat: float = phase.song_beat
+	if phase.kind != "complete":
+		decor.show_beat(beat)
 	if is_finite(_next_demo_beat):
 		var phrase: Dictionary = session.chart.phrases[_visual_phrase]
 		# Use song beats so the same flicker continues across the demo/response boundary.
-		var beat := TouchChart.seconds_to_beat(session.chart, time)
 		var start := _next_demo_beat - TransitionWarning.LEAD_BEATS
 		var response_end := float(phrase.response_beat) + float(phrase.length_beats)
 		var end := minf(response_end, _next_demo_beat - transition_warning.gap_beats)
@@ -553,6 +555,8 @@ func _set_phase(kind: String, phrase_index: int = -1, refresh: bool = false) -> 
 		phrase_index = int(session.phase_at(_chart_time(clock.seconds())).index)
 	if not refresh and _visual_phase == kind and _visual_phrase == phrase_index:
 		return
+	if kind == "complete":
+		decor.clear_beat()
 	_visual_phase = kind
 	_visual_phrase = phrase_index
 	_next_demo_beat = INF
