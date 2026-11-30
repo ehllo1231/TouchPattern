@@ -12,7 +12,7 @@ var start := SpinBox.new()
 var end := SpinBox.new()
 var rate := SpinBox.new()
 var detail_fields := {}
-var brightness_samples := {}
+var samples := {}
 var remove: Button
 var restore: Button
 var position_label := AppStyle.label("", 14, AppStyle.MINT)
@@ -93,16 +93,36 @@ func _detail(row: Control, caption: String, key: String, increment: float) -> vo
 	var limits: Array = TouchChart.SNOW_SETTINGS[key]
 	detail_fields[key] = spin
 	_field(row, spin, caption, limits[0], limits[1], increment, key)
-	if key in ["brightness_min", "brightness_max"]:
-		var sample := ColorRect.new()
-		sample.custom_minimum_size = Vector2(36, 36)
-		sample.size_flags_vertical = Control.SIZE_SHRINK_END
-		sample.tooltip_text = caption
-		var material := ShaderMaterial.new()
-		material.shader = preload("res://scripts/ui/snow_swatch.gdshader")
-		sample.material = material
-		brightness_samples[key] = material
-		row.add_child(sample)
+	if key.begins_with("wind_"):
+		return
+	var is_size := key.begins_with("size_")
+	var sample := SizeSample.new() if is_size else ColorRect.new()
+	var side := 64.0 if is_size else 36.0
+	sample.custom_minimum_size = Vector2.ONE * side
+	sample.size_flags_vertical = Control.SIZE_SHRINK_END
+	sample.tooltip_text = caption
+	var material := ShaderMaterial.new()
+	material.shader = preload("res://scripts/ui/snow_swatch.gdshader")
+	material.set_shader_parameter("side", side)
+	sample.material = material
+	samples[key] = material
+	row.add_child(sample)
+
+
+class SizeSample extends ColorRect:
+	func _make_custom_tooltip(_text: String) -> Object:
+		var radius := float(material.get_shader_parameter("radius"))
+		var enlarged := ColorRect.new()
+		var side := maxf(40.0, ceilf(radius * 4 * 2.8))
+		enlarged.custom_minimum_size = Vector2.ONE * side
+		enlarged.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		enlarged.material = material.duplicate()
+		enlarged.material.set_shader_parameter("radius", radius * 4)
+		enlarged.material.set_shader_parameter("side", side)
+		var column := VBoxContainer.new()
+		column.add_child(AppStyle.label("반경 %.1fpx · 4배 확대" % radius, 13))
+		column.add_child(enlarged)
+		return column
 
 
 func apply_focused_field() -> void:
@@ -152,8 +172,10 @@ func select_effect(index: int) -> void:
 	for key in detail_fields:
 		var value := TouchChart.snow_value(settings, key)
 		detail_fields[key].set_value_no_signal(value)
-		if brightness_samples.has(key):
-			brightness_samples[key].set_shader_parameter("brightness", value / 100.0)
+		if key.begins_with("brightness_"):
+			samples[key].set_shader_parameter("brightness", value / 100.0)
+		elif key.begins_with("size_"):
+			samples[key].set_shader_parameter("radius", value)
 	for field in [start, end, rate] + detail_fields.values():
 		field.editable = selected >= 0
 	choice.disabled = selected < 0

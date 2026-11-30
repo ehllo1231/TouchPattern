@@ -12,7 +12,8 @@ uniform float rate;
 uniform float duration;
 uniform int last_slot;
 uniform float slot_age;
-varying float opacity;
+varying float flake_brightness;
+varying float attenuation;
 
 float random_unit(uint n) {
 	n ^= n >> 16u;
@@ -43,8 +44,9 @@ void vertex() {
 	float x = origin.x + (wind.x + mix(-3.0, 4.0, random_unit(key + 4u))) * age
 		+ mix(6.0, 17.0, random_unit(key + 5u)) * sin(age * 0.85 + phase);
 	float y = origin.y + age * wind.y * (mix(124.0, 160.0, depth) / 142.0);
-	opacity = mix(brightness.x, brightness.y, depth) * mix(0.35, 1.0, smoothstep(65.0, 185.0, abs(x - 270.0)));
-	opacity *= 1.0 - smoothstep(max_age - 1.0, max_age, age);
+	flake_brightness = mix(brightness.x, brightness.y, depth);
+	attenuation = mix(0.35, 1.0, smoothstep(65.0, 185.0, abs(x - 270.0)));
+	attenuation *= 1.0 - smoothstep(max_age - 1.0, max_age, age);
 	if (slot < 0 || age < 0.0 || age >= max_age || float(slot) + jitter >= duration * rate) {
 		VERTEX = vec2(-16.0);
 	} else {
@@ -53,5 +55,6 @@ void vertex() {
 }
 
 void fragment() {
-	COLOR = snow_color(length(UV - 0.5) * 2.8, opacity);
+	COLOR = snow_color(length(UV - 0.5) * 2.8, flake_brightness);
+	COLOR.a *= attenuation;
 }

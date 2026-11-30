@@ -29,7 +29,9 @@ func run() -> void:
 	check(maker.chart.effects[0] == {"type":"snow", "start_beat":8.0, "end_beat":16.0, "rate":0.5} and maker.dirty, "Edit sparse snow at the cursor")
 	check(panel.detail_fields.wind_y.value == 142 and panel.detail_fields.brightness_min.value == 38, "Existing snow uses its original downward speed and opacity")
 	panel.detail_fields.brightness_min.value = 90
-	check(panel.detail_fields.brightness_max.value == 90 and is_equal_approx(panel.brightness_samples.brightness_max.get_shader_parameter("brightness"), 0.9), "Crossing the brightness endpoints updates both the field and its swatch")
+	check(panel.detail_fields.brightness_max.value == 90 and is_equal_approx(panel.samples.brightness_max.get_shader_parameter("brightness"), 0.9), "Crossing the brightness endpoints updates both the field and its swatch")
+	panel.detail_fields.size_max.value = 1.4
+	check(is_equal_approx(panel.samples.size_min.get_shader_parameter("radius"), 1.2) and is_equal_approx(panel.samples.size_max.get_shader_parameter("radius"), 1.4), "Both size swatches follow their own radius")
 	panel.detail_fields.size_max.value = 0.5
 	check(panel.detail_fields.size_min.value == 0.5, "Size endpoints may coincide without reversing the range")
 	panel.detail_fields.size_max.value = 6
@@ -108,6 +110,11 @@ func run() -> void:
 		snow.show_at(2.25)
 		await RenderingServer.frame_post_draw
 		var upward := viewport.get_texture().get_image()
+		var brightest := 0.0
+		for y in range(800, 960, 2):
+			for x in range(0, 90, 2):
+				brightest = maxf(brightest, upward.get_pixel(x, y).get_luminance())
+		check(brightest > 0.85, "At 100% the snow can reach a bright cool white on screen")
 		var bottom := Rect2i(0, 760, 540, 200)
 		var top := Rect2i(0, 0, 540, 200)
 		check(upward.get_region(bottom).get_data() != empty.get_region(bottom).get_data() and upward.get_region(top).get_data() == empty.get_region(top).get_data(), "Upward wind emits at the bottom edge")
