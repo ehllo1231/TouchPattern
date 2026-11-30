@@ -22,6 +22,10 @@ var clock := SongClock.new()
 var note_sounds := NoteSounds.new()
 var note_sound_check := CheckBox.new()
 var note_volume: NoteVolumeControl
+var _effects_audio_path := ""
+var _effects_audio_length := 0.0
+var tabs := TabBar.new()
+var effects := preload("res://scripts/ui/effects_editor.gd").new()
 var timeline := PatternTimeline.new()
 var preview_pad := GridPad.new()
 var playtest_window := Window.new()
@@ -135,6 +139,11 @@ func _build_ui() -> void:
 	var edition := AppStyle.label("CHART MAKER", 13, AppStyle.MUTED)
 	edition.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	header.add_child(edition)
+	tabs.clip_tabs = false
+	tabs.custom_minimum_size.x = 152
+	tabs.add_tab("채보")
+	tabs.add_tab("연출")
+	header.add_child(tabs)
 	header.add_child(AppStyle.button("플레이어 창 보기", func() -> void:
 		playtest_window.show()
 		playtest_window.grab_focus()
@@ -209,6 +218,9 @@ func _build_ui() -> void:
 	editor.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	editor.add_theme_constant_override("separation", 8)
 	root.add_child(editor)
+	root.add_child(effects)
+	effects.hide()
+	effects.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	var phrase_fields := HBoxContainer.new()
 	editor.add_child(phrase_fields)
 	var phrase_caption := VBoxContainer.new()
@@ -285,11 +297,13 @@ func _build_ui() -> void:
 	timing_column.add_child(preview_label)
 	var transport := HBoxContainer.new()
 	editor.add_child(transport)
-	transport.add_child(AppStyle.button("구간 듣기", _listen))
+	var section_button := AppStyle.button("구간 듣기", _listen)
+	transport.add_child(section_button)
 	var continuous_button := AppStyle.button("연속 듣기", _listen.bind(true))
 	continuous_button.tooltip_text = "선택한 패턴부터 마지막 재현 구간까지 이어서 들어요."
 	transport.add_child(continuous_button)
-	transport.add_child(AppStyle.button("정지", _stop_preview))
+	var stop_button := AppStyle.button("정지", _stop_preview)
+	transport.add_child(stop_button)
 	note_sound_check.text = "박수 소리"
 	note_sound_check.button_pressed = note_sounds.enabled
 	note_sound_check.focus_mode = Control.FOCUS_NONE
@@ -331,6 +345,33 @@ func _build_ui() -> void:
 		track_labels.add_child(track_label)
 	pattern_strip.phrase_selected.connect(_select_phrase)
 	strip_tracks.add_child(pattern_strip)
+	tabs.tab_changed.connect(func(index: int):
+		for control in [metadata, audio_row, editor, section_button, continuous_button, stop_button]:
+			control.visible = index == 0
+		if index == 1:
+			transport.reparent(effects, false)
+		else:
+			transport.reparent(editor, false)
+			editor.move_child(transport, strip_header.get_index())
+		effects.visible = index == 1
+		if index == 1 and not chart.is_empty():
+			_sync_effects_extent()
+			effects.select_effect(effects.selected)
+			effects.set_cursor(effects.track.cursor)
+			if not clock.running:
+				_preview_effects_at(effects.track.cursor)
+	)
+	effects.changed.connect(func():
+		_mark_dirty()
+		if clock.running:
+			playtest.snow.configure(chart)
+			playtest.snow.show_at(clock.seconds())
+		else:
+			_preview_effects_at(effects.track.cursor)
+	)
+	effects.seek_requested.connect(_seek_effects)
+	effects.listen_requested.connect(func(): _listen(true, effects.track.cursor))
+	effects.stop_requested.connect(_stop_preview)
 	status_label = AppStyle.label("", 12, AppStyle.MUTED)
 	status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	status_label.custom_minimum_size.y = 42
@@ -408,6 +449,11 @@ func _refresh() -> void:
 	_refresh_tempo_count()
 	offset_spin.value = float(chart.offset_seconds)
 	audio_edit.text = TouchChart.audio_path(chart, chart_path)
+	if effects.visible:
+		_sync_effects_extent()
+	effects.bind_chart(chart)
+	if not effects.visible:
+		playtest.snow.configure(chart)
 	_refresh_strip()
 	_updating = false
 	_select_phrase(selected)
@@ -423,6 +469,9 @@ func _refresh_strip() -> void:
 func _select_phrase(index: int) -> void:
 	_stop_preview()
 	_display_phrase(index)
+	effects.set_cursor(chart.phrases[index].show_beat)
+	if effects.visible:
+		_preview_effects_at(effects.track.cursor)
 
 
 func _display_phrase(index: int) -> void:
@@ -738,6 +787,9 @@ func _save_directory() -> String:
 
 
 func _save_to(path: String) -> void:
+	for field in [effects.start, effects.end, effects.rate]:
+		if field.get_line_edit().has_focus():
+			field.apply()
 	if path.get_extension().to_lower() != "json":
 		path += ".json"
 	var error := TouchChart.write(chart, chart_path, path)
@@ -748,10 +800,15 @@ func _save_to(path: String) -> void:
 	if not str(result.error).is_empty():
 		_status("저장한 채보를 다시 열 수 없어요: " + str(result.error), true)
 		return
+	var effect_index := effects.selected
+	var cursor := effects.track.cursor
 	chart = result.chart
 	chart_path = path
 	dirty = false
 	_refresh()
+	effects.select_effect(effect_index)
+	if effects.visible:
+		_preview_effects_at(cursor)
 	_remember_chart(path)
 	_status("저장했어요: " + ProjectSettings.globalize_path(path))
 
@@ -768,17 +825,63 @@ func _audio_for_preview() -> AudioStream:
 	return audio
 
 
-func _listen(continuous: bool = false) -> void:
+func _sync_effects_extent() -> void:
+	var path := TouchChart.audio_path(chart, chart_path)
+	if path != _effects_audio_path:
+		var stream := TouchChart.load_audio(path)
+		_effects_audio_length = stream.get_length() if stream != null else 0.0
+		_effects_audio_path = path
+	effects.audio_end = TouchChart.seconds_to_beat(chart, TouchChart.audio_end_seconds(chart, _effects_audio_length))
+
+
+func _seek_effects(beat: float) -> void:
+	if clock.running:
+		_listen(true, beat)
+	else:
+		_preview_effects_at(beat)
+
+
+func _preview_effects_at(beat: float) -> void:
+	var time := TouchChart.beat_to_seconds(chart, beat)
+	playtest.chart = chart
+	playtest._reset_session(RhythmSession.new(chart))
+	playtest._update_phase(time)
+	for cell in playtest.session.demos_between(time - PREVIEW_FLASH_SECONDS, time):
+		playtest.demo_pad.flash(cell)
+	playtest.demo_pad.visuals_paused = true
+	playtest.state = "paused"
+	playtest.input_pad.interactive = false
+	var phase := playtest.session.phase_at(time)
+	if phase.index >= 0:
+		_display_phrase(phase.index)
+	timeline.playhead = float(phase.beat) if phase.index >= 0 else -1.0
+	timeline.queue_redraw()
+	effects.set_cursor(beat)
+
+
+func _listen(continuous: bool = false, cursor_beat: float = -INF) -> void:
 	_stop_preview()
 	var audio := _audio_for_preview()
 	if audio == null:
 		return
 	var phrase: Dictionary = chart.phrases[selected]
 	_preview_continuous = continuous
-	_preview_follow_from = TouchChart.beat_to_seconds(chart, float(phrase.show_beat))
-	_preview_session = RhythmSession.new(chart, float(phrase.show_beat), -1 if continuous else selected)
-	_preview_end = TouchChart.beat_to_seconds(chart, _preview_session.end_beat)
-	var start := maxf(0.0, TouchChart.beat_to_seconds(chart, float(phrase.show_beat) - 1.0))
+	var start: float
+	if is_finite(cursor_beat):
+		start = maxf(0, TouchChart.beat_to_seconds(chart, cursor_beat))
+		_preview_follow_from = start
+		_preview_session = RhythmSession.new(chart)
+		_preview_session.notes = _preview_session.notes.filter(func(note: Dictionary): return note.time >= start)
+		_preview_end = maxf(TouchChart.beat_to_seconds(chart, _preview_session.end_beat), TouchChart.audio_end_seconds(chart, audio.get_length()))
+		if start >= _preview_end:
+			_stop_preview()
+			_status("재생할 구간의 끝에 도착했어요. 앞쪽 박자를 선택해 주세요.")
+			return
+	else:
+		_preview_follow_from = TouchChart.beat_to_seconds(chart, float(phrase.show_beat))
+		_preview_session = RhythmSession.new(chart, float(phrase.show_beat), -1 if continuous else selected)
+		_preview_end = TouchChart.beat_to_seconds(chart, _preview_session.end_beat)
+		start = maxf(0.0, TouchChart.beat_to_seconds(chart, float(phrase.show_beat) - 1.0))
 	_prepare_preview_sounds()
 	playtest_window.show()
 	playtest_window.title = "플레이테스트 · %s" % str(chart.title)
@@ -811,7 +914,9 @@ func _play_preview_sounds(time: float) -> void:
 
 func _stop_preview(stop_feedback: bool = true) -> void:
 	if clock.running and _preview_session != null:
-		playtest.advance_to(minf(clock.seconds(), _preview_end))
+		var stop_time := minf(clock.seconds(), _preview_end)
+		playtest.advance_to(stop_time)
+		effects.set_cursor(TouchChart.seconds_to_beat(chart, stop_time), effects.visible)
 	playtest.stop_listening()
 	playtest_window.title = "플레이테스트 · 듣기 대기"
 	clock.stop()
@@ -847,6 +952,7 @@ func _update_preview(time: float) -> void:
 	preview_pad.clear()
 	timeline.preview_highlights.clear()
 	var phase := _preview_session.phase_at(time)
+	effects.set_cursor(phase.song_beat, effects.visible)
 	# Follow the song without restarting audio or treating selection as an edit.
 	# Keep the chosen phrase visible during its one-beat lead-in.
 	if _preview_continuous and time >= _preview_follow_from and int(phase.index) >= 0 and int(phase.index) != selected:

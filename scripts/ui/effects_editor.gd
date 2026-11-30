@@ -1,0 +1,165 @@
+extends VBoxContainer
+
+signal changed
+signal seek_requested(beat: float)
+signal listen_requested
+signal stop_requested
+
+var track := preload("res://scripts/ui/effects_timeline.gd").new()
+var scroll := HScrollBar.new()
+var choice := OptionButton.new()
+var start := SpinBox.new()
+var end := SpinBox.new()
+var rate := SpinBox.new()
+var remove: Button
+var restore: Button
+var position_label := AppStyle.label("", 14, AppStyle.MINT)
+var chart := {}
+var audio_end := 0.0
+var selected := -1
+
+
+func _ready() -> void:
+	add_theme_constant_override("separation", 14)
+	var header := HBoxContainer.new()
+	add_child(header)
+	header.add_child(AppStyle.label("연출 타임라인", 20))
+	header.add_child(position_label)
+	header.add_child(AppStyle.button("여기부터 듣기", func(): listen_requested.emit()))
+	header.add_child(AppStyle.button("정지", func(): stop_requested.emit()))
+	var card := AppStyle.card()
+	add_child(card)
+	var column := VBoxContainer.new()
+	card.add_child(column)
+	column.add_child(track)
+	column.add_child(scroll)
+	var legend := HBoxContainer.new()
+	column.add_child(legend)
+	legend.add_child(AppStyle.label("시범", 13, GameGrid.VIOLET))
+	legend.add_child(AppStyle.label("재현", 13, GameGrid.TEAL))
+	legend.add_child(AppStyle.label("눈금을 눌러 위치 이동 · 구간 양 끝을 끌어 길이 조절", 13, AppStyle.MUTED))
+	track.seek_requested.connect(func(beat: float): seek_requested.emit(beat))
+	track.effect_selected.connect(select_effect)
+	track.edge_moved.connect(func(index: int, key: String, beat: float): _edit(beat, key, index))
+	scroll.value_changed.connect(func(value: float):
+		track.first = value
+		track.queue_redraw()
+	)
+	track.resized.connect(_update_scroll)
+	var row := HBoxContainer.new()
+	add_child(row)
+	row.add_child(AppStyle.button("+ 눈 구간", _add))
+	choice.custom_minimum_size.x = 215
+	choice.item_selected.connect(func(index: int):
+		select_effect(index)
+		seek_requested.emit(chart.effects[index].start_beat)
+	)
+	row.add_child(choice)
+	remove = AppStyle.button("구간 삭제", _remove)
+	row.add_child(remove)
+	var fields := HBoxContainer.new()
+	add_child(fields)
+	_field(fields, start, "시작 박", 0, 10000, 0.25, "start_beat")
+	_field(fields, end, "끝 박", 0.25, 10000, 0.25, "end_beat")
+	_field(fields, rate, "눈 발생량 (개/초)", 0.1, TouchChart.MAX_SNOW_RATE, 0.1, "rate")
+	restore = AppStyle.button("시안값 복원", func(): _edit(TouchChart.DEFAULT_SNOW_RATE, "rate", selected))
+	restore.size_flags_vertical = Control.SIZE_SHRINK_END
+	fields.add_child(restore)
+
+
+func _field(row: Control, spin: SpinBox, label: String, minimum: float, maximum: float, step: float, key: String) -> void:
+	var field := VBoxContainer.new()
+	row.add_child(field)
+	field.add_child(AppStyle.label(label, 13, AppStyle.MUTED))
+	spin.min_value = minimum
+	spin.max_value = maximum
+	spin.step = step
+	spin.allow_greater = key != "rate"
+	spin.custom_minimum_size.x = 130
+	field.add_child(spin)
+	spin.value_changed.connect(func(value: float): _edit(value, key, selected))
+
+
+func bind_chart(data: Dictionary) -> void:
+	chart = data
+	track.chart = chart
+	select_effect(0)
+
+
+func select_effect(index: int) -> void:
+	var effects: Array = chart.get("effects", [])
+	selected = clampi(index, 0, effects.size()-1) if not effects.is_empty() else -1
+	track.selected = selected
+	choice.clear()
+	for effect in effects:
+		choice.add_item("눈   %s – %s박" % [effect.start_beat, effect.end_beat])
+	if selected >= 0:
+		choice.select(selected)
+		var effect: Dictionary = effects[selected]
+		start.set_value_no_signal(effect.start_beat)
+		end.set_value_no_signal(effect.end_beat)
+		rate.set_value_no_signal(effect.rate)
+	else:
+		start.set_value_no_signal(0)
+		end.set_value_no_signal(4)
+		choice.add_item("눈 구간 없음")
+		rate.set_value_no_signal(TouchChart.DEFAULT_SNOW_RATE)
+	for field in [start, end, rate]:
+		field.editable = selected >= 0
+	choice.disabled = selected < 0
+	remove.disabled = selected < 0
+	restore.disabled = selected < 0
+	_update_scroll()
+	track.queue_redraw()
+
+
+func _update_scroll() -> void:
+	scroll.page = maxf(1, (track.size.x - 32) / track.PX)
+	var last := TouchChart.end_beat(chart) if chart.has("phrases") else 0.0
+	for effect in chart.get("effects", []):
+		last = maxf(last, effect.end_beat)
+	scroll.max_value = maxf(scroll.page, maxf(maxf(last, audio_end), track.cursor) + 8)
+
+
+func set_cursor(beat: float, follow: bool = true) -> void:
+	track.cursor = maxf(0, beat)
+	position_label.text = "%.2f박" % track.cursor
+	if follow and (track.cursor < scroll.value or track.cursor >= scroll.value + scroll.page):
+		_update_scroll()
+		scroll.value = maxf(0, track.cursor - 2)
+	track.queue_redraw()
+
+
+func _add() -> void:
+	var beat := maxf(0, snappedf(track.cursor, 0.25))
+	if not chart.has("effects"):
+		chart.effects = []
+	chart.effects.append({"type": "snow", "start_beat": beat, "end_beat": beat + 4, "rate": TouchChart.DEFAULT_SNOW_RATE})
+	select_effect(chart.effects.size()-1)
+	changed.emit()
+
+
+func _remove() -> void:
+	if selected < 0:
+		return
+	chart.effects.remove_at(selected)
+	if chart.effects.is_empty():
+		chart.erase("effects")
+	select_effect(selected)
+	changed.emit()
+
+
+func _edit(value: float, key: String, index: int) -> void:
+	if index < 0:
+		return
+	var effect: Dictionary = chart.effects[index]
+	if key == "start_beat":
+		value = clampf(value, 0, maxf(0, effect.end_beat - 0.25))
+	elif key == "end_beat":
+		value = maxf(value, effect.start_beat + 0.25)
+	if effect[key] == value:
+		select_effect(index)
+		return
+	effect[key] = value
+	select_effect(index)
+	changed.emit()

@@ -29,6 +29,8 @@ func touch_at(control: Control, point: Vector2, index: int = 0) -> void:
 func _run() -> void:
 	root.size = Vector2i(540, 960)
 	var player := PlayerView.new()
+	# Exercise the default geometry independently of the locally saved GUI layout.
+	player.gui_layout_path = "user://tests/default-layout-%d.tres" % OS.get_process_id()
 	player.theme = AppStyle.make_theme()
 	root.add_child(player)
 	player.size = Vector2(540, 960)

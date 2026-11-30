@@ -2,6 +2,8 @@ class_name TouchChart
 extends RefCounted
 
 const SAMPLE := "res://assets/charts/first_echo.json"
+const DEFAULT_SNOW_RATE := 7.5
+const MAX_SNOW_RATE := 300.0
 const VERSION := 1
 const MIN_BPM := 30.0
 const MAX_BPM := 300.0
@@ -48,6 +50,9 @@ static func validate(data: Dictionary, require_notes: bool = true) -> String:
 		return "이번 MVP는 2×2 그리드를 지원해요."
 	if not data.get("phrases") is Array or data.phrases.is_empty():
 		return "패턴이 하나 이상 필요해요."
+	var effects_error := validate_effects(data.get("effects", []))
+	if not effects_error.is_empty():
+		return effects_error
 	var has_audio_end := data.has("audio_end_beat")
 	var audio_end := 0.0
 	if has_audio_end:
@@ -105,6 +110,19 @@ static func validate(data: Dictionary, require_notes: bool = true) -> String:
 	for index in range(1, intervals.size()):
 		if float(intervals[index].start) < float(intervals[index - 1].end) - 0.000001:
 			return "시범·재현 구간끼리 겹쳐 있어요. 시작 박자를 조정해 주세요."
+	return ""
+
+
+static func validate_effects(effects: Variant) -> String:
+	if not effects is Array:
+		return "연출 목록 형식을 확인해 주세요."
+	for effect in effects:
+		if not effect is Dictionary or effect.get("type") != "snow":
+			return "지원하는 연출 종류는 눈이에요."
+		if not _number(effect.get("start_beat")) or not _number(effect.get("end_beat")) or effect.start_beat < 0 or effect.end_beat <= effect.start_beat:
+			return "눈 연출의 끝 박은 시작 박보다 커야 해요."
+		if not _number(effect.get("rate")) or effect.rate <= 0 or effect.rate > MAX_SNOW_RATE:
+			return "눈 발생량은 0보다 크고 %d개/초 이하여야 해요." % int(MAX_SNOW_RATE)
 	return ""
 
 

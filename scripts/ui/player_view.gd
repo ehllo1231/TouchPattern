@@ -49,6 +49,7 @@ var input_pad := GameGrid.new()
 var hud := GameHUD.new()
 var progress: ProgressBar
 var decor := StageDecor.new()
+var snow := preload("res://scripts/ui/chart_snow.gd").new()
 var stage := Control.new()
 var title_label: Label
 var detail_label: Label
@@ -107,6 +108,7 @@ func _build_ui() -> void:
 	stage.name = "GameplayStage"
 	stage.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(stage)
+	stage.add_child(snow)
 	decor.name = "StageDecoration"
 	decor.size = DESIGN_SIZE
 	stage.add_child(decor)
@@ -385,6 +387,7 @@ func _load_chart(path: String, from_phrase: int = -1) -> void:
 
 func _reset_session(listening_session: RhythmSession = null) -> void:
 	decor.clear_beat()
+	snow.configure(chart)
 	note_sounds.stop()
 	_judging_finished = false
 	_music_finished = false
@@ -483,6 +486,8 @@ func _process(_delta: float) -> void:
 			input_pad.interactive = false
 			note_sounds.stop()
 			_set_phase("complete")
+	if _judging_finished:
+		snow.show_at(_chart_time(time))
 	progress.value = clampf(time / _run_end_seconds(), 0.0, 1.0) * 100.0
 	# Waiting for both conditions preserves the audible tail and the final
 	# judgment grace period, including silent chart time and timing compensation.
@@ -536,6 +541,7 @@ func _chart_time(audio_time: float) -> float:
 
 
 func _update_phase(time: float) -> void:
+	snow.show_at(time)
 	var phase := session.phase_at(time)
 	_set_phase(str(phase.kind), int(phase.index))
 	var beat: float = phase.song_beat
