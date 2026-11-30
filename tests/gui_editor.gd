@@ -67,6 +67,14 @@ func _run() -> void:
 				editor.preview_beat = beat
 				editor._process(0)
 				check(cue.get_shader_parameter("period_beats") == float(period) and cue.get_shader_parameter("cycle_beat") == float(posmod(beat - offset, period)), "Preview period %d, offset %d at beat %d" % [period, offset, beat])
+	editor.alternate_check.button_pressed = true
+	for cycle in range(-2, 5):
+		var arrival := 1.0 + 4.0 * cycle
+		var enabled := posmod(cycle, 2) == 0
+		editor.player_preview.decor.show_beat(arrival - 0.1)
+		check((cue.get_shader_parameter("opacity") > 0.0) == enabled, "Only retained arrivals have incoming outlines")
+		editor.player_preview.decor.show_beat(arrival - 0.00000001)
+		check(cue.get_shader_parameter("pulse_enabled") == enabled and cue.get_shader_parameter("cycle_beat") == 0.0, "Pulse follows the offset and alternating arrival even at a rounded boundary")
 	var default_center := readout.position + readout.size * 0.5
 	editor.size_sliders.timing_scale_percent.value = 140
 	editor.size_spins.timing_offset_x.value = 45
@@ -87,7 +95,7 @@ func _run() -> void:
 	player.note_sounds.set_volume_percent(0.0, false)
 	await process_frame
 	check(player.demo_pad.size == editor.player_preview.demo_pad.size and player.input_pad.size == editor.player_preview.input_pad.size, "A real game loads exactly the saved preview geometry")
-	check(player.gui_layout.diamond_period_beats == 4 and player.gui_layout.diamond_offset_beats == 1 and player.gui_layout.fade_points() == delayed_fade and player.gui_layout.diamond_distance == 100.0, "Gameplay loads the saved diamond settings")
+	check(player.gui_layout.diamond_skip_alternate and player.gui_layout.diamond_period_beats == 4 and player.gui_layout.diamond_offset_beats == 1 and player.gui_layout.fade_points() == delayed_fade and player.gui_layout.diamond_distance == 100.0, "Gameplay loads the saved diamond settings")
 	var cue_chart := {"bpm": 120, "offset_seconds": 0.2, "bpm_changes": [{"beat": 4, "bpm": 60}], "phrases": [
 		{"show_beat": 14, "response_beat": 18, "length_beats": 4, "notes": []},
 		{"show_beat": 3.5, "response_beat": 7.5, "length_beats": 4, "notes": [{"beat": 1, "cell": 0}, {"beat": 3, "cell": 1}]}
@@ -288,6 +296,7 @@ func _run() -> void:
 		await process_frame
 		check(editor.preview_viewport.size == GuiEditor.PREVIEW_SIZES[index] and Rect2(Vector2.ZERO, editor.preview_area.size).grow(0.1).encloses(editor.preview_frame.get_rect()), "Preview preserves the chosen resolution and fits preset %d" % index)
 	editor.reset_button.pressed.emit()
+	check(not editor.alternate_check.button_pressed and not editor.layout.diamond_skip_alternate, "Reset turns alternating cues off")
 	check(editor.layout.fade_points() == GuiLayout.new().fade_points(), "Reset restores the three default graph points")
 	check(editor.layout.demo_grid_size == 260 and editor.layout.play_grid_size == 260 and editor.unsaved, "Reset restores defaults in the preview and waits for Save")
 	check(editor.layout.timing_scale_percent == 100 and editor.layout.timing_offset_x == 0 and editor.layout.timing_offset_y == 0, "Reset restores the default readout size and position")

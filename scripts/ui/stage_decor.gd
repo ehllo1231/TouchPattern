@@ -36,16 +36,23 @@ func configure(layout: GuiLayout, gap: Vector2) -> void:
 func show_beat(beat: float) -> void:
 	_pattern_relative_beat = beat
 	var period := _layout.diamond_period_beats
-	var elapsed := fposmod(beat - _layout.diamond_offset_beats, period)
+	var relative := beat - _layout.diamond_offset_beats
+	var cycle := floori(relative / period)
+	var elapsed := relative - cycle * period
 	# Seconds-to-beats conversion can land just below an exact arrival.
 	if period - elapsed < 0.0000001:
 		elapsed = 0.0
+		cycle += 1
 	var phase := elapsed / period
 	var middle := _fade_points[1]
 	var a := _fade_points[0] if phase < middle.x else middle
 	var b := middle if phase < middle.x else _fade_points[2]
 	var opacity := lerpf(a.y, b.y, clampf(inverse_lerp(a.x, b.x, phase), 0, 1))
-	diamond_material.set_shader_parameter("opacity", opacity)
+	# The pulse belongs to the last arrival, the incoming outlines to the next.
+	var even_arrival := posmod(cycle, 2) == 0
+	var alternate := _layout.diamond_skip_alternate
+	diamond_material.set_shader_parameter("pulse_enabled", not alternate or even_arrival)
+	diamond_material.set_shader_parameter("opacity", 0.0 if alternate and even_arrival else opacity)
 	diamond_material.set_shader_parameter("cycle_beat", elapsed)
 
 

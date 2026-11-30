@@ -34,6 +34,7 @@ const BEAT_COLORS := {4: &"four_beat_color", 2: &"two_beat_color", 1: &"one_beat
 @export_range(MIN_TIMING_OFFSET_Y, MAX_TIMING_OFFSET_Y, 1) var timing_offset_y := 0.0:
 	set(value):
 		timing_offset_y = clampf(value, MIN_TIMING_OFFSET_Y, MAX_TIMING_OFFSET_Y) if is_finite(value) else 0.0
+@export var diamond_skip_alternate := false
 @export_range(1, MAX_DIAMOND_PERIOD, 1) var diamond_period_beats := 2.0:
 	set(value):
 		diamond_period_beats = clampf(roundf(value), 1, MAX_DIAMOND_PERIOD) if is_finite(value) else 2.0
