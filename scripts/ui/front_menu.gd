@@ -23,6 +23,8 @@ var chart_list := VBoxContainer.new()
 var title_touch := Button.new()
 var back_button := Button.new()
 var chart_back_button := Button.new()
+var gui_layout_path := GuiLayout.PATH
+var title_material := ShaderMaterial.new()
 var title_art := TextureRect.new()
 var title_music := AudioStreamPlayer.new()
 var title_music_enabled := true
@@ -81,6 +83,9 @@ func _ready() -> void:
 
 func _build_title() -> void:
 	title_art.texture = preload("res://assets/ui/title_screen.png")
+	title_material.shader = preload("res://scripts/ui/title_neon.gdshader")
+	title_art.material = title_material
+	apply_title_layout(GuiLayout.read(gui_layout_path))
 	title_art.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	title_art.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	title_art.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
@@ -90,6 +95,17 @@ func _build_title() -> void:
 	if title_music_enabled:
 		title_music.stream = preload("res://assets/audio/title_theme.mp3")
 	add_child(title_music)
+
+
+func apply_title_layout(layout: GuiLayout) -> void:
+	title_material.set_shader_parameter("glow_scale", clampf(layout.title_glow_percent, 0, 200) / 100.0)
+	title_material.set_shader_parameter("frame_scale", clampf(layout.title_frame_percent, 40, 200) / 100.0)
+	title_material.set_shader_parameter("marker_scale", clampf(layout.title_marker_percent, 40, 200) / 100.0)
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_FOCUS_IN and is_node_ready() and title_music_enabled:
+		apply_title_layout(GuiLayout.read(gui_layout_path))
 
 
 func _build_library() -> void:

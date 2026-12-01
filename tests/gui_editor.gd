@@ -277,6 +277,22 @@ func _run() -> void:
 		editor.size_select.item_selected.emit(index)
 		await process_frame
 		check(editor.preview_viewport.size == GuiEditor.PREVIEW_SIZES[index] and Rect2(Vector2.ZERO, editor.preview_area.size).grow(0.1).encloses(editor.preview_frame.get_rect()), "Preview preserves the chosen resolution and fits preset %d" % index)
+	editor.size_sliders.title_glow_percent.value = 145
+	editor.size_spins.title_frame_percent.value = 60
+	editor.size_sliders.title_marker_percent.value = 180
+	var neon := editor.title_preview.title_material
+	check(is_equal_approx(neon.get_shader_parameter("glow_scale"), 1.45) and is_equal_approx(neon.get_shader_parameter("frame_scale"), 0.6) and is_equal_approx(neon.get_shader_parameter("marker_scale"), 1.8), "Title controls update each neon parameter live")
+	editor._save()
+	var menu := FrontMenu.new()
+	menu.gui_layout_path = layout_path
+	menu.title_music_enabled = false
+	root.add_child(menu)
+	check(is_equal_approx(menu.title_material.get_shader_parameter("marker_scale"), 1.8), "Game menu loads the saved title style")
+	menu.queue_free()
+	editor.reset_button.pressed.emit()
+	check(editor.layout.title_glow_percent == 100 and editor.layout.title_frame_percent == 100 and editor.layout.title_marker_percent == 100 and editor.layout.play_grid_size == 320, "Title reset only restores the title style")
+	editor.screen_select.select(0)
+	editor.screen_select.item_selected.emit(0)
 	editor.reset_button.pressed.emit()
 	check(editor.layout.fade_points() == GuiLayout.new().fade_points(), "Reset restores the three default graph points")
 	check(editor.layout.demo_grid_size == 260 and editor.layout.play_grid_size == 260 and editor.unsaved, "Reset restores defaults in the preview and waits for Save")

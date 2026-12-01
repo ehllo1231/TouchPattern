@@ -28,7 +28,7 @@ var preview_beat_label := AppStyle.label("", 13, AppStyle.MUTED)
 var cue_beat_label := AppStyle.label("", 14, AppStyle.MUTED)
 var preview_beat := 0.0
 var preview_start_beat := 0.0
-var title_hint: Label
+var title_settings := VBoxContainer.new()
 var status := AppStyle.label("", 13, AppStyle.MUTED)
 var save_button: Button
 var reset_button: Button
@@ -124,8 +124,11 @@ func _build_ui() -> void:
 	_add_control(timing_settings, "timing_offset_x", "가로 이동", AppStyle.TEXT, -GuiLayout.MAX_TIMING_OFFSET_X, GuiLayout.MAX_TIMING_OFFSET_X, 1, "px")
 	_add_control(timing_settings, "timing_offset_y", "세로 이동", AppStyle.TEXT, GuiLayout.MIN_TIMING_OFFSET_Y, GuiLayout.MAX_TIMING_OFFSET_Y, 1, "px")
 	timing_settings.add_child(_hint("기본 위치에서 이동합니다. +값은 오른쪽·아래 방향입니다."))
-	title_hint = _hint("시작 화면 미리보기")
-	inspector.add_child(title_hint)
+	inspector.add_child(title_settings)
+	title_settings.add_child(AppStyle.label("시작 화면 로고", 16))
+	_add_control(title_settings, "title_glow_percent", "네온 번짐 범위", AppStyle.TEXT, 0, 200, 1, "%")
+	_add_control(title_settings, "title_frame_percent", "큰 마름모 두께", AppStyle.TEXT, 40, 200, 1, "%")
+	_add_control(title_settings, "title_marker_percent", "작은 마름모 두께", AppStyle.TEXT, 40, 200, 1, "%")
 	inspector.add_child(tempo_row)
 	inspector.add_child(transition_settings)
 	_build_transition_settings()
@@ -273,6 +276,7 @@ func _build_preview() -> void:
 	player_preview.hud.score_label.text = "024000"
 	player_preview.hud.combo_label.text = "24"
 	player_preview.progress.value = 42
+	title_preview.gui_layout_path = layout_path
 	title_preview.title_music_enabled = false
 	title_preview.initial_chart = TouchChart.SAMPLE
 	preview_viewport.add_child(title_preview)
@@ -296,7 +300,7 @@ func _show_screen(index: int) -> void:
 	cue_beat_label.visible = index == 0
 	game_settings.visible = index == 0
 	tempo_row.visible = index != 1
-	title_hint.visible = index == 1
+	title_settings.visible = index == 1
 	transition_settings.visible = index == 2
 	direction_select.visible = index == 2
 	phase_select.visible = index == 0
@@ -404,7 +408,10 @@ func _render_transition() -> void:
 func _change_setting(value: Variant, key: String) -> void:
 	layout.set(key, value)
 	_sync_controls()
-	player_preview.apply_gui_layout(layout)
+	if title_settings.visible:
+		title_preview.apply_title_layout(layout)
+	else:
+		player_preview.apply_gui_layout(layout)
 	_refresh_dirty()
 
 
@@ -457,16 +464,21 @@ func _reset() -> void:
 		spin.get_line_edit().release_focus()
 	var defaults := GuiLayout.new()
 	for key: String in size_spins:
-		if key.begins_with("warning_") == transition_settings.visible:
+		var group := transition_settings if key.begins_with("warning_") else game_settings
+		if key.begins_with("title_"):
+			group = title_settings
+		if group.visible:
 			layout.set(key, defaults.get(key))
-	if not transition_settings.visible:
-		layout.diamond_fade_points = defaults.fade_points()
 	if game_settings.visible:
+		layout.diamond_fade_points = defaults.fade_points()
 		for key in GuiLayout.BEAT_COLORS.values():
 			layout.set(key, defaults.get(key))
 		_show_palette()
 	_sync_controls()
-	player_preview.apply_gui_layout(layout)
+	if title_settings.visible:
+		title_preview.apply_title_layout(layout)
+	else:
+		player_preview.apply_gui_layout(layout)
 	_refresh_dirty()
 
 
