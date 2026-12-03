@@ -4,6 +4,7 @@ render_mode unshaded;
 uniform float glow_scale = 1.0;
 uniform float frame_scale = 1.0;
 uniform float marker_scale = 1.0;
+uniform float tile_outline_scale = 1.0;
 
 // Logo geometry in the original 1080 x 1920 illustration.
 const vec2 art_size = vec2(1080.0, 1920.0);
@@ -28,11 +29,24 @@ void fragment() {
 	float frame_change = max(change, abs(frame_scale - 1.0));
 	float marker_change = max(change, abs(marker_scale - 1.0));
 
-	// Keep tile fills and outlines. Adjust only the light falling off their edges.
+	// Stretch the baked stroke across its normal, keeping each tile's center fixed.
+	if (tile_outline_scale != 1.0 && max(abs(p.x), abs(p.y)) < 90.0) {
+		vec2 local = p - sign(p) * 43.5;
+		float d = rounded_box(local, 39.0, 14.0);
+		if (abs(d) < 7.0) {
+			vec2 normal = normalize(max(abs(local) - 25.0, vec2(0.0))) * sign(local);
+			float core = 1.4 * tile_outline_scale;
+			float source_d = min(abs(d) / tile_outline_scale, 1.4) + max(abs(d) - core, 0.0);
+			float shift = (sign(d) * source_d - d) * (1.0 - smoothstep(core, 7.0, abs(d)));
+			art = textureLod(TEXTURE, UV + normal * shift / art_size, lod).rgb;
+		}
+	}
+
+	// Adjust the light falling off the resized edges.
 	if (change > 0.0 && abs(p.x) < 130.0 && abs(p.y) < 130.0) {
 		for (int i = 0; i < 4; i++) {
 			vec2 side = vec2(float(i % 2) * 2.0 - 1.0, float(i / 2) * 2.0 - 1.0);
-			float d = abs(rounded_box(p - side * 43.5, 39.0, 14.0)) - 1.4;
+			float d = abs(rounded_box(p - side * 43.5, 39.0, 14.0)) - 1.4 * tile_outline_scale;
 			vec3 light = side.y < 0.0 ? vec3(0.34, 0.12, 0.45) : vec3(0.02, 0.34, 0.43);
 			art += light * (halo(d, 4.0 * glow_scale) - halo(d, 4.0)) * smoothstep(0.0, aa, d);
 		}

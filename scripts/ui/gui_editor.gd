@@ -129,6 +129,7 @@ func _build_ui() -> void:
 	_add_control(title_settings, "title_glow_percent", "네온 번짐 범위", AppStyle.TEXT, 0, 200, 1, "%")
 	_add_control(title_settings, "title_frame_percent", "큰 마름모 두께", AppStyle.TEXT, 40, 200, 1, "%")
 	_add_control(title_settings, "title_marker_percent", "작은 마름모 두께", AppStyle.TEXT, 40, 200, 1, "%")
+	_add_control(title_settings, "title_tile_outline_percent", "정사각형 테두리 두께", AppStyle.TEXT, 40, 200, 1, "%")
 	inspector.add_child(tempo_row)
 	inspector.add_child(transition_settings)
 	_build_transition_settings()
