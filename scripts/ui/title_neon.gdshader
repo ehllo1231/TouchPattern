@@ -90,6 +90,5 @@ void fragment() {
 		float mask = 1.0 - smoothstep(32.0, 48.0, length(marker));
 		art = mix(art, mark, mask * smoothstep(0.0, 0.2, marker_change));
 	}
-	vec3 sky = title_sky(UV);
-	COLOR.rgb = art + (1.0 - art) * min(sky, vec3(1.0));
+	COLOR.rgb = title_sky(UV, art);
 }

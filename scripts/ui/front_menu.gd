@@ -85,6 +85,7 @@ func _ready() -> void:
 func _build_title() -> void:
 	title_art.texture = preload("res://assets/ui/title_screen.png")
 	title_material.shader = preload("res://scripts/ui/title_neon.gdshader")
+	title_material.set_shader_parameter("gas_art", preload("res://assets/ui/title_gas.png"))
 	title_material.set_shader_parameter("cloud_noise", preload("res://assets/ui/title_cloud_noise.tres"))
 	title_view.visibility_changed.connect(_on_title_visibility_changed)
 	title_art.material = title_material
