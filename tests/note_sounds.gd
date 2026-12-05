@@ -30,6 +30,8 @@ func _run() -> void:
 	chart.offset_seconds = 0.2
 	chart.phrases = [{"show_beat": 4.0, "response_beat": 8.0, "length_beats": 4.0, "notes": [{"beat": 0.0, "cell": 0}, {"beat": 0.0, "cell": 3}, {"beat": 1.0, "cell": 1}]}]
 	check(TouchChart.write(chart, TouchChart.SAMPLE, chart_path).is_empty(), "Save the feedback timing fixture")
+	_test_synchronized_demo()
+	await _test_packaged_demo()
 	await _test_module()
 	await _test_volume()
 	await _test_player(false)
@@ -43,6 +45,83 @@ func _run() -> void:
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
 	print("Note sounds: %d checks, %d failures" % [checks, failures.size()])
 	quit(0 if failures.is_empty() else 1)
+
+
+func _test_synchronized_demo() -> void:
+	# Left-channel music impulses and right-channel claps must land in the
+	# same output frames, including between mixer block boundaries and on seek.
+	var rate := roundi(AudioServer.get_mix_rate())
+	var beat := 3301
+	var music := AudioStreamWAV.new()
+	music.format = AudioStreamWAV.FORMAT_16_BITS
+	music.stereo = true
+	music.mix_rate = rate
+	var pcm := PackedByteArray()
+	pcm.resize(4 * beat * 4)
+	pcm.fill(0)
+	pcm.encode_s16(beat * 4, 16000)
+	pcm.encode_s16(3 * beat * 4, 16000)
+	music.data = pcm
+	var clap := music.duplicate() as AudioStreamWAV
+	var click := PackedByteArray()
+	click.resize(512)
+	click.fill(0)
+	click.encode_s16(2, 16000)
+	clap.data = click
+	var feedback := NoteSounds.new()
+	feedback.preferences_path = preferences_path
+	root.add_child(feedback)
+	feedback.config = feedback.config.duplicate()
+	feedback.config.sound = clap
+	feedback.volume_percent = 100.0
+	feedback.prepare_demo_mix(music, PackedFloat64Array([3.0 * beat / rate, float(beat) / rate, float(beat) / rate]), music.get_length())
+	var mix := feedback.demo_mix.instantiate_playback()
+	for start in [0, beat * 2]:
+		mix.start(float(start) / rate)
+		var samples := mix.mix_audio(1.0, beat + 5)
+		var left := -1
+		var right := -1
+		for i in samples.size():
+			if samples[i].x > 0.1:
+				left = i
+			if samples[i].y > 0.1:
+				right = i
+		check(left >= 0 and right == left, "Music and demo transients share an output sample from start frame %d" % start)
+		if right >= 0:
+			check(absf(samples[right].x - samples[right].y) < 0.001, "Simultaneous demo cells produce one clap at full gain")
+		mix.stop()
+	feedback.set_enabled(false, false)
+	mix.start()
+	var muted := mix.mix_audio(1.0, beat + 5)
+	var music_peak := Vector2.ZERO
+	for sample in muted:
+		music_peak = music_peak.max(sample)
+	check(music_peak.x > 0.1 and is_zero_approx(music_peak.y), "Muting synchronized claps preserves the music waveform")
+	mix.stop()
+	feedback.free()
+
+
+func _test_packaged_demo() -> void:
+	var view := PlayerView.new()
+	view.initial_path = chart_path
+	view.preferences_path = preferences_path
+	view.note_sounds.preferences_path = preferences_path
+	root.add_child(view)
+	view.set_process(false)
+	# Exercise the Android playback path with the shipped clap on a desktop runner.
+	view.note_sounds.prepare_demo_mix(view.stream, view.session.demo_times, view._music_end_seconds())
+	check(view.note_sounds.demo_mix != null, "The imported game clap supports synchronized playback")
+	view._start()
+	check(view.clock.player.stream == view.note_sounds.demo_mix, "The song clock plays the music and the prepared clap track together")
+	var cues: Array[StringName] = []
+	view.note_sounds.played.connect(func(source: StringName) -> void: cues.append(source))
+	view._advance_gameplay(TouchChart.beat_to_seconds(view.chart, 5))
+	check(cues.is_empty(), "A render frame crossing multiple mixed claps cannot dispatch them again")
+	view._pause()
+	view._toggle()
+	check(view.clock.running and view.clock.player.stream == view.note_sounds.demo_mix, "Resume seeks both tracks together")
+	view.queue_free()
+	await process_frame
 
 
 func _test_module() -> void:
@@ -204,9 +283,12 @@ func _test_player(automatic: bool) -> void:
 	view.clock.pause()
 	view.clock._paused_seconds = TouchChart.beat_to_seconds(view.chart, 4.0)
 	view._process(0.0)
-	check(cues == [&"demo", &"demo"], "Player demo notes trigger feedback at their authored times")
+	var expected_live: Array[StringName] = []
+	if view.note_sounds.demo_mix == null:
+		expected_live.assign([&"demo", &"demo"])
+	check(cues == expected_live, "Only live demo playback dispatches separate sound events")
 	view._process(0.0)
-	check(cues.size() == 2, "A displayed demo note cannot repeat its sound on later frames")
+	check(cues == expected_live, "A displayed demo note cannot repeat its sound on later frames")
 	view.clock._paused_seconds = TouchChart.beat_to_seconds(view.chart, 5.0)
 	view._process(0.0)
 	cues.clear()

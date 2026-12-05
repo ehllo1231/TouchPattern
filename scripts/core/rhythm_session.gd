@@ -16,7 +16,7 @@ var start_beat := -INF
 var end_beat := 0.0
 var phrase_indices: Array[int] = []
 var notes: Array[Dictionary] = []
-var _demo_times := PackedFloat64Array()
+var demo_times := PackedFloat64Array()
 var _demo_cells := PackedInt32Array()
 var score := 0
 var combo := 0
@@ -40,7 +40,7 @@ func _init(data: Dictionary, from_beat: float = -INF, only_phrase: int = -1) -> 
 		phrase_indices.append(index)
 		end_beat = maxf(end_beat, float(phrase.response_beat) + float(phrase.length_beats))
 		for note in phrase.notes:
-			_demo_times.append(TouchChart.beat_to_seconds(chart, float(phrase.show_beat) + float(note.beat)))
+			demo_times.append(TouchChart.beat_to_seconds(chart, float(phrase.show_beat) + float(note.beat)))
 			_demo_cells.append(int(note.cell))
 			notes.append({"time": TouchChart.beat_to_seconds(chart, float(phrase.response_beat) + float(note.beat)), "cell": int(note.cell), "done": false})
 	notes.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a.time < b.time)
@@ -130,8 +130,8 @@ func phase_at(song_seconds: float) -> Dictionary:
 
 func demos_between(from_seconds: float, to_seconds: float) -> Array[int]:
 	var cells: Array[int] = []
-	for i in range(_demo_times.size()):
-		if _demo_times[i] > from_seconds and _demo_times[i] <= to_seconds:
+	for i in range(demo_times.size()):
+		if demo_times[i] > from_seconds and demo_times[i] <= to_seconds:
 			cells.append(_demo_cells[i])
 	return cells
 

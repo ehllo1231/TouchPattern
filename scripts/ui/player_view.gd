@@ -5,7 +5,6 @@ signal song_select_requested
 signal manual_hit_confirmed(event: InputEvent)
 
 const KEY_CELLS := {KEY_U: 0, KEY_I: 1, KEY_J: 2, KEY_K: 3}
-const ANDROID_DEFAULT_AV_OFFSET_MS := 10.0
 const DESIGN_SIZE := Vector2(540, 960)
 const BACKDROP_SHADER = preload("res://scripts/ui/game_backdrop.gdshader")
 
@@ -79,8 +78,7 @@ func _ready() -> void:
 	var settings := ConfigFile.new()
 	settings.load(preferences_path)
 	offset_ms = float(settings.get_value("timing", "offset_ms", 0.0))
-	var default_av_offset := ANDROID_DEFAULT_AV_OFFSET_MS if OS.has_feature("android") else 0.0
-	av_offset_ms = clampf(float(settings.get_value("timing", "av_offset_ms", default_av_offset)), -500.0, 500.0)
+	av_offset_ms = clampf(float(settings.get_value("timing", "av_offset_ms", 0.0)), -500.0, 500.0)
 	detailed_judgment = bool(settings.get_value("display", "detailed_judgment", false))
 	hit_vibration.strength_percent = float(settings.get_value("haptics", "strength_percent", 0.0))
 	manual_hit_confirmed.connect(hit_vibration.play)
@@ -381,6 +379,8 @@ func _load_chart(path: String, from_phrase: int = -1) -> void:
 	detail_label.text = "%s · %s BPM%s" % [str(chart.get("artist", "TouchPattern")), str(chart.bpm), " · AUTO" if auto_mode else ""]
 	timing_spin.set_value_no_signal(offset_ms)
 	_reset_session()
+	if OS.has_feature("android"):
+		note_sounds.prepare_demo_mix(stream, session.demo_times, _music_end_seconds())
 	progress.value = 0.0
 	_set_phase("demo", from_phrase if from_phrase >= 0 and from_phrase < chart.phrases.size() else 0)
 	menu_error.visible = false
@@ -414,7 +414,8 @@ func _start() -> void:
 	_last_time = _start_seconds - 0.000001
 	_last_sound_time = _last_time
 	state = "playing"
-	clock.start(stream, _start_seconds, _music_end_seconds(), TouchChart.audio_fade_out_seconds(chart, stream.get_length()))
+	var music: AudioStream = note_sounds.demo_mix if note_sounds.demo_mix != null else stream
+	clock.start(music, _start_seconds, _music_end_seconds(), TouchChart.audio_fade_out_seconds(chart, stream.get_length()))
 	progress.value = clampf(_start_seconds / _run_end_seconds(), 0.0, 1.0) * 100.0
 	menu.hide()
 	input_pad.interactive = not auto_mode
@@ -509,7 +510,15 @@ func _advance_gameplay(audio_time: float) -> float:
 	var demos := session.demos_between(_last_time, chart_time)
 	for cell in demos:
 		demo_pad.flash(cell)
-	if not preview_mode:
+	if note_sounds.demo_mix != null:
+		# The synchronized track covers notes strictly before the audio ends.
+		# Charts extending into silence still need live feedback for later notes.
+		var end := _music_end_seconds()
+		if audio_time >= end:
+			for _cell in session.demos_between(maxf(_last_sound_time, end - 0.000000001), audio_time):
+				note_sounds.play_demo()
+		_last_sound_time = maxf(_last_sound_time, audio_time)
+	elif not preview_mode:
 		var sound_time := clock.demo_sound_time(audio_time)
 		if sound_time != chart_time or _last_sound_time != _last_time:
 			demos = session.demos_between(_last_sound_time, sound_time)

@@ -40,8 +40,6 @@ func _run() -> void:
 	settings.save(preferences)
 	var player := make_player()
 	await process_frame
-	var expected_sync := 10.0 if OS.has_feature("android") else 0.0
-	check(is_equal_approx(player.av_sync_spin.value, expected_sync), "Fresh timing preferences show the platform audio-visual offset")
 	check(not player.detailed_judgment and not player.detailed_judgment_check.button_pressed and not player.timing_readout.visible, "Detailed timing is off by default and leaves gameplay clean")
 	player._judged("PERFECT", 0, 23.4)
 	check(not player.timing_readout.visible and player.input_pad.feedback.kinds[0] == "PERFECT", "Disabling details preserves normal tile feedback")
@@ -66,13 +64,13 @@ func _run() -> void:
 	player._toggle()
 	player.clock.pause()
 	var first := float(player.session.notes[0].time)
-	player.clock._paused_seconds = first + (player.av_offset_ms + player.offset_ms) / 1000.0 + 0.0234
+	player.clock._paused_seconds = first + player.offset_ms / 1000.0 + 0.0234
 	player._press(int(player.session.notes[0].cell))
 	check(player.session.score == 1000 and player.session.counts.PERFECT == 1, "Displaying details retains the original judgment and score")
 	var label := player.timing_readout.value_label
 	check(player.timing_readout.visible and label.text == "SLOW +23ms" and label.get_theme_color("font_color").is_equal_approx(Color("ff7886")), "A late hit displays its rounded, compensated offset in red")
 	var second := float(player.session.notes[1].time)
-	player.clock._paused_seconds = second + (player.av_offset_ms + player.offset_ms) / 1000.0 - 0.0724
+	player.clock._paused_seconds = second + player.offset_ms / 1000.0 - 0.0724
 	player._press(int(player.session.notes[1].cell))
 	check(player.session.score == 1700 and player.session.counts.GOOD == 1 and label.text == "FAST -72ms" and label.get_theme_color("font_color").is_equal_approx(Color("80b9ff")), "An early hit displays its signed offset in blue and retains GOOD scoring")
 	var readout := player.timing_readout.get_global_rect()
