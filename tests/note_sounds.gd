@@ -108,9 +108,7 @@ func _test_packaged_demo() -> void:
 	view.note_sounds.preferences_path = preferences_path
 	root.add_child(view)
 	view.set_process(false)
-	# Exercise the Android playback path with the shipped clap on a desktop runner.
-	view.note_sounds.prepare_demo_mix(view.stream, view.session.demo_times, view._music_end_seconds())
-	check(view.note_sounds.demo_mix != null, "The imported game clap supports synchronized playback")
+	check(view.note_sounds.demo_mix != null, "Loading a chart prepares its synchronized clap track")
 	view._start()
 	check(view.clock.player.stream == view.note_sounds.demo_mix, "The song clock plays the music and the prepared clap track together")
 	var cues: Array[StringName] = []
@@ -139,6 +137,12 @@ func _test_module() -> void:
 	capture.buffer_length = 1.0
 	AudioServer.add_bus_effect(bus, capture)
 	feedback.player.bus = &"NoteSoundTest"
+	if OS.get_cmdline_user_args().has("--verify-mixer"):
+		# Wait for the device to process the new bus before sending the short clap.
+		var deadline := Time.get_ticks_msec() + 2000
+		while capture.get_frames_available() == 0 and Time.get_ticks_msec() < deadline:
+			await process_frame
+		capture.clear_buffer()
 	feedback.play_demo()
 	feedback.play_demo()
 	feedback.play_input()

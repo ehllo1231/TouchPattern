@@ -379,8 +379,7 @@ func _load_chart(path: String, from_phrase: int = -1) -> void:
 	detail_label.text = "%s · %s BPM%s" % [str(chart.get("artist", "TouchPattern")), str(chart.bpm), " · AUTO" if auto_mode else ""]
 	timing_spin.set_value_no_signal(offset_ms)
 	_reset_session()
-	if OS.has_feature("android"):
-		note_sounds.prepare_demo_mix(stream, session.demo_times, _music_end_seconds())
+	note_sounds.prepare_demo_mix(stream, session.demo_times, _music_end_seconds())
 	progress.value = 0.0
 	_set_phase("demo", from_phrase if from_phrase >= 0 and from_phrase < chart.phrases.size() else 0)
 	menu_error.visible = false

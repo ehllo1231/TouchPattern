@@ -24,14 +24,16 @@ func check(condition: bool, description: String) -> void:
 		push_error("FAIL: " + description)
 
 
-func _silence(duration: float) -> AudioStreamWAV:
+func _start_with_silence(player: PlayerView, duration: float) -> void:
 	var audio := AudioStreamWAV.new()
 	audio.format = AudioStreamWAV.FORMAT_16_BITS
 	audio.mix_rate = 22050
 	var samples := PackedByteArray()
 	samples.resize(int(duration * audio.mix_rate) * 2)
 	audio.data = samples
-	return audio
+	player.stream = audio
+	player.note_sounds.prepare_demo_mix(audio, RhythmSession.new(player.chart).demo_times, player._music_end_seconds())
+	player._start()
 
 
 func _run() -> void:
@@ -60,8 +62,7 @@ func _test_chart_outlasts_audio() -> void:
 		{"show_beat": 0.0, "response_beat": 0.2, "length_beats": 0.2, "notes": [{"beat": 0.0, "cell": 0}]},
 		{"show_beat": 0.5, "response_beat": 1.0, "length_beats": 0.5, "notes": [{"beat": 0.0, "cell": 2}]}
 	]
-	player.stream = _silence(1.5)
-	player._start()
+	_start_with_silence(player, 1.5)
 	var saw_silent_demo := false
 	var limit := Time.get_ticks_msec() + 2500
 	while player.state == "playing" and Time.get_ticks_msec() < limit:
@@ -90,8 +91,7 @@ func _test_mode(automatic: bool) -> void:
 	player.chart.bpm = 120.0
 	player.chart.offset_seconds = 0.0
 	player.chart.phrases = [{"show_beat": 0.0, "response_beat": 0.5, "length_beats": 0.5, "notes": [{"beat": 0.49, "cell": 0}]}]
-	player.stream = _silence(1.6)
-	player._start()
+	_start_with_silence(player, 1.6)
 	player.clock.pause()
 	var deadline := 0.5 + RhythmSession.WINDOW
 	player.clock._paused_seconds = deadline - 0.01
@@ -101,7 +101,7 @@ func _test_mode(automatic: bool) -> void:
 	check(not player._judging_finished and player.session.resolved == 1 and player.session.score == (1000 if automatic else 400), "The original late judgment window stays open before the outro")
 	player.clock._paused_seconds = deadline + 0.001
 	player._process(0.0)
-	check(player._judging_finished and player.state == "playing" and not player.menu.visible and not player.input_pad.interactive and player.clock.player.stream == player.stream, "Judgments end without stopping the music or showing results early")
+	check(player._judging_finished and player.state == "playing" and not player.menu.visible and not player.input_pad.interactive and player.clock.player.stream == player.note_sounds.demo_mix, "Judgments end without stopping the music or showing results early")
 	check(player.progress.value > 40.0 and player.progress.value < 42.0 and not player.demo_pad.emphasis and not player.input_pad.emphasis, "The song progress includes the outro while both grids become inactive")
 	var score := player.session.score
 	var counts := player.session.counts.duplicate()
@@ -122,7 +122,7 @@ func _test_mode(automatic: bool) -> void:
 		player.clock.pause()
 		player.clock._paused_seconds = float(player.session.notes[0].time)
 		player._press(0)
-	player.clock.start(player.stream, deadline + 0.01)
+	player.clock.start(player.note_sounds.demo_mix, deadline + 0.01)
 	var natural_ends: Array[float] = []
 	player.clock.player.finished.connect(func() -> void: natural_ends.append(player.clock.seconds()))
 	var limit := Time.get_ticks_msec() + 3500
@@ -133,9 +133,8 @@ func _test_mode(automatic: bool) -> void:
 	check(player.menu_results.visible and player.session.score == 1000 and player.session.counts.PERFECT == 1 and player.progress.value == 100.0 and not player.clock.running, "The outro ends with the original score and complete progress")
 	if not automatic:
 		# Music may finish before the compensated deadline. Do not lose late hits.
-		player.stream = _silence(0.66)
 		player.offset_ms = 250.0
-		player._start()
+		_start_with_silence(player, 0.66)
 		player.clock.pause()
 		player.clock._paused_seconds = 0.67
 		player.clock.player.finished.emit()
