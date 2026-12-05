@@ -85,8 +85,6 @@ func _ready() -> void:
 func _build_title() -> void:
 	title_art.texture = preload("res://assets/ui/title_screen.png")
 	title_material.shader = preload("res://scripts/ui/title_neon.gdshader")
-	title_material.set_shader_parameter("nebula_texture", preload("res://assets/ui/title_nebula.png"))
-	title_material.set_shader_parameter("star_texture", preload("res://assets/ui/title_stars.png"))
 	title_view.visibility_changed.connect(_on_title_visibility_changed)
 	title_art.material = title_material
 	apply_title_layout(GuiLayout.read(gui_layout_path))
