@@ -5,6 +5,7 @@ signal song_select_requested
 signal manual_hit_confirmed(event: InputEvent)
 
 const KEY_CELLS := {KEY_U: 0, KEY_I: 1, KEY_J: 2, KEY_K: 3}
+const ANDROID_DEFAULT_AV_OFFSET_MS := 10.0
 const DESIGN_SIZE := Vector2(540, 960)
 const BACKDROP_SHADER = preload("res://scripts/ui/game_backdrop.gdshader")
 
@@ -78,7 +79,8 @@ func _ready() -> void:
 	var settings := ConfigFile.new()
 	settings.load(preferences_path)
 	offset_ms = float(settings.get_value("timing", "offset_ms", 0.0))
-	av_offset_ms = clampf(float(settings.get_value("timing", "av_offset_ms", 0.0)), -500.0, 500.0)
+	var default_av_offset := ANDROID_DEFAULT_AV_OFFSET_MS if OS.has_feature("android") else 0.0
+	av_offset_ms = clampf(float(settings.get_value("timing", "av_offset_ms", default_av_offset)), -500.0, 500.0)
 	detailed_judgment = bool(settings.get_value("display", "detailed_judgment", false))
 	hit_vibration.strength_percent = float(settings.get_value("haptics", "strength_percent", 0.0))
 	manual_hit_confirmed.connect(hit_vibration.play)
