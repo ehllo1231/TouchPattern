@@ -794,7 +794,8 @@ func _poll_beat_analysis() -> void:
 		_set_tempos(float(result.bpm), result.get("bpm_changes", []))
 		if result.has("offset_seconds"):
 			offset_spin.value = float(result.offset_seconds)
-			_status("새 곡 분석 완료 · 시작 %.3f BPM · 첫 박 %.3f초 · 변속 %d곳" % [float(result.bpm), offset_spin.value, result.bpm_changes.size()])
+			var source := " (후속 박자에서 추정)" if result.get("first_beat_inferred", false) else ""
+			_status("새 곡 분석 완료 · 시작 %.3f BPM · 첫 박 %.3f초%s · 변속 %d곳" % [float(result.bpm), offset_spin.value, source, result.bpm_changes.size()])
 		else:
 			_status("시작 %.3f BPM · 첫 박을 확정하지 못했어요. 오프셋을 확인해 주세요." % float(result.bpm))
 		return

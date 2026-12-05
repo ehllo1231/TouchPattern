@@ -14,7 +14,7 @@ func check(condition: bool, label: String) -> void:
 
 # The oracle is the scheduled source sample of each beat. The detector
 # receives only the rendered audio, never the schedule or the target tempo.
-func fixture(changing: bool, layered: bool, immediate: bool) -> Dictionary:
+func fixture(changing: bool, layered: bool, immediate: bool, quiet_first: bool = false) -> Dictionary:
 	var rate := 44100
 	var exact := PackedFloat64Array()
 	var attacks: Array[Vector2] = []
@@ -30,7 +30,7 @@ func fixture(changing: bool, layered: bool, immediate: bool) -> Dictionary:
 		var period := 60.0 / bpm
 		exact.append(roundf(time * rate) / rate)
 		if i % 15 != 8:
-			attacks.append(Vector2(time, 0.7))
+			attacks.append(Vector2(time, 0.14 if quiet_first and i == 0 else 0.7))
 		if i % 3 != 1:
 			attacks.append(Vector2(time + period * 2.0 / 3.0, 0.12))
 		time += period
@@ -59,10 +59,10 @@ func fixture(changing: bool, layered: bool, immediate: bool) -> Dictionary:
 
 # The same pitched backing and high-frequency subdivisions occur in both
 # mixes. Only the second, recurring low drum changes the annotated pulse.
-func alternating_fixture(paired: bool) -> Dictionary:
+func alternating_fixture(paired: bool, delayed: bool = false) -> Dictionary:
 	var rate := 16000
 	var half := 60.0 / 158.8
-	var first := 0.241
+	var first := 2.1147 if delayed else 0.241
 	var exact := PackedFloat64Array()
 	var data := PackedByteArray()
 	data.resize(ceili((first + 96 * half) * rate) * 2)
@@ -70,6 +70,8 @@ func alternating_fixture(paired: bool) -> Dictionary:
 	noise.seed = 51492
 	for i in range(data.size() >> 1):
 		var t := float(i) / rate
+		if delayed and t < first - 0.14:
+			continue
 		var pad := 1800 * sin(TAU * 295 * t) + 1100 * sin(TAU * 414 * t)
 		data.encode_s16(i * 2, roundi(pad) + noise.randi_range(-650, 650))
 	for i in 96:
@@ -135,13 +137,22 @@ func preview_error(maker: ChartMaker, exact: PackedFloat64Array, percentile: flo
 
 
 func run() -> void:
+	# A pickup between grid lines gives no acoustic evidence for beat zero.
+	var points: Array[Vector2] = [Vector2(0, 0.2), Vector2(1, 0.7), Vector2(2, 1.2), Vector2(3, 1.7)]
+	var pickups: Array[Vector2] = [Vector2(0.42, 1), Vector2(1.7, 1)]
+	var inferred := BpmDetector.NewSongGrid._fit_intro(points, [], pickups, PackedVector2Array(), 8000.0)
+	check(inferred.get("first_beat_inferred", false) and is_equal_approx(inferred.offset_seconds, 0.2), "An ambiguous intro keeps an explicitly inferred origin")
 	var maker := ChartMaker.new()
 	root.add_child(maker)
 	maker.note_sounds.set_enabled(true, false)
 	maker.note_sounds.set_volume_percent(100.0, false)
-	for variant in ["steady", "ramp", "layered", "immediate", "paired", "sparse"]:
-		var alternating: bool = variant in ["paired", "sparse"]
-		var case := alternating_fixture(variant == "paired") if alternating else fixture(variant in ["ramp", "layered"], variant == "layered", variant == "immediate")
+	for variant in ["steady", "ramp", "layered", "immediate", "paired", "sparse", "delayed", "quiet_first"]:
+		var alternating: bool = variant in ["paired", "sparse", "delayed"]
+		var case: Dictionary
+		if alternating:
+			case = alternating_fixture(variant != "sparse", variant == "delayed")
+		else:
+			case = fixture(variant in ["ramp", "layered"], variant == "layered", variant == "immediate", variant == "quiet_first")
 		var path := "user://test_new_grid_%d.wav" % OS.get_process_id()
 		check(case.audio.save_to_wav(path) == OK, "Fixture can be loaded by the editor")
 		maker._new_chart()
@@ -160,6 +171,18 @@ func run() -> void:
 		var percentile := 0.90 if alternating else 1.0
 		var limit := 5.0 if alternating else 1.0
 		check(errors[ceili(percentile * errors.size()) - 1] < limit, "One-click grid follows the numbered source beats: " + variant)
+		var automatic := float(maker.chart.offset_seconds)
+		maker.offset_align_button.pressed.emit()
+		while maker._beat_analysis_thread != null:
+			await process_frame
+		var aligned := float(maker.chart.offset_seconds)
+		print("First beat %s, auto %.3f ms, aligned %.3f ms" % [variant, (automatic - case.times[0]) * 1000, (aligned - case.times[0]) * 1000])
+		check(absf(automatic - case.times[0]) <= 0.001000001 and absf(aligned - case.times[0]) <= 0.001000001, "Absolute first beat is within 1 ms: " + variant)
+		maker.offset_spin.value = aligned + 0.037
+		maker.offset_align_button.pressed.emit()
+		while maker._beat_analysis_thread != null:
+			await process_frame
+		check(absf(maker.chart.offset_seconds - aligned) < 0.00051, "Fine alignment recovers the same beat from a +37 ms hint: " + variant)
 		var rendered := preview_error(maker, case.times, percentile)
 		print("Rendered %s P%d clap error %.3f ms" % [variant, roundi(100 * percentile), rendered])
 		check(rendered < limit, "Rendered claps follow the source beats: " + variant)

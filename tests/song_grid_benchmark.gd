@@ -5,6 +5,7 @@ extends SceneTree
 # measurements of prominent recurring bass attacks in the 35–155 Hz band.
 # Offbeat attacks count in the tail. Nearest-beat error misses whole-beat slips.
 const P90_LIMIT_MS := 5.0
+const ADDITIONAL_P90_LIMIT_MS := 1.0
 const ADDITIONAL_LANDMARKS := "res://tests/fixtures/song_drum_additional_landmarks.json"
 const LANDMARKS := "res://tests/fixtures/song_drum_landmarks.json"
 
@@ -103,9 +104,10 @@ func run() -> void:
 		var tail := ceili(0.9 * now.size()) - 1
 		print("%s (%d landmarks) median %.1f -> %.1f ms, P90 %.1f -> %.1f ms" % [song, now.size(), old_median, new_median, old[tail], now[tail]])
 		var extra := distances(maker.chart, additional[song])
-		var extra_p90 := extra[ceili(extra.size() * 0.9) - 1]
+		var extra_tail := ceili(extra.size() * 0.9) - 1
+		var extra_p90 := extra[extra_tail]
 		print("  Additional excerpts (%d landmarks) P90 %.2f ms" % [extra.size(), extra_p90])
-		if extra_p90 > P90_LIMIT_MS:
+		if extra_p90 > ADDITIONAL_P90_LIMIT_MS:
 			failed = true
 		if song == "해가 지는 게 아쉬웠는데":
 			var indexed := indexed_errors(maker.chart)
@@ -113,6 +115,32 @@ func run() -> void:
 			print("  %d numbered drum hits: median %.2f, P90 %.2f, max %.2f ms" % [indexed.size(), (indexed[(indexed.size() - 1) >> 1] + indexed[indexed.size() >> 1]) * 0.5, p90, indexed[-1]])
 			if p90 > P90_LIMIT_MS:
 				failed = true
+		var initial := float(maker.chart.offset_seconds)
+		maker.offset_align_button.pressed.emit()
+		while maker._beat_analysis_thread != null:
+			await process_frame
+		var aligned := distances(maker.chart, references[song])
+		var aligned_extra := distances(maker.chart, additional[song])
+		print("  BPM + fine alignment: offset %.3f -> %.3f s, P90 %.2f / %.2f ms (%s)" % [initial, maker.chart.offset_seconds, aligned[tail], aligned_extra[extra_tail], maker.status_label.text])
+		if aligned[tail] > P90_LIMIT_MS or aligned_extra[extra_tail] > ADDITIONAL_P90_LIMIT_MS:
+			failed = true
+		if song == "해가 지는 게 아쉬웠는데":
+			var indexed := indexed_errors(maker.chart)
+			var p90 := indexed[ceili(indexed.size() * 0.9) - 1]
+			print("  Aligned numbered P90 %.2f ms" % p90)
+			if p90 > P90_LIMIT_MS:
+				failed = true
+		# A failed/no-op fine adjustment could otherwise pass on an already
+		# accurate grid. Perturb the offset alone and recover the same map.
+		var aligned_offset := float(maker.chart.offset_seconds)
+		maker.offset_spin.value = aligned_offset + 0.037
+		maker.offset_align_button.pressed.emit()
+		while maker._beat_analysis_thread != null:
+			await process_frame
+		var recovered := distances(maker.chart, additional[song])
+		print("  Recovery from +37 ms: residual %.2f ms, P90 %.3f ms" % [(maker.chart.offset_seconds - aligned_offset) * 1000.0, recovered[extra_tail]])
+		if absf(maker.chart.offset_seconds - aligned_offset) > 0.0005 or recovered[extra_tail] > ADDITIONAL_P90_LIMIT_MS:
+			failed = true
 		var worst_preview := 0.0
 		for excerpt: Array in references[song]:
 			worst_preview = maxf(worst_preview, preview_error(maker, excerpt[excerpt.size() >> 1]))

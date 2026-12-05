@@ -70,9 +70,12 @@ func analyze_new_song(audio: AudioStream, preferred_bpm: float) -> Dictionary:
 	if not fixed.has("bpm"):
 		return fixed
 	var precise := NewSongGrid.isolated_grid(peaks, sampled.samples, SAMPLE_RATE, fixed.bpm)
-	sampled.erase("samples")
 	if not precise.is_empty():
 		return precise if _report(100) else {"error": "cancelled"}
+	# Only the intro can still need individual waveform samples.
+	var intro_end := ceili((peaks[0].x + 60.0 / MIN_BPM + 0.2) * SAMPLE_RATE)
+	var intro := (sampled.samples as PackedVector2Array).slice(0, intro_end)
+	sampled.erase("samples")
 	var bass := _bass_attacks(sampled.bass)
 	var grid := NewSongGrid.track(bass, fixed.bpm, audio.get_length(), _report.bind(77))
 	if grid.is_empty():
@@ -110,7 +113,7 @@ func analyze_new_song(audio: AudioStream, preferred_bpm: float) -> Dictionary:
 		var octave_prior := 0.0
 		if fixed.bpm * 2.0 <= MAX_BPM:
 			octave_prior = _tempo_prior(fixed.bpm * 2.0, preferred) / _tempo_prior(fixed.bpm, preferred)
-		result = NewSongGrid.refine(grid, bass, peaks, octave_prior)
+		result = NewSongGrid.refine(grid, bass, peaks, octave_prior, intro, SAMPLE_RATE)
 	return result if _report(100) else {"error": "cancelled"}
 
 
@@ -151,10 +154,9 @@ func _bass_attacks(level: PackedFloat32Array) -> Array[Vector2]:
 		var crossing := float(start)
 		if start > 0 and level[start] > level[start - 1]:
 			var fraction := clampf(inverse_lerp(level[start - 1], level[start], threshold), 0.0, 1.0)
-			# Extrapolate the rising edge back toward its local floor. Limit
-			# the extrapolation to the one RMS block that supplied the slope.
-			var slope := level[start] - level[start - 1]
-			crossing = start - 0.5 + fraction - minf(1.0, (threshold - floor_level) / slope)
+			# The rise is measured from two integrated energy windows.
+			# Backdate their crossing by one hop to estimate the attack.
+			crossing = start - 1.5 + fraction
 		peaks.append(Vector2(maxf(0.0, crossing) / BASS_RATE, rise * rise))
 	return peaks
 
@@ -602,7 +604,7 @@ func _change_beat(peaks: Array[Vector2], left: float, right: float, anchor: floa
 func align_offset(audio: AudioStream, bpm: float, offset_hint: float, changes: Array = [], phase: float = 0.0) -> Dictionary:
 	if not is_finite(bpm) or bpm < MIN_BPM or bpm > MAX_BPM or not is_finite(offset_hint):
 		return {"error": "BPM과 첫 박자 오프셋을 확인해 주세요."}
-	var sampled := _read_envelope(audio, maxf(MIN_SECONDS, offset_hint + OFFSET_LOOKAHEAD))
+	var sampled := _read_envelope(audio, maxf(MIN_SECONDS, offset_hint + OFFSET_LOOKAHEAD), true)
 	if not str(sampled.error).is_empty():
 		return sampled
 	if not _report(75):
@@ -611,6 +613,30 @@ func align_offset(audio: AudioStream, bpm: float, offset_hint: float, changes: A
 	var envelope: PackedFloat32Array = sampled.envelope
 	var peaks := _onsets(envelope)
 	var period := 60.0 / bpm
+	# A waveform edge in silence or over a predictable tone has the
+	# least timing uncertainty. In a mix use the same bass attacks as BPM search.
+	var isolated: Array[Vector2] = []
+	for peak in peaks:
+		var time := NewSongGrid.attack_time(sampled.samples, roundi(peak.x * SAMPLE_RATE), SAMPLE_RATE)
+		if is_finite(time):
+			isolated.append(Vector2(time, peak.y))
+	var timing := {"bpm": bpm, "offset_seconds": offset_hint, "bpm_changes": changes}
+	for evidence: Array[Vector2] in [isolated, _bass_attacks(sampled.bass)]:
+		var coarse := _offset_shift(evidence, period, offset_hint, changes, phase)
+		if not is_finite(coarse):
+			coarse = _wider_offset(evidence, period, offset_hint, changes, phase) - offset_hint
+		if not is_finite(coarse):
+			continue
+		var delta := _consensus_shift(evidence, timing, phase, coarse)
+		if not is_finite(delta):
+			continue
+		if not _report(100):
+			return {"error": "cancelled"}
+		var offset := snappedf(offset_hint + delta, 0.001)
+		if absf(delta) > minf(MAX_OFFSET_SHIFT, period * 0.20):
+			return {"error": "미세 보정 범위 밖에서 반복되는 박자를 찾았어요.", "suggested_offset": offset}
+		return {"error": "", "offset_seconds": offset}
+	# Retain broadband alignment for music without a distinct bass pulse.
 	var shift := _offset_shift(peaks, period, offset_hint, changes, phase)
 	var suggested := NAN
 	if not is_finite(shift):
@@ -626,6 +652,30 @@ func align_offset(audio: AudioStream, bpm: float, offset_hint: float, changes: A
 	if not changes.is_empty() and absf(snappedf(shift, 0.001)) <= 1.0 / ENVELOPE_RATE:
 		shift = 0.0
 	return {"error": "", "offset_seconds": snappedf(offset_hint + shift, 0.001)}
+
+
+# Give each numbered beat one vote. A translation of the whole map needs
+# agreement across distinct attacks, even when one drum is much louder.
+func _consensus_shift(peaks: Array[Vector2], timing: Dictionary, phase: float, coarse: float) -> float:
+	var matches := {}
+	for peak in peaks:
+		if peak.x < float(timing.offset_seconds) - 4.0:
+			continue
+		var beat := roundi(TouchChart.seconds_to_beat(timing, peak.x - coarse) - phase)
+		var delta := peak.x - TouchChart.beat_to_seconds(timing, beat + phase)
+		if absf(delta - coarse) <= 0.008 and (not matches.has(beat) or peak.y > matches[beat].y):
+			matches[beat] = Vector2(delta, peak.y)
+	if matches.size() < 6:
+		return NAN
+	var shifts := PackedFloat64Array()
+	for match_peak: Vector2 in matches.values():
+		shifts.append(match_peak.x)
+	var center := GradualTempo.median(shifts)
+	var agree := 0
+	for shift in shifts:
+		if absf(shift - center) <= 0.003:
+			agree += 1
+	return center if agree >= 6 and agree * 2 > shifts.size() else NAN
 
 
 # Only suggest a larger move when independent groups of beats support it.
@@ -740,6 +790,9 @@ func _read_envelope(audio: AudioStream, max_duration: float = INF, detailed: boo
 	var s3 := Vector2.ZERO
 	var s4 := Vector2.ZERO
 	var bass_energy := 0.0
+	# Average three 24 kHz frames for the bass path so treble transients
+	# are attenuated before decimating to the 8 kHz analysis rate.
+	var stride := 3 if detailed else 1
 	var remaining := int(ceil(duration * SAMPLE_RATE))
 	var total := remaining
 	var low_left := 0.0
@@ -752,17 +805,21 @@ func _read_envelope(audio: AudioStream, max_duration: float = INF, detailed: boo
 		if not _report(int(60.0 * (total - remaining) / total)):
 			playback.stop()
 			return {"error": "cancelled"}
-		var frames := playback.mix_audio(AudioServer.get_mix_rate() / SAMPLE_RATE, mini(4096, remaining))
-		if frames.is_empty():
+		var frames := playback.mix_audio(AudioServer.get_mix_rate() / (SAMPLE_RATE * stride), mini(4096, remaining) * stride)
+		@warning_ignore("integer_division")
+		var count_read := frames.size() / stride
+		if count_read == 0:
 			break
-		for frame in frames:
+		for index in range(0, count_read * stride, stride):
+			var frame := frames[index]
 			low_left += 0.15 * (frame.x - low_left)
 			low_right += 0.15 * (frame.y - low_right)
 			if detailed:
 				samples.append(frame)
-				var band := frame * BASS_GAIN + s1
+				var bass_input := (frame + frames[index + 1] + frames[index + 2]) / 3.0
+				var band := bass_input * BASS_GAIN + s1
 				s1 = s2 + 1.89098841 * band
-				s2 = -BASS_GAIN * frame - 0.90192042 * band
+				s2 = -BASS_GAIN * bass_input - 0.90192042 * band
 				var bass_frame := band * BASS_GAIN + s3
 				s3 = s4 + 1.96943077 * bass_frame
 				s4 = -BASS_GAIN * band - 0.97038999 * bass_frame
@@ -782,7 +839,7 @@ func _read_envelope(audio: AudioStream, max_duration: float = INF, detailed: boo
 				previous = level
 				energy = Vector3.ZERO
 				count = 0
-		remaining -= frames.size()
+		remaining -= count_read
 	playback.stop()
 	if envelope.size() < int(MIN_SECONDS * ENVELOPE_RATE):
 		return {"error": "음원을 끝까지 읽을 수 없어요. 다른 음원 파일로 다시 시도해 주세요."}

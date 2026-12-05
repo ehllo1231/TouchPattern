@@ -3,6 +3,7 @@ extends RefCounted
 const GradualTempo = preload("res://scripts/core/gradual_tempo.gd")
 const PHASE_BINS := 128
 const STRIDE := 4
+const MAP_TOLERANCE := 0.00020
 
 
 # Turn measured beat times into a continuous tempo map. Fit each segment
@@ -38,7 +39,7 @@ static func isolated_grid(peaks: Array[Vector2], samples: PackedVector2Array, ra
 	for peak in peaks:
 		if peak.y < strongest * 0.10:
 			continue
-		var time := _attack_time(samples, roundi(peak.x * rate), rate)
+		var time := attack_time(samples, roundi(peak.x * rate), rate)
 		if not is_finite(time):
 			return {}
 		var beat := 0.0
@@ -50,15 +51,33 @@ static func isolated_grid(peaks: Array[Vector2], samples: PackedVector2Array, ra
 			beat = points[-1].x + steps
 			period = gap / steps
 		points.append(Vector2(beat, time))
-	if points.size() < 12 or points.size() < 0.55 * points[-1].x or points[-1].y < peaks[-1].x - 2.0 * period or points[0].y > peaks[0].x + period:
+	if points.size() < 12 or points.size() < 0.55 * points[-1].x or points[-1].y < peaks[-1].x - 2.0 * period:
 		return {}
-	return from_times(points, 0.00045)
+	# A quiet first beat can fall below the accent threshold. Recover it
+	# only if its waveform onset lies on the established pulse.
+	var initial_period := (points[1].y - points[0].y) / (points[1].x - points[0].x)
+	for peak in peaks:
+		if peak.x >= points[0].y - 0.5 * initial_period:
+			break
+		var steps := roundi((points[0].y - peak.x) / initial_period)
+		var expected := points[0].y - steps * initial_period
+		if steps > 8 or absf(peak.x - expected) > 0.025:
+			continue
+		var time := attack_time(samples, roundi(peak.x * rate), rate)
+		if is_finite(time) and absf(time - expected) < 0.025:
+			for i in points.size():
+				points[i].x += steps
+			points.push_front(Vector2(0, time))
+			break
+	if points[0].y > peaks[0].x + initial_period:
+		return {}
+	return from_times(points, MAP_TOLERANCE)
 
 
 # A sustained note approximately follows x[n] + x[n-2] = k*x[n-1].
 # Measure k just before this attack. Only use a residual onset when the
 # preceding signal is predictable and the new attack is well separated.
-static func _attack_time(samples: PackedVector2Array, center: int, rate: float) -> float:
+static func attack_time(samples: PackedVector2Array, center: int, rate: float) -> float:
 	var left := maxi(2, center - roundi(rate * 0.014))
 	var right := mini(samples.size(), center + roundi(rate * 0.014))
 	var first := maxi(2, left - roundi(rate * 0.008))
@@ -84,9 +103,13 @@ static func _attack_time(samples: PackedVector2Array, center: int, rate: float) 
 			powers.append(power)
 	if peak_power <= maxf(0.000000001, floor_power * 1600.0):
 		return NAN
+	var threshold := peak_power * 0.002
 	for i in powers.size():
-		if powers[i] >= peak_power * 0.002:
-			return (left + i) / rate
+		if powers[i] >= threshold:
+			var crossing := float(left + i)
+			if i > 0:
+				crossing -= 1.0 - inverse_lerp(powers[i - 1], powers[i], threshold)
+			return crossing / rate
 	return NAN
 
 
@@ -168,7 +191,7 @@ static func track(peaks: Array[Vector2], bpm: float, duration: float, report: Ca
 		points.append(Vector2(beat, time))
 	if points.size() < 2:
 		return {}
-	var timing := from_times(points, 0.001)
+	var timing := from_times(points, MAP_TOLERANCE)
 	return {} if timing.is_empty() else {"timing": timing, "points": points}
 
 
@@ -211,7 +234,7 @@ static func _nearby_attack(peaks: Array[Vector2], predicted: float, period: floa
 	return predicted
 
 
-static func refine(candidate: Dictionary, bass: Array[Vector2], transients: Array[Vector2], octave_prior: float) -> Dictionary:
+static func refine(candidate: Dictionary, bass: Array[Vector2], transients: Array[Vector2], octave_prior: float, samples: PackedVector2Array, rate: float) -> Dictionary:
 	var points: Array[Vector2] = candidate.points
 	var anchors: Array[Vector2] = points.duplicate()
 	for i in range(2, points.size() - 2):
@@ -219,7 +242,7 @@ static func refine(candidate: Dictionary, bass: Array[Vector2], transients: Arra
 		var same_parity := (points[i - 2].y + points[i + 2].y) * 0.5
 		var expected := (adjacent + same_parity) * 0.5
 		if absf(adjacent - same_parity) <= 0.018 and absf(points[i].y - expected) > 0.025:
-			var attack := _strongest_transient(transients, expected)
+			var attack := _strongest_near(transients, expected, 0.090)
 			if attack.y > 0.0 and absf(attack.x - expected) < 0.010:
 				anchors[i].y = attack.x
 	# The broadband anchors can now support adjacent beats obscured by a fill.
@@ -234,14 +257,55 @@ static func refine(candidate: Dictionary, bass: Array[Vector2], transients: Arra
 			doubled.append(Vector2(i * 2, start))
 			doubled.append(Vector2(i * 2 + 1, _nearby_attack(bass, start + half, half)))
 		doubled.append(Vector2((corrected.size() - 1) * 2, corrected[-1].y))
-		var timing := from_times(doubled, 0.001)
+		var timing := _fit_intro(doubled, bass, transients, samples, rate)
 		if not timing.is_empty():
 			return timing
-	if corrected != points:
-		var timing := from_times(corrected, 0.001)
-		if not timing.is_empty():
-			return timing
-	return candidate.timing
+	var timing := _fit_intro(corrected, bass, transients, samples, rate)
+	if timing.is_empty():
+		timing = candidate.timing
+		timing.first_beat_inferred = true
+	return timing
+
+
+# The phase tracker extrapolates beats through silence. On a blank chart,
+# start numbering at the first audible on-grid attack. Inspect one period
+# around the first detected activity so a later drum entrance cannot erase
+# a melodic intro. Rebase the beat numbers without translating later times.
+static func _fit_intro(points: Array[Vector2], bass: Array[Vector2], transients: Array[Vector2], samples: PackedVector2Array, rate: float) -> Dictionary:
+	var period := points[1].y - points[0].y
+	var radius := minf(0.040, 0.10 * period)
+	var earliest := transients[0].x
+	if not bass.is_empty():
+		earliest = minf(earliest, bass[0].x)
+	var first := -1
+	var expected := points[0].y - period
+	while expected < earliest - radius and first < points.size() - 2:
+		first += 1
+		expected = points[first].y
+	while first < points.size() - 1 and expected <= earliest + period + radius:
+		var wide := _strongest_near(transients, expected, radius)
+		var low := _strongest_near(bass, expected, radius)
+		if low.y > 0.0 or wide.y > 0.0:
+			var time := low.x if low.y > 0.0 else wide.x
+			if wide.y > 0.0:
+				var edge := attack_time(samples, roundi(wide.x * rate), rate)
+				if is_finite(edge) and absf(edge - expected) <= radius:
+					time = edge
+			if time > 600.0:
+				break
+			var rebased: Array[Vector2] = [Vector2(0, time)]
+			for j in range(first + 1, points.size()):
+				rebased.append(Vector2(j - first, points[j].y))
+			var timing := from_times(rebased, MAP_TOLERANCE)
+			if not timing.is_empty():
+				return timing
+			break
+		first += 1
+		expected = points[first].y
+	var timing := from_times(points, MAP_TOLERANCE)
+	if not timing.is_empty():
+		timing.first_beat_inferred = true
+	return timing
 
 
 # Predict from neighboring beats without letting the suspect beat vote for
@@ -282,7 +346,7 @@ static func _check_groove(points: Array[Vector2], i: int, transients: Array[Vect
 	var spread := GradualTempo.median(deviations)
 	if spread > 0.004 or absf(measured - expected) < maxf(0.013, 5.0 * spread):
 		return measured
-	var strongest := _strongest_transient(transients, expected)
+	var strongest := _strongest_near(transients, expected, 0.090)
 	if strongest.y > 0.0 and absf(strongest.x - expected) <= 0.008:
 		return strongest.x
 	if spread < 0.003 and agreeing >= 3 and agreeing * 3 >= 2 * same.size():
@@ -290,9 +354,9 @@ static func _check_groove(points: Array[Vector2], i: int, transients: Array[Vect
 	return measured
 
 
-static func _strongest_transient(transients: Array[Vector2], expected: float) -> Vector2:
-	var left := transients.bsearch(Vector2(expected - 0.090, -INF))
-	var right := transients.bsearch(Vector2(expected + 0.090, -INF))
+static func _strongest_near(transients: Array[Vector2], expected: float, radius: float) -> Vector2:
+	var left := transients.bsearch(Vector2(expected - radius, -INF))
+	var right := transients.bsearch(Vector2(expected + radius, -INF))
 	var strongest := Vector2.ZERO
 	for j in range(left, right):
 		if transients[j].y > strongest.y:
