@@ -44,7 +44,40 @@ func analyze(audio: AudioStream, preferred_bpm: float = 120.0) -> Dictionary:
 	if not str(sampled.error).is_empty():
 		return sampled
 	var envelope: PackedFloat32Array = sampled.envelope
-	return _fixed_tempo(envelope, _onsets(envelope), audio.get_length(), preferred_bpm)
+	var peaks := _onsets(envelope)
+	var result := _fixed_tempo(envelope, peaks, audio.get_length(), preferred_bpm)
+	if result.has("bpm"):
+		result.grid_drifts = _grid_drifts(peaks, 60.0 / float(result.bpm))
+	return result
+
+
+# Compare the phase of the pulse in successive windows. A constant offset
+# rotates every window equally, even when beat zero is far from the first kick.
+func _grid_drifts(peaks: Array[Vector2], period: float) -> bool:
+	var window := 8.0 * period
+	var start := peaks[0].x
+	var reference := NAN
+	var previous := NAN
+	while start + window <= peaks[-1].x:
+		var local := _peak_range(peaks, start, start + window)
+		start += window
+		var phase := Vector2.ZERO
+		var weight := 0.0
+		for peak in local:
+			phase += Vector2.from_angle(peak.x * TAU / period) * peak.y
+			weight += peak.y
+		if local.size() < 6 or phase.length() < weight * 0.35:
+			previous = NAN
+			continue
+		var angle := phase.angle()
+		if is_finite(previous) and absf(angle_difference(previous, angle)) < TAU * 0.10:
+			var midpoint := previous + angle_difference(previous, angle) * 0.5
+			if not is_finite(reference):
+				reference = midpoint
+			elif absf(angle_difference(reference, midpoint)) * period / TAU > 0.080:
+				return true
+		previous = angle
+	return false
 
 
 func _report_fixed(value: int) -> bool:
@@ -423,12 +456,54 @@ func align_offset(audio: AudioStream, bpm: float, offset_hint: float, changes: A
 	# Use nearby beats, including time after a soft or silent intro.
 	var envelope: PackedFloat32Array = sampled.envelope
 	var peaks := _onsets(envelope)
-	var shift := _offset_shift(peaks, 60.0 / bpm, offset_hint, changes)
+	var period := 60.0 / bpm
+	var shift := _offset_shift(peaks, period, offset_hint, changes)
+	var suggested := NAN
+	if not is_finite(shift):
+		suggested = _wider_offset(peaks, period, offset_hint, changes)
 	if not _report(100):
 		return {"error": "cancelled"}
+	if is_finite(suggested):
+		return {"error": "미세 보정 범위 밖에서 반복되는 박자를 찾았어요.", "suggested_offset": snappedf(suggested, 0.001)}
 	if not is_finite(shift):
 		return {"error": "가까운 박자를 확실히 찾지 못했어요. BPM과 첫 박자 오프셋을 확인해 주세요."}
 	return {"error": "", "offset_seconds": snappedf(offset_hint + shift, 0.001)}
+
+
+# Only suggest a larger move when independent groups of beats support it.
+# The author chooses whether to move beat zero by this much.
+func _wider_offset(peaks: Array[Vector2], period: float, hint: float, changes: Array) -> float:
+	var timing := {"bpm": 60.0 / period, "offset_seconds": hint, "bpm_changes": changes}
+	var start := maxf(0.0, hint)
+	var split := start + 10.0 * period
+	var first := _peak_range(peaks, start, split)
+	var second := _peak_range(peaks, split, split + 10.0 * period)
+	var early := _window_offset(first, timing, period)
+	var later := _window_offset(second, timing, period)
+	if not is_finite(early) or not is_finite(later):
+		return NAN
+	var difference := wrapf(later - early, -period * 0.5, period * 0.5)
+	if absf(difference) > period * 0.15 or absf(early) <= minf(MAX_OFFSET_SHIFT, period * 0.20):
+		return NAN
+	# With a new chart, offer the first pulse inside the recording.
+	if hint == 0.0 and early < 0.0 and changes.is_empty():
+		early += period
+	return hint + early
+
+
+func _window_offset(peaks: Array[Vector2], timing: Dictionary, period: float) -> float:
+	var phase := Vector2.ZERO
+	var weight := 0.0
+	var beats := {}
+	for peak in peaks:
+		var beat := roundi(TouchChart.seconds_to_beat(timing, peak.x))
+		var residual := peak.x - TouchChart.beat_to_seconds(timing, beat)
+		phase += Vector2.from_angle(residual * TAU / period) * peak.y
+		weight += peak.y
+		beats[beat] = true
+	if beats.size() < 6 or phase.length() < weight * 0.30:
+		return NAN
+	return phase.angle() * period / TAU
 
 
 func _offset_shift(peaks: Array[Vector2], period: float, offset_hint: float, changes: Array = []) -> float:

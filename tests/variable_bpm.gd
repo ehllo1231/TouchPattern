@@ -84,6 +84,9 @@ func run() -> void:
 		check(absf(TouchChart.seconds_to_beat(chart, point.y) - point.x) < 0.00001, "Inverse at time %s" % point.y)
 	for malformed in [null, {}, [4], [{"beat": 0, "bpm": 100}], [{"beat": 8, "bpm": 0}], [{"beat": 8, "bpm": 100}, {"beat": 8, "bpm": 140}]]:
 		check(not TouchChart.validate_bpm_changes(malformed).is_empty(), "Malformed timing is rejected")
+	var detector := BpmDetector.new()
+	check(not detector.analyze(click_track([92, 92, 92]), 92).get("grid_drifts", true), "A constant offset does not imply drift")
+	check(detector.analyze(click_track([93, 92, 92, 92]), 92).get("grid_drifts", false), "Fixed BPM analysis flags a drifting grid even for a small tempo change")
 	var steady := BpmDetector.new().analyze_changes(click_track([116.123, 116.123]), 112, OFFSET)
 	check(steady.get("bpm_changes", [1]).is_empty() and absf(steady.get("bpm", 0.0) - 116.123) < 0.015, "Steady fractional tempo with varying subdivisions: " + str(steady))
 	check_ramp(80.6, 80.6, true)

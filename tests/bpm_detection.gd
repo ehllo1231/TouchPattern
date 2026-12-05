@@ -94,8 +94,11 @@ func _run() -> void:
 	var negative := BpmDetector.new().align_offset(clicks(120.0, 12.0, false, false, -0.100), 120.0, -0.047)
 	check(str(negative.error).is_empty() and absf(float(negative.get("offset_seconds", INF)) + 0.100) <= 0.005, "Alignment preserves a negative beat-zero offset: " + str(negative))
 	check(not str(BpmDetector.new().align_offset(silence, 116.123, 0.324).error).is_empty(), "Alignment declines silent audio")
-	check(not str(BpmDetector.new().align_offset(clicks(120.0, 12.0), 120.0, 0.235).error).is_empty(), "Alignment declines a shift outside its search range")
-	check(not str(BpmDetector.new().align_offset(shifted, 127.0, 0.324).error).is_empty(), "Alignment declines an inconsistent beat grid")
+	var distant := BpmDetector.new().align_offset(clicks(120.0, 12.0), 120.0, 0.235)
+	check(not str(distant.error).is_empty() and absf(distant.get("suggested_offset", INF) - 0.371) <= 0.005, "A distant pulse is offered for confirmation")
+	var inconsistent := BpmDetector.new().align_offset(shifted, 127.0, 0.324)
+	check(not inconsistent.has("suggested_offset"), "An inconsistent tempo cannot suggest a larger move")
+	check(not str(inconsistent.error).is_empty(), "Alignment declines an inconsistent beat grid")
 	var competing: Array[Vector2] = []
 	for beat in range(12):
 		competing.append(Vector2(beat * 0.5 + 0.320, 1.0))
@@ -162,6 +165,15 @@ func _run() -> void:
 	var saved_chart: Dictionary = TouchChart.read(saved).chart
 	check(is_equal_approx(float(saved_chart.bpm), measured_bpm), "Detected decimal BPM survives saving and reloading")
 	check(is_equal_approx(float(saved_chart.offset_seconds), aligned_offset), "Aligned offset survives saving and reloading")
+	maker.offset_spin.value = 0.2
+	maker.offset_align_button.pressed.emit()
+	await wait_for_analysis(maker)
+	var prompt := maker.find_children("*", "ConfirmationDialog", false, false).filter(func(dialog: Window) -> bool: return dialog.visible)
+	check(prompt.size() == 1 and is_equal_approx(float(maker.chart.offset_seconds), 0.2), "A wider alignment waits for confirmation")
+	if prompt.size() == 1:
+		prompt[0].confirmed.emit()
+		prompt[0].hide()
+		check(absf(float(maker.chart.offset_seconds) - 0.371) <= 0.005, "Confirming applies the wider offset")
 	maker.offset_align_button.pressed.emit()
 	maker.offset_spin.value = 0.310
 	await wait_for_analysis(maker)

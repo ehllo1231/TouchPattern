@@ -728,6 +728,9 @@ func _poll_beat_analysis() -> void:
 	offset_align_button.disabled = false
 	if _beat_analysis_cancelled:
 		return
+	if aligning_offset and result.has("suggested_offset"):
+		_confirm_offset(float(result.suggested_offset))
+		return
 	if not str(result.error).is_empty():
 		_status(str(result.error), true)
 		return
@@ -744,8 +747,28 @@ func _poll_beat_analysis() -> void:
 	_set_tempos(float(result.bpm), result.get("bpm_changes", []))
 	if result.has("bpm_changes"):
 		_status("변속 분석 완료 · 시작 %.3f BPM, 변속 %d곳 · 구간 BPM에서 시작 박과 BPM을 확인하세요." % [float(result.bpm), result.bpm_changes.size()])
+	elif result.get("grid_drifts", false):
+		_status("고정 %.3f BPM에서는 구간에 따라 정박이 밀려요. 첫 박자 오프셋을 맞춘 뒤 ‘변속 고려’를 켜고 다시 찾아 주세요." % float(result.bpm))
 	else:
 		_status("BPM 자동 찾기 완료 · %.3f BPM을 입력했어요. 구간 듣기로 박자를 확인해 주세요." % float(result.bpm))
+
+
+func _confirm_offset(suggested: float) -> void:
+	var dialog := ConfirmationDialog.new()
+	dialog.title = "첫 박자 오프셋 후보"
+	dialog.dialog_text = "미세 보정 범위 밖에서 반복되는 박자를 찾았어요.\n첫 박자를 %.3f초에서 %.3f초로 옮길까요?" % [float(chart.offset_seconds), suggested]
+	dialog.ok_button_text = "적용"
+	dialog.cancel_button_text = "취소"
+	dialog.confirmed.connect(func() -> void:
+		offset_spin.value = suggested
+		_status("첫 박자를 %.3f초로 옮겼어요. 구간 듣기로 확인해 주세요." % suggested)
+	)
+	dialog.visibility_changed.connect(func() -> void:
+		if not dialog.visible: dialog.queue_free()
+	)
+	add_child(dialog)
+	_status("미세 보정 범위 밖에서 첫 박자 후보 %.3f초를 찾았어요." % suggested)
+	dialog.popup_centered()
 
 
 func _exit_tree() -> void:
