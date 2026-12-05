@@ -281,7 +281,15 @@ func _run() -> void:
 	editor.size_spins.title_frame_percent.value = 60
 	editor.size_sliders.title_marker_percent.value = 180
 	editor.size_spins.title_tile_outline_percent.value = 160
+	editor.size_spins.title_star_delay.value = 7.5
+	editor.size_sliders.title_nebula_depth.value = 25
 	var neon := editor.title_preview.title_material
+	check(is_equal_approx(neon.get_shader_parameter("star_delay"), 7.5) and is_equal_approx(neon.get_shader_parameter("nebula_depth"), 0.25), "Sky controls update the live title preview")
+	editor.title_preview.restart_title_sky()
+	check(is_zero_approx(neon.get_shader_parameter("sky_time")), "Replay starts at the original title")
+	await process_frame
+	await process_frame
+	check(neon.get_shader_parameter("sky_time") > 0.0, "The visible preview animates after replay")
 	check(is_equal_approx(neon.get_shader_parameter("tile_outline_scale"), 1.6) and editor.size_sliders.title_tile_outline_percent.value == 160, "Tile outline controls update the title preview")
 	check(is_equal_approx(neon.get_shader_parameter("glow_scale"), 1.45) and is_equal_approx(neon.get_shader_parameter("frame_scale"), 0.6) and is_equal_approx(neon.get_shader_parameter("marker_scale"), 1.8), "Title controls update each neon parameter live")
 	editor._save()
@@ -291,8 +299,13 @@ func _run() -> void:
 	root.add_child(menu)
 	check(is_equal_approx(menu.title_material.get_shader_parameter("marker_scale"), 1.8), "Game menu loads the saved title style")
 	check(is_equal_approx(menu.title_material.get_shader_parameter("tile_outline_scale"), 1.6), "Game loads the saved tile outline width")
+	check(is_equal_approx(menu.title_material.get_shader_parameter("star_delay"), 7.5), "Game loads the saved star delay")
+	menu.show_library(false)
+	menu.show_title(false)
+	check(is_zero_approx(menu.title_material.get_shader_parameter("sky_time")), "Returning to the title restarts the reveal")
 	menu.queue_free()
 	editor.reset_button.pressed.emit()
+	check(editor.layout.title_star_delay == 4.9 and editor.layout.title_nebula_depth == 40, "Title reset restores sky defaults")
 	check(editor.layout.title_glow_percent == 100 and editor.layout.title_frame_percent == 100 and editor.layout.title_marker_percent == 100 and editor.layout.title_tile_outline_percent == 100 and editor.layout.play_grid_size == 320, "Title reset only restores the title style")
 	editor.screen_select.select(0)
 	editor.screen_select.item_selected.emit(0)

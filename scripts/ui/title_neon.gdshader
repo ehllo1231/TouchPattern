@@ -6,6 +6,18 @@ uniform float frame_scale = 1.0;
 uniform float marker_scale = 1.0;
 uniform float tile_outline_scale = 1.0;
 
+uniform sampler2D nebula_texture : source_color, filter_linear, repeat_disable;
+uniform sampler2D star_texture : source_color, filter_linear, repeat_disable;
+uniform float sky_time = 0.0;
+uniform float nebula_brightness = 1.0;
+uniform float nebula_reveal = 6.2;
+uniform float nebula_depth = 0.4;
+uniform float nebula_period = 9.2;
+uniform float star_brightness = 1.0;
+uniform float star_delay = 4.9;
+uniform float star_reveal = 3.8;
+uniform float star_period = 6.4;
+
 // Logo geometry in the original 1080 x 1920 illustration.
 const vec2 art_size = vec2(1080.0, 1920.0);
 const vec2 center = vec2(540.0, 750.0);
@@ -78,5 +90,13 @@ void fragment() {
 		float mask = 1.0 - smoothstep(32.0, 48.0, length(marker));
 		art = mix(art, mark, mask * smoothstep(0.0, 0.2, marker_change));
 	}
-	COLOR.rgb = art;
+	// The sky textures have no light over the original title lettering and logo.
+	float cloud_fade = smoothstep(0.5, 0.5 + nebula_reveal, sky_time);
+	float breath = 0.5 - 0.5 * cos(TAU * (sky_time - 0.5 - nebula_reveal) / nebula_period);
+	vec3 sky = texture(nebula_texture, UV).rgb * nebula_brightness * cloud_fade * (1.0 - nebula_depth * breath);
+	float star_fade = smoothstep(star_delay, star_delay + star_reveal, sky_time);
+	float phase = 3.0 * sin(dot(UV, vec2(28.0, 19.0))) + 2.0 * cos(dot(UV, vec2(-17.0, 31.0)));
+	float twinkle = 0.5 + 0.5 * sin(TAU * sky_time / star_period + phase);
+	sky += texture(star_texture, UV).rgb * star_brightness * star_fade * (0.09 + 0.91 * twinkle * twinkle);
+	COLOR.rgb = art + (1.0 - art) * min(sky, vec3(1.0));
 }
