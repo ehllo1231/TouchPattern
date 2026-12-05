@@ -101,6 +101,8 @@ func _run() -> void:
 		return
 	check(front.screen == "title" and front.title_art.texture == preload("res://assets/ui/title_screen.png") and front.title_touch.text.is_empty() and not front.library_view.visible, "The RINNER title has a whole-screen touch target without a visible Start button")
 	check(front.title_music.playing and front.title_music.stream.loop, "Title music starts and loops on a normal launch")
+	var sky_layers := front.title_material.get_shader_parameter("nebula_columns") as TextureLayered
+	check(sky_layers != null and sky_layers.get_layered_type() == TextureLayered.LAYERED_TYPE_2D_ARRAY and sky_layers.get_layers() == 3, "The title material receives all three nebula depths as individual texture layers")
 	check(front.track_titles.size() == discovered.size() and front.library_view.find_children("*", "Button", true, false).size() == discovered.size() + 1, "Song selection contains every discovered song and a back control")
 	check(song_index(front, "Electric Dreams") >= 0 and song_index(front, "The Descent Loop") >= 0 and song_index(front, "夜明けごっこ") >= 0, "All three song folders appear without a fixed song list")
 	for song in front.tracks:

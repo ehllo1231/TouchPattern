@@ -41,89 +41,116 @@ vec2 turbulence(vec3 p) {
 	return vec2(mass, ridges);
 }
 
+// Integrate the narrow skin and the denser material behind it separately.
+// The four distances are measured across the two cloud banks on each side.
+float exposed_front(vec4 distance_to_skin, vec4 reach, float thickness) {
+	return dot(reach, exp(-abs(distance_to_skin) / thickness));
+}
+
 void fragment() {
 	float slice = floor(UV.x * 3.0);
 	vec2 p = vec2(fract(UV.x * 3.0), UV.y * 16.0 / 9.0);
-	// Signed offsets and illumination lengths of the four broken shell walls.
-	vec4 fronts = vec4(0.407 - 0.76 * p.x - p.y, p.y - 0.95 - 0.92 * p.x,
-			p.y + 0.85 * p.x - 1.03, p.y + 0.78 * p.x - 1.81);
-	fronts += vec4(0.038 * sin(p.x * 13.0 + 1.2), 0.033 * sin(p.x * 15.0), 0.046 * sin(p.x * 12.0), 0.042 * sin(p.x * 11.0 + 2.0));
-	fronts.x -= 0.048 * exp(-65.0 * (p.x - 0.18) * (p.x - 0.18));
-	vec4 along = (p.x - vec4(0.22, 0.035, 0.95, 0.89)) / vec4(0.27, 0.18, 0.20, 0.28);
-	vec4 bank = exp(-1.10 * along * along) * vec4(1.0, 0.61, 0.87, 0.81);
-	// A single low-frequency displacement is shared by all octaves and depths.
-	vec2 bend = vec2(lattice(vec3(p * 3.5, 2.8)), lattice(vec3(p * 3.5, 7.1))) * 0.018;
-	// Individual irradiated patches break up the rim rather than lighting the
-	// full perimeter. Positions and distances use units of one portrait width.
-	vec2 lamp0 = p - vec2(0.164, 0.263);
-	vec2 lamp1 = p - vec2(0.345, 0.127);
-	vec2 lamp2 = p - vec2(0.902, 0.286);
-	vec2 lamp3 = p - vec2(0.855, 1.185);
-	float irradiance = 0.61 + 1.75 / (1.0 + 840.0 * dot(lamp0, lamp0))
-			+ 1.18 / (1.0 + 1100.0 * dot(lamp1, lamp1)) + 1.7 / (1.0 + 740.0 * dot(lamp2, lamp2))
-			+ 1.4 / (1.0 + 680.0 * dot(lamp3, lamp3));
-	float embedded_light = 3.2 * exp(-2100.0 * dot(lamp0, lamp0)) + 1.6 * exp(-1600.0 * dot(lamp1, lamp1))
-			+ 4.1 * exp(-1600.0 * dot(lamp2, lamp2)) + 3.5 * exp(-1500.0 * dot(lamp3, lamp3));
-	irradiance += embedded_light;
-	// Detached background sheets curl away from the main cloud wall.
-	vec3 satellites = vec3(p.y + 0.89 * p.x - 1.39, p.y + 0.75 * p.x - 0.39,
-			p.y + 0.49 * p.x - 1.53);
-	vec3 reach = (p.x - vec3(0.96, 0.37, 0.15)) / vec3(0.15, 0.24, 0.27);
-	vec3 backlight = vec3(0.25, 0.14, 0.031) * exp(-reach * reach);
+	vec4 wall = vec4(p.y + 0.73 * p.x - 0.425, 0.96 + 0.98 * p.x - p.y,
+			0.99 - p.y - 0.76 * p.x, 1.83 - p.y - 0.82 * p.x);
+	wall += vec4(0.020 * sin(11.5 * p.x + 0.4) + 0.032 * smoothstep(0.22, 0.43, p.x), 0.066 * sin(9.0 * p.x),
+			0.047 * sin(9.4 * p.x), 0.044 * sin(12.3 * p.x + 0.6));
+	vec4 along = (p.x - vec4(0.22, 0.035, 0.95, 0.92)) / vec4(0.35, 0.21, 0.21, 0.215);
+	vec4 reach = exp(-1.2 * along * along) * vec4(1.0, 0.66, 0.94, 0.75);
+	float slope = mix(-0.74, 0.94, (1.0 - smoothstep(0.3, 0.62, p.x)) * smoothstep(0.72, 0.94, p.y));
+	// Project small features along the bank. The only domain displacement is
+	// this low-frequency offset, less than one percent of the image width.
+	vec2 q = p + 0.009 * vec2(lattice(vec3(p * 4.0, 5.6)), lattice(vec3(p * 4.0, 14.5)));
+	vec2 tangent = vec2(q.x + slope * q.y, q.y - slope * q.x) * inversesqrt(1.0 + slope * slope);
+	vec2 cloud = turbulence(vec3(q * 5.8, 11.2));
+	vec2 folds = turbulence(vec3(tangent * vec2(9.2, 18.0), 7.8));
+	vec2 fray = turbulence(vec3(tangent * vec2(33.0, 67.0), 18.6));
+	vec2 crust = turbulence(vec3(q * 16.2, 0.75));
+	vec4 front = wall + 0.098 * cloud.x + 0.061 * crust.x + 0.037 * folds.x + 0.013 * fray.x;
+
+	// Folds split and rejoin along the surface. Their illuminated portions
+	// need not coincide with the highest integrated gas column.
+	float cleft = smoothstep(-0.36, 0.42, folds.x + 0.37 * crust.x);
+	vec4 fork = front + 0.003 + cleft * (0.012 + 0.064 * folds.y) + 0.011 * fray.x;
+	vec4 ledge = front - 0.013 + 0.066 * crust.x - 0.035 * folds.x;
+	float exposure = smoothstep(-0.34, 0.44, cloud.x + 0.85 * folds.x + 0.34 * fray.x);
+	float knots = exp(2.5 * crust.x + 1.35 * fray.x) * (0.55 + 1.6 * folds.y);
+	// Embedded knots light adjacent gas over a short distance. The diffuse
+	// scatter follows the local column; clear sightlines stay transparent.
+	vec2 violet = p - vec2(0.185, 0.23);
+	vec2 cyan = p - vec2(0.92, 0.29);
+	vec2 southern = p - vec2(0.89, 1.13);
+	float radiation = 0.82 + 1.55 / (1.0 + 98.0 * dot(violet, violet))
+			+ 1.50 / (1.0 + 160.0 * dot(cyan, cyan)) + 0.78 / (1.0 + 110.0 * dot(southern, southern));
+	float ridge = smoothstep(0.18, 0.72, fray.y);
+	float bank = exposed_front(front, reach, 0.062);
+	// A corrugated skin also folds back toward the observer. Project its two
+	// branches around the silhouette; a broken strand can cross the main rim.
+	vec2 cross_fold = turbulence(vec3(q * vec2(21.0, 18.0), 51.3));
+	float crest = folds.x + 0.47 * cross_fold.x + 0.20 * fray.x;
+	float grazing = exp(-abs(crest - 0.10) * 15.0);
+	float inner_slope = exposed_front(front + 0.013, reach, 0.027);
+	float lace = inner_slope * grazing * (0.24 + 1.8 * cross_fold.y) * (0.4 + 1.5 * ridge);
+	float granules = lattice(vec3(p * 570.0, 19.7 + slice));
 	vec3 column = vec3(0.0);
-	// Stretch the fine ridge field along the local tangent. Large shapes
-	// remain irregular while the finer branches have a preferred direction.
-	float slope = mix(-0.77, 0.86, (1.0 - smoothstep(0.32, 0.55, p.x)) * smoothstep(0.74, 0.94, p.y));
-	vec2 local = vec2(p.x, p.y - slope * p.x);
-	const int steps = 24;
-	for (int i = 0; i < steps; i++) {
-		float z = (slice + (float(i) + 0.5) / float(steps)) / 3.0 - 0.5;
-		vec3 pos = vec3(p + bend, z * 0.20);
-		vec2 broad = turbulence(pos * 7.0 + vec3(2.7, 1.8, 6.2));
-		vec2 fine = turbulence(vec3(local * vec2(20.0, 43.0), z * 3.6) + vec3(32.0, 4.9, 13.8));
-		vec2 corrugation = turbulence(vec3((p + bend) * 8.8, 3.7 + z * 0.35));
-		float grain = lattice(vec3(p * 460.0, z * 4.0 + 18.0));
-		// A sightline tangent to the corrugated skin accumulates more emission.
-		vec4 face = fronts + 0.115 * corrugation.x + 0.052 * broad.x + 0.017 * fine.x
-				+ z * z * vec4(0.29, -0.19, 0.26, -0.24) + z * vec4(0.025, 0.07, -0.06, 0.04);
-		vec4 veil = exp(-abs(face) * mix(vec4(36.0), vec4(19.0), smoothstep(vec4(-0.015), vec4(0.012), face)));
-		// Tenuous outer material persists beyond the ionization front.
-		vec4 outskirts = exp(-abs(face - 0.045 * broad.x) * 12.0);
-		float gas = dot(bank, 0.78 * veil + 0.26 * outskirts) * exp(2.6 * broad.x + 1.4 * fine.x);
-		// A thin partially ionized interface is more coherent in depth than
-		// the diffuse gas. Small folds become separately resolved strands.
-		vec2 crust = turbulence(vec3((p + bend) * 20.2, 2.75 + z * 0.25));
-		vec4 interface_d = fronts + 0.13 * corrugation.x + 0.032 * crust.x
-				+ z * z * vec4(0.09, -0.07, 0.05, -0.08);
-		vec4 rim = exp(-abs(interface_d) * 450.0);
-		vec4 strands = exp(-abs(interface_d + 0.020 + 0.07 * crust.x) * 335.0);
-		vec4 surface = exp(-abs(face) * 172.0);
-		vec4 fibers = exp(-abs(face - (0.023 + 0.043 * fine.x)) * 215.0);
-		vec4 broken_sheet = exp(-abs(face + 0.079 + 0.10 * broad.x) * 105.0);
-		float skin = dot(bank, surface + fibers * (0.18 + fine.y) + 0.42 * broken_sheet * broad.y);
-		float skeleton = dot(bank, rim + strands * crust.y) * smoothstep(-0.50, 0.19, broad.x + crust.x);
-		float emission = skin * (0.16 + 1.7 * broad.y + fine.y) * exp(2.1 * broad.x + 1.4 * fine.x) * (0.83 + 0.82 * fine.y + 0.14 * grain);
-		emission = irradiance * (emission * 0.63 + 2.65 * skeleton);
-		float dust = dot(bank, veil * smoothstep(vec4(-0.002), vec4(0.034), face))
-				* smoothstep(-0.10, 0.32, broad.x - 0.45 * fine.x);
-		// Cool dust is concentrated toward the observer. Its own irregular
-		// silhouette absorbs the rear emission at a different depth.
-		float dust_screen = dot(bank, veil * (1.0 - smoothstep(vec4(-0.012), vec4(0.026), interface_d)));
-		dust += dust_screen * (0.5 - z) * smoothstep(-0.07, 0.23, crust.x + 0.48 * fine.x);
-		vec3 distant_face = satellites + 0.21 * broad.x + 0.040 * fine.x + 0.13 * z * z;
-		float rear = smoothstep(-0.24, 0.19, z);
-		float detached = dot(backlight, exp(-abs(distant_face) * 29.0)) * rear;
-		emission += detached * (0.32 + 2.2 * fine.y) * exp(2.8 * broad.x);
-		gas += detached * (1.2 + 1.9 * crust.y);
-		gas *= 0.90 + 0.38 * embedded_light;
-		gas += 0.20 * dot(bank, exp(-abs(face) * 7.5)) * exp(2.8 * broad.x);
-		column += vec3(emission, gas * (1.0 + 0.14 * grain), dust) / float(steps);
+
+	if (slice < 0.5) {
+		// A cold foreground sheet cuts the bright rear wall into islands.
+		// Branches extend from a broad, relatively coherent absorption lane.
+		vec2 dust = turbulence(vec3(tangent * vec2(7.0, 18.0), 27.4));
+		vec2 splinters = turbulence(vec3(tangent * vec2(21.0, 55.0), 34.8));
+		vec4 dust_face = wall - 0.015 + 0.13 * cloud.x - 0.065 * dust.x + 0.027 * splinters.x;
+		float lane = exposed_front(dust_face, reach, 0.023) * smoothstep(-0.09, 0.26, dust.x + 0.4 * splinters.x);
+		float branch_field = dust.x + 0.55 * splinters.x + 0.62 * cross_fold.x;
+		float branch = bank * smoothstep(0.08, 0.32, branch_field);
+		// Compact globules and their ragged sides cast shorter shadows across
+		// the long dust lane. Their exposure varies independently of the rim.
+		float globules = bank * smoothstep(0.30, 0.55, cross_fold.x + 0.7 * crust.x);
+		column.z = lane * 1.5 + branch * 0.90 + 0.85 * globules;
+		float lit_tip = exposed_front(dust_face - 0.015 * dust.x, reach, 0.0018);
+		float lit_branch = bank * exp(-abs(branch_field - 0.14) * 26.0);
+		float cap = (0.27 + 1.65 * ridge) * knots * (0.16 + exposure);
+		column.x = (1.10 * lit_tip + 0.64 * lit_branch) * cap;
+		column.y = 0.12 * bank * exp(2.7 * dust.x);
+	} else if (slice < 1.5) {
+		// A folded shock sheet brightens at a grazing angle. Integrate its
+		// thickness in depth instead of blurring the projected boundary.
+		const int steps = 14;
+		for (int i = 0; i < steps; i++) {
+			float z = (float(i) + 0.5) / float(steps) - 0.5;
+			vec4 curvature = z * z * vec4(0.051, -0.070, 0.046, -0.058);
+			vec4 skin = front + curvature;
+			float rim = exposed_front(skin, reach, 0.00185);
+			float split = exposed_front(fork - curvature * 0.65, reach, 0.00155);
+			float chips = exposed_front(ledge + curvature * 0.7, reach, 0.0026);
+			float seams = rim * (0.70 + 1.15 * ridge) + split * (0.12 + folds.y) + chips * ridge;
+			column.x += seams * (0.37 + 2.45 * exposure) * knots / float(steps);
+		}
+		// The open cavity and the molecular bank lie on opposite sides of
+		// the front. Warm skin borders a broader, cooler mass on the outside.
+		vec4 wall_depth = mix(vec4(0.091), vec4(0.020), smoothstep(vec4(-0.014), vec4(0.010), front));
+		float wall_density = dot(reach, exp(-abs(front) / wall_depth));
+		// A second, offset sample measures the local relief. Only the side
+		// facing the source catches light. Faint material has no bright rim.
+		float lit_side = turbulence(vec3(q * 16.2 + vec2(-0.13, -0.26), 0.75)).x;
+		float relief = max(0.0, crust.x - lit_side);
+		column.y = wall_density * exp(1.85 * cloud.x + 1.1 * folds.x) * (0.85 + 2.3 * relief + 0.65 * ridge);
+		column.x += wall_density * (0.032 + 1.03 * relief) * (0.36 + fray.y) * exp(1.9 * crust.x);
+		column.x += 0.84 * lace * exposure * exp(1.55 * cross_fold.x);
+		column.z = 0.29 * bank * smoothstep(-0.08, 0.36, crust.x);
+	} else {
+		// A displaced, more tenuous bank shows through holes in the near side.
+		vec2 rear = turbulence(vec3(tangent * vec2(10.4, 13.7), 47.0));
+		vec4 sheet = wall - 0.049 + 0.18 * cloud.x + 0.12 * rear.x + 0.038 * folds.x;
+		float envelope = exposed_front(sheet, reach, 0.087);
+		float fibers = exposed_front(sheet + 0.018 * fray.x, reach, 0.0038);
+		column.x = (0.8 * fibers + 0.17 * envelope * ridge * ridge) * exp(2.0 * rear.x) * (0.2 + exposure);
+		vec4 outer = front + 0.054 + 0.12 * cross_fold.x;
+		float veil = exposed_front(outer, reach, 0.121);
+		column.y = envelope * exp(2.4 * rear.x + 1.4 * folds.x) * (0.62 + rear.y)
+				+ 0.57 * veil * exp(2.1 * cloud.x + 1.6 * cross_fold.x);
 	}
-	// Fine suspended material is visible within exposed gas. Keep the grain
-	// locked to the slice, even when the viewport is rescaled or time advances.
-	float motes = pow(hash3(vec3(floor(FRAGCOORD.xy), 81.0 + slice)), 10.0);
-	column.x *= 0.93 + 0.62 * motes;
-	column.y *= 0.92 + 0.32 * motes;
+	float silt = hash3(vec3(floor(FRAGCOORD.xy), 81.0 + slice));
+	column.xy *= radiation * vec2(0.91 + 0.26 * granules + 0.40 * silt * silt, 0.90 + 0.26 * granules + 0.25 * silt);
 	// Square-root encoding preserves shadow detail in an 8-bit material map.
-	COLOR = vec4(sqrt(clamp(column / vec3(4.0, 4.0, 1.4), vec3(0), vec3(1))), 1.0);
+	COLOR = vec4(sqrt(clamp(column / vec3(8.0, 5.0, 2.8), vec3(0), vec3(1))), 1.0);
 }

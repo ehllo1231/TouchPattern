@@ -1,7 +1,7 @@
 extends SceneTree
 
 # Run Godot with a graphics driver and --script res://tools/title_volume/bake.gd.
-const CELL := Vector2i(675, 1200)
+const CELL := Vector2i(864, 1536)
 const OUTPUT := "res://assets/ui/title_volume.png"
 
 
