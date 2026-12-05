@@ -89,6 +89,7 @@ func _build_title() -> void:
 	title_art.texture = preload("res://assets/ui/title_screen.png")
 	title_material.shader = preload("res://scripts/ui/title_neon.gdshader")
 	title_material.set_shader_parameter("nebula_columns", preload("res://assets/ui/title_volume.png"))
+	title_material.set_shader_parameter("lens_glare", preload("res://assets/ui/title_glare.png"))
 	title_art.material = title_material
 	apply_title_layout(GuiLayout.read(gui_layout_path))
 	title_art.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
@@ -110,6 +111,8 @@ func apply_title_layout(layout: GuiLayout) -> void:
 	title_material.set_shader_parameter("nebula_brightness", clampf(layout.title_nebula_percent, 0, 200) / 100.0)
 	title_material.set_shader_parameter("star_brightness", clampf(layout.title_stars_percent, 0, 200) / 100.0)
 	title_material.set_shader_parameter("breath_depth", clampf(layout.title_breath_percent, 0, 40) / 100.0)
+	title_material.set_shader_parameter("sky_quality", clampi(layout.title_sky_quality, 0, 3))
+	title_material.set_shader_parameter("bloom_strength", clampf(layout.title_bloom_percent, 0, 200) / 100.0)
 	_sky_intro_seconds = clampf(layout.title_reveal_seconds, 0, 30)
 
 

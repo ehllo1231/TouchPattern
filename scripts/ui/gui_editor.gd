@@ -10,6 +10,7 @@ var unsaved := false
 var saved_values: Dictionary
 var size_sliders: Dictionary = {}
 var size_spins: Dictionary = {}
+var sky_quality := OptionButton.new()
 var screen_select := OptionButton.new()
 var size_select := OptionButton.new()
 var phase_select := OptionButton.new()
@@ -132,6 +133,12 @@ func _build_ui() -> void:
 	_add_control(title_settings, "title_tile_outline_percent", "정사각형 테두리 두께", AppStyle.TEXT, 40, 200, 1, "%")
 	title_settings.add_child(HSeparator.new())
 	title_settings.add_child(AppStyle.label("성운과 별", 16))
+	title_settings.add_child(AppStyle.label("배경 렌더링 품질", 16))
+	for tier in ["Low", "Medium", "High", "Ultra"]:
+		sky_quality.add_item(tier)
+	sky_quality.item_selected.connect(_change_setting.bind("title_sky_quality"))
+	title_settings.add_child(sky_quality)
+	_add_control(title_settings, "title_bloom_percent", "고휘도 광채", AppStyle.TEXT, 0, 200, 1, "%")
 	_add_control(title_settings, "title_nebula_percent", "성운 밝기", AppStyle.TEXT, 0, 200, 1, "%")
 	_add_control(title_settings, "title_stars_percent", "별 밝기", AppStyle.TEXT, 0, 200, 1, "%")
 	_add_control(title_settings, "title_breath_percent", "성운 밝기 변화 폭", AppStyle.TEXT, 0, 40, 1, "%")
@@ -430,6 +437,7 @@ func _change_fade_points(points: PackedVector2Array) -> void:
 
 
 func _sync_controls() -> void:
+	sky_quality.select(clampi(layout.title_sky_quality, 0, 3))
 	fade_graph.configure(layout.fade_points(), RhythmSession.DIAMOND_LEAD_BEATS)
 	for key in size_spins:
 		var value := float(layout.get(key))
@@ -438,7 +446,7 @@ func _sync_controls() -> void:
 
 
 func _values() -> Dictionary:
-	var values := {"diamond_fade_points": layout.fade_points().duplicate()}
+	var values := {"diamond_fade_points": layout.fade_points().duplicate(), "title_sky_quality": layout.title_sky_quality}
 	for key in size_spins:
 		values[key] = layout.get(key)
 	for key in GuiLayout.BEAT_COLORS.values():
@@ -471,6 +479,8 @@ func _reset() -> void:
 	for spin in size_spins.values():
 		spin.get_line_edit().release_focus()
 	var defaults := GuiLayout.new()
+	if title_settings.visible:
+		layout.title_sky_quality = defaults.title_sky_quality
 	for key: String in size_spins:
 		var group := transition_settings if key.begins_with("warning_") else game_settings
 		if key.begins_with("title_"):
