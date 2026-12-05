@@ -6,6 +6,8 @@ uniform float frame_scale = 1.0;
 uniform float marker_scale = 1.0;
 uniform float tile_outline_scale = 1.0;
 
+#include "res://scripts/ui/title_space.gdshaderinc"
+
 // Logo geometry in the original 1080 x 1920 illustration.
 const vec2 art_size = vec2(1080.0, 1920.0);
 const vec2 center = vec2(540.0, 750.0);
@@ -18,6 +20,14 @@ float rounded_box(vec2 p, float half_width, float radius) {
 
 float halo(float distance_px, float radius) {
 	return exp(-max(distance_px, 0.0) / max(radius, 0.01));
+}
+
+uniform vec2 title_extent = vec2(1.0);
+varying vec2 sky_uv;
+
+void vertex() {
+	sky_uv = UV;
+	UV = (UV - vec2(0.5)) * title_extent + vec2(0.5);
 }
 
 void fragment() {
@@ -78,5 +88,5 @@ void fragment() {
 		float mask = 1.0 - smoothstep(32.0, 48.0, length(marker));
 		art = mix(art, mark, mask * smoothstep(0.0, 0.2, marker_change));
 	}
-	COLOR.rgb = art;
+	COLOR.rgb = space_background(sky_uv, title_extent, art);
 }

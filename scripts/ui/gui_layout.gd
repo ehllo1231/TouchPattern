@@ -18,6 +18,10 @@ const BEAT_COLORS := {4: &"four_beat_color", 2: &"two_beat_color", 1: &"one_beat
 @export_range(40, 200, 1) var title_frame_percent := 100.0
 @export_range(40, 200, 1) var title_marker_percent := 100.0
 @export_range(40, 200, 1) var title_tile_outline_percent := 100.0
+@export_range(0, 200, 1) var title_nebula_percent := 100.0
+@export_range(0, 200, 1) var title_stars_percent := 100.0
+@export_range(0, 40, 1) var title_breath_percent := 4.0
+@export_range(0, 30, 0.5) var title_reveal_seconds := 9.0
 
 @export_color_no_alpha var four_beat_color := GameGrid.VIOLET
 @export_color_no_alpha var two_beat_color := GameGrid.CORAL

@@ -28,6 +28,8 @@ var title_material := ShaderMaterial.new()
 var title_art := TextureRect.new()
 var title_music := AudioStreamPlayer.new()
 var title_music_enabled := true
+var _sky_intro: Tween
+var _sky_intro_seconds := 9.0
 var start_in_library := false
 var chart_song_title: Label
 var chart_count: Label
@@ -77,21 +79,24 @@ func _ready() -> void:
 	_layout_ui()
 	if start_in_library:
 		show_library(false)
-	elif title_music_enabled:
-		title_music.play()
+	else:
+		replay_sky_intro()
+		if title_music_enabled:
+			title_music.play()
 
 
 func _build_title() -> void:
 	title_art.texture = preload("res://assets/ui/title_screen.png")
 	title_material.shader = preload("res://scripts/ui/title_neon.gdshader")
+	title_material.set_shader_parameter("nebula_columns", preload("res://assets/ui/title_volume.png"))
 	title_art.material = title_material
 	apply_title_layout(GuiLayout.read(gui_layout_path))
 	title_art.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	title_art.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	title_art.stretch_mode = TextureRect.STRETCH_SCALE
+	title_art.texture_repeat = CanvasItem.TEXTURE_REPEAT_DISABLED
 	title_art.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	title_art.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	title_view.add_child(title_art)
-	title_art.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	if title_music_enabled:
 		title_music.stream = preload("res://assets/audio/title_theme.mp3")
 	add_child(title_music)
@@ -102,6 +107,21 @@ func apply_title_layout(layout: GuiLayout) -> void:
 	title_material.set_shader_parameter("frame_scale", clampf(layout.title_frame_percent, 40, 200) / 100.0)
 	title_material.set_shader_parameter("marker_scale", clampf(layout.title_marker_percent, 40, 200) / 100.0)
 	title_material.set_shader_parameter("tile_outline_scale", clampf(layout.title_tile_outline_percent, 40, 200) / 100.0)
+	title_material.set_shader_parameter("nebula_brightness", clampf(layout.title_nebula_percent, 0, 200) / 100.0)
+	title_material.set_shader_parameter("star_brightness", clampf(layout.title_stars_percent, 0, 200) / 100.0)
+	title_material.set_shader_parameter("breath_depth", clampf(layout.title_breath_percent, 0, 40) / 100.0)
+	_sky_intro_seconds = clampf(layout.title_reveal_seconds, 0, 30)
+
+
+func replay_sky_intro() -> void:
+	if _sky_intro:
+		_sky_intro.kill()
+	if _sky_intro_seconds <= 0.0:
+		title_material.set_shader_parameter("sky_reveal", 1.0)
+		return
+	title_material.set_shader_parameter("sky_reveal", 0.0)
+	_sky_intro = create_tween()
+	_sky_intro.tween_property(title_material, "shader_parameter/sky_reveal", 1.0, _sky_intro_seconds)
 
 
 func _notification(what: int) -> void:
@@ -312,6 +332,10 @@ func _layout_ui() -> void:
 	stage.size = DESIGN_SIZE
 	stage.scale = Vector2.ONE * factor
 	stage.position = (size - DESIGN_SIZE * factor) * 0.5
+	# Fill the letterbox with the sky while keeping the illustration at design scale.
+	title_art.position = -stage.position / factor
+	title_art.size = size / factor
+	title_material.set_shader_parameter("title_extent", title_art.size / DESIGN_SIZE)
 
 
 func show_library(animated: bool = true) -> void:
@@ -353,8 +377,10 @@ func _switch_screen(target: String, animated: bool) -> void:
 		previous.hide()
 		next.show()
 		screen = target
-		if screen == "title" and title_music_enabled:
-			title_music.play()
+		if screen == "title":
+			replay_sky_intro()
+			if title_music_enabled:
+				title_music.play()
 	var complete := func() -> void:
 		_switching = false
 		title_touch.visible = screen == "title"

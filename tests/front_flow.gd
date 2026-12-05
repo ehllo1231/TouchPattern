@@ -111,6 +111,8 @@ func _run() -> void:
 		await process_frame
 		var bounds := Rect2(Vector2.ZERO, dimensions).grow(0.1)
 		check(bounds.encloses(front.stage.get_global_rect()) and bounds.encloses(front.title_art.get_global_rect()) and bounds.encloses(front.track_scroller.get_global_rect()) and bounds.encloses(front.chart_scroller.get_global_rect()), "Title and scrollable lists fit %dx%d" % [dimensions.x, dimensions.y])
+		var sky_rect := front.title_art.get_global_rect()
+		check(sky_rect.position.is_equal_approx(Vector2.ZERO) and sky_rect.size.is_equal_approx(dimensions), "Title sky fills %dx%d" % [dimensions.x, dimensions.y])
 		check(front.back_button.size.y * front.stage.scale.y >= 44.0, "Navigation remains touchable at %dx%d" % [dimensions.x, dimensions.y])
 	front.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	await process_frame
