@@ -6,18 +6,6 @@ uniform float frame_scale = 1.0;
 uniform float marker_scale = 1.0;
 uniform float tile_outline_scale = 1.0;
 
-uniform float sky_time = 0.0;
-uniform float nebula_brightness = 1.0;
-uniform float nebula_reveal = 6.2;
-uniform float nebula_depth = 0.4;
-uniform float nebula_period = 9.2;
-uniform float star_brightness = 1.0;
-uniform float star_delay = 4.9;
-uniform float star_reveal = 3.8;
-uniform float star_period = 6.4;
-
-#include "res://scripts/ui/title_sky.gdshaderinc"
-
 // Logo geometry in the original 1080 x 1920 illustration.
 const vec2 art_size = vec2(1080.0, 1920.0);
 const vec2 center = vec2(540.0, 750.0);
@@ -90,5 +78,5 @@ void fragment() {
 		float mask = 1.0 - smoothstep(32.0, 48.0, length(marker));
 		art = mix(art, mark, mask * smoothstep(0.0, 0.2, marker_change));
 	}
-	COLOR.rgb = title_sky(UV, art);
+	COLOR.rgb = art;
 }

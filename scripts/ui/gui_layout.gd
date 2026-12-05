@@ -19,15 +19,6 @@ const BEAT_COLORS := {4: &"four_beat_color", 2: &"two_beat_color", 1: &"one_beat
 @export_range(40, 200, 1) var title_marker_percent := 100.0
 @export_range(40, 200, 1) var title_tile_outline_percent := 100.0
 
-@export_range(0, 150, 1) var title_nebula_brightness := 100.0
-@export_range(0.5, 20, 0.1) var title_nebula_reveal := 6.2
-@export_range(0, 100, 1) var title_nebula_depth := 40.0
-@export_range(2, 30, 0.1) var title_nebula_period := 9.2
-@export_range(0, 200, 1) var title_star_brightness := 100.0
-@export_range(0, 30, 0.1) var title_star_delay := 4.9
-@export_range(0.5, 20, 0.1) var title_star_reveal := 3.8
-@export_range(1, 20, 0.1) var title_star_period := 6.4
-
 @export_color_no_alpha var four_beat_color := GameGrid.VIOLET
 @export_color_no_alpha var two_beat_color := GameGrid.CORAL
 @export_color_no_alpha var one_beat_color := Color("#d9698b")

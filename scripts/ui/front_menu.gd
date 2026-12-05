@@ -25,7 +25,6 @@ var back_button := Button.new()
 var chart_back_button := Button.new()
 var gui_layout_path := GuiLayout.PATH
 var title_material := ShaderMaterial.new()
-var title_elapsed := 0.0
 var title_art := TextureRect.new()
 var title_music := AudioStreamPlayer.new()
 var title_music_enabled := true
@@ -85,9 +84,6 @@ func _ready() -> void:
 func _build_title() -> void:
 	title_art.texture = preload("res://assets/ui/title_screen.png")
 	title_material.shader = preload("res://scripts/ui/title_neon.gdshader")
-	title_material.set_shader_parameter("gas_art", preload("res://assets/ui/title_gas.png"))
-	title_material.set_shader_parameter("cloud_noise", preload("res://assets/ui/title_cloud_noise.tres"))
-	title_view.visibility_changed.connect(_on_title_visibility_changed)
 	title_art.material = title_material
 	apply_title_layout(GuiLayout.read(gui_layout_path))
 	title_art.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
@@ -106,31 +102,6 @@ func apply_title_layout(layout: GuiLayout) -> void:
 	title_material.set_shader_parameter("frame_scale", clampf(layout.title_frame_percent, 40, 200) / 100.0)
 	title_material.set_shader_parameter("marker_scale", clampf(layout.title_marker_percent, 40, 200) / 100.0)
 	title_material.set_shader_parameter("tile_outline_scale", clampf(layout.title_tile_outline_percent, 40, 200) / 100.0)
-
-	title_material.set_shader_parameter("nebula_brightness", clampf(layout.title_nebula_brightness, 0, 150) / 100.0)
-	title_material.set_shader_parameter("nebula_reveal", clampf(layout.title_nebula_reveal, 0.5, 20))
-	title_material.set_shader_parameter("nebula_depth", clampf(layout.title_nebula_depth, 0, 100) / 100.0)
-	title_material.set_shader_parameter("nebula_period", clampf(layout.title_nebula_period, 2, 30))
-	title_material.set_shader_parameter("star_brightness", clampf(layout.title_star_brightness, 0, 200) / 100.0)
-	title_material.set_shader_parameter("star_delay", clampf(layout.title_star_delay, 0, 30))
-	title_material.set_shader_parameter("star_reveal", clampf(layout.title_star_reveal, 0.5, 20))
-	title_material.set_shader_parameter("star_period", clampf(layout.title_star_period, 1, 20))
-
-
-func restart_title_sky() -> void:
-	title_elapsed = 0.0
-	title_material.set_shader_parameter("sky_time", title_elapsed)
-
-
-func _on_title_visibility_changed() -> void:
-	set_process(title_view.is_visible_in_tree())
-	if title_view.is_visible_in_tree():
-		restart_title_sky()
-
-
-func _process(delta: float) -> void:
-	title_elapsed += delta
-	title_material.set_shader_parameter("sky_time", title_elapsed)
 
 
 func _notification(what: int) -> void:
