@@ -174,23 +174,7 @@ static func _fit_timing(timing: Dictionary, observations: Array[Vector2]) -> Dic
 	var last_observed := curve[-1].x
 	curve = _include_steps(timing, curve)
 	# Keep just the junctions needed to follow the observed times within 20 ms.
-	var knots: Array[int] = [0, curve.size() - 1]
-	var index := 0
-	while index + 1 < knots.size():
-		var first := knots[index]
-		var last := knots[index + 1]
-		var split := -1
-		var worst := 0.020
-		for i in range(first + 1, last):
-			var error := absf(curve[i].y - _interpolate(curve[first], curve[last], curve[i].x))
-			if error > worst:
-				worst = error
-				split = i
-		if split >= 0:
-			knots.insert(index + 1, split)
-		else:
-			index += 1
-
+	var knots := simplification_knots(curve, 0.020)
 	var changes: Array[Dictionary] = []
 	var initial_bpm := 0.0
 	for k in range(knots.size() - 1):
@@ -209,6 +193,27 @@ static func _fit_timing(timing: Dictionary, observations: Array[Vector2]) -> Dic
 		if float(change.beat) > last_observed:
 			changes.append(change)
 	return {"error": "", "bpm": initial_bpm, "bpm_changes": changes}
+
+
+static func simplification_knots(curve: Array[Vector2], tolerance: float) -> Array[int]:
+	var knots: Array[int] = [0, curve.size() - 1]
+	var index := 0
+	while index + 1 < knots.size():
+		var first := knots[index]
+		var last := knots[index + 1]
+		var split := -1
+		var worst := tolerance
+		for i in range(first + 1, last):
+			var error := absf(curve[i].y - _interpolate(curve[first], curve[last], curve[i].x))
+			if error > worst:
+				worst = error
+				split = i
+		if split >= 0:
+			knots.insert(index + 1, split)
+		else:
+			index += 1
+
+	return knots
 
 
 # Express the samples relative to one straight line for simplification. Include

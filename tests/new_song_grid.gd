@@ -1,0 +1,145 @@
+extends SceneTree
+
+var failures := 0
+
+func _initialize() -> void:
+	run.call_deferred()
+
+
+func check(condition: bool, label: String) -> void:
+	if not condition:
+		push_error(label)
+		failures += 1
+
+
+# The oracle is the scheduled source sample of each beat. The detector
+# receives only the rendered audio, never the schedule or the target tempo.
+func fixture(changing: bool, layered: bool, immediate: bool) -> Dictionary:
+	var rate := 44100
+	var exact := PackedFloat64Array()
+	var attacks: Array[Vector2] = []
+	var time := 1.82372 if changing and not layered else 0.18335
+	if immediate:
+		time = 0.0
+	for i in range(96):
+		var bpm := 117.683
+		if changing:
+			bpm = 103.7 if i < 32 else lerpf(115.2, 106.1, minf(1.0, (i - 32) / 40.0))
+		if layered:
+			bpm = 113.0 if i < 32 or i >= 64 else 136.5
+		var period := 60.0 / bpm
+		exact.append(roundf(time * rate) / rate)
+		if i % 15 != 8:
+			attacks.append(Vector2(time, 0.7))
+		if i % 3 != 1:
+			attacks.append(Vector2(time + period * 2.0 / 3.0, 0.12))
+		time += period
+	var data := PackedByteArray()
+	data.resize(ceili((time + 0.1) * rate) * 4)
+	if layered:
+		for i in range(data.size() >> 2):
+			var pad := roundi(2600 * sin(TAU * 349.23 * i / rate))
+			data.encode_s16(i * 4, pad)
+			data.encode_s16(i * 4 + 2, pad)
+	for hit in attacks:
+		var start := roundi(hit.x * rate)
+		var frequency := 90.0 if layered and hit.y > 0.5 else 790.0
+		for j in range(2400 if layered else 800):
+			var sample := roundi(30000 * hit.y * exp(-j / (450.0 if layered else 150.0)) * sin(TAU * frequency * j / rate))
+			var byte := (start + j) * 4
+			data.encode_s16(byte, data.decode_s16(byte) + sample)
+			data.encode_s16(byte + 2, data.decode_s16(byte + 2) - sample)
+	var audio := AudioStreamWAV.new()
+	audio.format = AudioStreamWAV.FORMAT_16_BITS
+	audio.stereo = true
+	audio.mix_rate = rate
+	audio.data = data
+	return {"audio": audio, "times": exact}
+
+
+# Render the preview mix and its music stem from frame zero. The difference
+# is the actual clap PCM, including sample-rate conversion and mixer delay.
+func preview_error(maker: ChartMaker, exact: PackedFloat64Array) -> float:
+	maker.chart.phrases = []
+	for start in range(0, exact.size(), 32):
+		var notes := []
+		for i in 16:
+			notes.append({"beat": i, "cell": 0})
+		maker.chart.phrases.append({"show_beat": start, "response_beat": start + 16, "length_beats": 16, "notes": notes})
+	maker._refresh()
+	maker._listen(true)
+	var stream := maker.clock.player.stream as AudioStreamSynchronized
+	if stream == null:
+		return INF
+	var mixed := stream.instantiate_playback()
+	var dry := stream.get_sync_stream(0).instantiate_playback()
+	mixed.start()
+	dry.start()
+	var rate := AudioServer.get_mix_rate()
+	var last := ceili((exact[-1] + 0.2) * rate)
+	var beat := 0
+	var next_attack := 0
+	var worst := 0.0
+	for start in range(0, last, 4096):
+		var count := mini(4096, last - start)
+		var frames := mixed.mix_audio(1.0, count)
+		var music := dry.mix_audio(1.0, count)
+		for i in mini(frames.size(), music.size()):
+			var frame := start + i
+			if frame < next_attack or absf(frames[i].x - music[i].x) <= 0.001:
+				continue
+			if beat >= exact.size():
+				worst = INF
+				break
+			worst = maxf(worst, absf(frame / rate - exact[beat]) * 1000.0)
+			beat += 1
+			next_attack = frame + ceili(0.20 * rate)
+	mixed.stop()
+	dry.stop()
+	maker._stop_preview()
+	return worst if beat == exact.size() else INF
+
+
+func run() -> void:
+	var maker := ChartMaker.new()
+	root.add_child(maker)
+	maker.note_sounds.set_enabled(true, false)
+	maker.note_sounds.set_volume_percent(100.0, false)
+	for variant in ["steady", "ramp", "layered", "immediate"]:
+		var case := fixture(variant in ["ramp", "layered"], variant == "layered", variant == "immediate")
+		var path := "user://test_new_grid_%d.wav" % OS.get_process_id()
+		check(case.audio.save_to_wav(path) == OK, "Fixture can be loaded by the editor")
+		maker._new_chart()
+		maker._set_audio(path)
+		maker.bpm_find_button.pressed.emit()
+		while maker._beat_analysis_thread != null:
+			await process_frame
+		var worst := 0.0
+		var errors := PackedFloat64Array()
+		for i in case.times.size():
+			var error := absf(TouchChart.beat_to_seconds(maker.chart, i) - case.times[i]) * 1000.0
+			worst = maxf(worst, error)
+			errors.append(error)
+		print("New chart %s, start/last/max error %.3f / %.3f / %.3f ms, %d changes" % [variant, errors[0], errors[-1], worst, maker.chart.get("bpm_changes", []).size()])
+		check(worst < 1.0, "One-click grid follows the generated beats: " + variant)
+		var rendered := preview_error(maker, case.times)
+		print("Rendered %s worst clap error %.3f ms" % [variant, rendered])
+		check(rendered < 1.0, "Rendered claps follow all 96 source beats within 1 ms")
+		if variant == "steady":
+			maker._new_chart()
+			maker.variable_bpm_check.button_pressed = false
+			maker.bpm_find_button.pressed.emit()
+			while maker._beat_analysis_thread != null:
+				await process_frame
+			check(maker.chart.offset_seconds == 0.0 and not maker.chart.has("bpm_changes"), "Explicit fixed-tempo mode only changes BPM")
+			maker._new_chart()
+			maker.bpm_find_button.pressed.emit()
+			maker._toggle_note(0, 0)
+			while maker._beat_analysis_thread != null:
+				await process_frame
+			check(maker.chart.offset_seconds == 0.0 and maker.chart.bpm == 112.0 and maker.chart.phrases[0].notes.size() == 1, "A note added during analysis supersedes blank-chart timing")
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+	maker.queue_free()
+	await process_frame
+	await create_timer(0.15).timeout
+	quit(1 if failures else 0)

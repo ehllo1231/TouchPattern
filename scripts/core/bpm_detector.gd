@@ -3,6 +3,7 @@ extends RefCounted
 
 # Offline decoding uses Godot's own WAV/OGG/MP3 decoders; no audio is played.
 const GradualTempo = preload("res://scripts/core/gradual_tempo.gd")
+const NewSongGrid = preload("res://scripts/core/new_song_grid.gd")
 const SAMPLE_RATE := 8000.0
 const HOP := 32
 const ENVELOPE_RATE := SAMPLE_RATE / HOP
@@ -49,6 +50,87 @@ func analyze(audio: AudioStream, preferred_bpm: float = 120.0) -> Dictionary:
 	if result.has("bpm"):
 		result.grid_drifts = _grid_drifts(peaks, 60.0 / float(result.bpm))
 	return result
+
+
+# A blank chart has no beat-zero anchor. Estimate both the period and
+# the phase without consulting song metadata or any authored chart.
+func analyze_new_song(audio: AudioStream, preferred_bpm: float) -> Dictionary:
+	var sampled := _read_envelope(audio, INF, true)
+	if not str(sampled.error).is_empty():
+		return sampled
+	var peaks := _onsets(sampled.envelope)
+	var first := float(sampled.envelope[0])
+	if first >= 0.025 and first > sampled.envelope[1] and (peaks.is_empty() or peaks[0].x > 0.06):
+		peaks.push_front(Vector2(0.0, first * first))
+	_fixed_progress_end = 77
+	var fixed := _fixed_tempo(sampled.envelope, peaks, audio.get_length(), preferred_bpm)
+	_fixed_progress_end = 100
+	if not fixed.has("bpm"):
+		return fixed
+	var precise := NewSongGrid.isolated_grid(peaks, sampled.samples, SAMPLE_RATE, fixed.bpm)
+	sampled.erase("samples")
+	if not precise.is_empty():
+		return precise if _report(100) else {"error": "cancelled"}
+	var bass := _bass_attacks(sampled.bass)
+	var grid := NewSongGrid.track(bass, fixed.bpm, audio.get_length(), _report.bind(77))
+	if grid.is_empty():
+		grid = NewSongGrid.track(peaks, fixed.bpm, audio.get_length(), _report.bind(77))
+	if grid.get("error") == "cancelled":
+		return grid
+	# A phase path at one reference tempo can follow small fluctuations.
+	# Try coordinates from a section map for more substantial tempo changes.
+	var sections := _accent_map(_accents(peaks, 0.85), 0.0)
+	if sections.is_empty():
+		sections = _section_map(sampled.envelope, peaks, audio.get_length(), preferred_bpm, 0.0, fixed)
+	if sections.get("error") == "cancelled":
+		return sections
+	var reference_period := 60.0 / float(fixed.bpm)
+	for change in sections.get("bpm_changes", []):
+		if absf(float(change.bpm) / float(sections.bpm) - 1.0) < 0.04:
+			continue
+		sections.offset_seconds = 0.0
+		var warped: Array[Vector2] = []
+		var evidence := bass if bass.size() >= 12 else peaks
+		for peak in evidence:
+			warped.append(Vector2(TouchChart.seconds_to_beat(sections, peak.x) * reference_period, peak.y))
+		var length := TouchChart.seconds_to_beat(sections, audio.get_length()) * reference_period
+		var variable := NewSongGrid.track(warped, fixed.bpm, length, _report.bind(98), sections)
+		if variable.get("error") == "cancelled":
+			return variable
+		if not variable.is_empty() and (grid.is_empty() or _pulse_support(evidence, variable, 0.0, audio.get_length()) > _pulse_support(evidence, grid, 0.0, audio.get_length()) + 0.05):
+			grid = variable
+		break
+	if not _report(100):
+		return {"error": "cancelled"}
+	if grid.is_empty():
+		return fixed
+	return grid
+
+
+func _bass_attacks(level: PackedFloat32Array) -> Array[Vector2]:
+	var flux := PackedFloat32Array()
+	flux.resize(level.size())
+	for i in range(3, level.size()):
+		flux[i] = maxf(0.0, level[i] - level[i - 3])
+	var peaks := _onsets(flux)
+	for i in peaks.size():
+		var top := clampi(roundi(peaks[i].x * ENVELOPE_RATE), 1, level.size() - 1)
+		var first := maxi(0, top - 8)
+		var floor_level := level[first]
+		for j in range(first + 1, top):
+			floor_level = minf(floor_level, level[j])
+		var threshold := lerpf(floor_level, level[top], 0.20)
+		var start := top
+		while start > first and level[start - 1] > threshold:
+			start -= 1
+		# RMS values describe the center of each hop. Interpolate the
+		# leading edge instead of quantizing it to the first loud block.
+		var crossing := float(start)
+		if start > 0 and level[start] > level[start - 1]:
+			var fraction := clampf(inverse_lerp(level[start - 1], level[start], threshold), 0.0, 1.0)
+			crossing = start - 0.5 + fraction
+		peaks[i].x = crossing / ENVELOPE_RATE
+	return peaks
 
 
 # Compare the phase of the pulse in successive windows. A constant offset
@@ -205,10 +287,11 @@ func _analyze_map(envelope: PackedFloat32Array, peaks: Array[Vector2], duration:
 	return stepped if refined.is_empty() else refined
 
 
-func _section_map(envelope: PackedFloat32Array, peaks: Array[Vector2], duration: float, preferred_bpm: float, offset: float) -> Dictionary:
-	_fixed_progress_end = 77
-	var fixed := _fixed_tempo(envelope, peaks, duration, preferred_bpm)
-	_fixed_progress_end = 100
+func _section_map(envelope: PackedFloat32Array, peaks: Array[Vector2], duration: float, preferred_bpm: float, offset: float, fixed: Dictionary = {}) -> Dictionary:
+	if fixed.is_empty():
+		_fixed_progress_end = 77
+		fixed = _fixed_tempo(envelope, peaks, duration, preferred_bpm)
+		_fixed_progress_end = 100
 	if fixed.error == "cancelled":
 		return fixed
 	var reference := float(fixed.get("bpm", preferred_bpm))
@@ -610,7 +693,7 @@ func _offset_shift(peaks: Array[Vector2], period: float, offset_hint: float, cha
 	return shift if matching_beats >= 6 and absf(shift) <= limit else NAN
 
 
-func _read_envelope(audio: AudioStream, max_duration: float = INF) -> Dictionary:
+func _read_envelope(audio: AudioStream, max_duration: float = INF, detailed: bool = false) -> Dictionary:
 	if audio == null:
 		return {"error": "음원을 열 수 없어요. 음원 경로를 확인해 주세요."}
 	var length := audio.get_length()
@@ -621,6 +704,19 @@ func _read_envelope(audio: AudioStream, max_duration: float = INF) -> Dictionary
 	if playback == null:
 		return {"error": "이 음원을 분석할 수 없어요."}
 	var envelope := PackedFloat32Array()
+	var samples := PackedVector2Array()
+	var bass := PackedFloat32Array()
+	# Two cascaded band-pass sections isolate kick attacks from sub-bass
+	# and higher-frequency subdivisions. Both stereo channels stay independent.
+	var bandwidth := tan(PI * 82.0 / (0.66 * SAMPLE_RATE))
+	var gain := bandwidth / (1.0 + bandwidth)
+	var a1 := -2.0 * (1.0 - gain) * cos(TAU * 82.0 / SAMPLE_RATE)
+	var a2 := 1.0 - 2.0 * gain
+	var s1 := Vector2.ZERO
+	var s2 := Vector2.ZERO
+	var s3 := Vector2.ZERO
+	var s4 := Vector2.ZERO
+	var bass_energy := 0.0
 	var remaining := int(ceil(duration * SAMPLE_RATE))
 	var total := remaining
 	var low_left := 0.0
@@ -639,6 +735,15 @@ func _read_envelope(audio: AudioStream, max_duration: float = INF) -> Dictionary
 		for frame in frames:
 			low_left += 0.15 * (frame.x - low_left)
 			low_right += 0.15 * (frame.y - low_right)
+			if detailed:
+				samples.append(frame)
+				var band := frame * gain + s1
+				s1 = s2 - a1 * band
+				s2 = -gain * frame - a2 * band
+				var bass_frame := band * gain + s3
+				s3 = s4 - a1 * bass_frame
+				s4 = -gain * band - a2 * bass_frame
+				bass_energy += bass_frame.length_squared()
 			# Keep stereo energies separate so opposite-phase channels cannot cancel.
 			energy.x += frame.length_squared()
 			energy.y += low_left * low_left + low_right * low_right
@@ -646,6 +751,9 @@ func _read_envelope(audio: AudioStream, max_duration: float = INF) -> Dictionary
 			count += 1
 			if count == HOP:
 				var level := Vector3(sqrt(energy.x / HOP), sqrt(energy.y / HOP), sqrt(energy.z / HOP))
+				if detailed:
+					bass.append(sqrt(bass_energy / HOP))
+					bass_energy = 0.0
 				var change := level - previous
 				envelope.append(maxf(change.x, 0.0) + maxf(change.y, 0.0) + maxf(change.z, 0.0))
 				previous = level
@@ -661,7 +769,7 @@ func _read_envelope(audio: AudioStream, max_duration: float = INF) -> Dictionary
 	if maximum > 0.0000001:
 		for index in range(envelope.size()):
 			envelope[index] /= maximum
-	return {"error": "", "envelope": envelope}
+	return {"error": "", "envelope": envelope, "samples": samples, "bass": bass}
 
 
 func _onsets(envelope: PackedFloat32Array) -> Array[Vector2]:

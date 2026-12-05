@@ -44,6 +44,7 @@ var _beat_detector: BpmDetector
 var _beat_analysis_button: Button
 var _beat_analysis_cancelled := false
 var _beat_analysis_phase := 0.0
+var _initial_grid_analysis := false
 var audio_edit := LineEdit.new()
 var show_spin := SpinBox.new()
 var length_spin := SpinBox.new()
@@ -171,7 +172,7 @@ func _build_ui() -> void:
 	bpm_spin.custom_minimum_size.x = 105
 	bpm_controls.add_child(bpm_spin)
 	bpm_find_button = AppStyle.button("BPM 자동 찾기", _find_bpm)
-	bpm_find_button.tooltip_text = "음원을 분석해 소수점 셋째 자리까지 입력해요. 반·두 배 박자는 현재 BPM을 참고해 선택해요."
+	bpm_find_button.tooltip_text = "새 채보는 첫 박자와 구간 BPM을 함께 찾아요. 변속 고려를 끄면 고정 BPM만 찾아요."
 	bpm_controls.add_child(bpm_find_button)
 	variable_bpm_check.text = "변속 고려"
 	variable_bpm_check.tooltip_text = "패턴에서 반복되는 정박 위치로 구간 BPM을 찾아요. 기존 구간 BPM이 음원에 더 잘 맞으면 유지해요."
@@ -418,7 +419,7 @@ func _load_chart(path: String) -> bool:
 	_stop_preview()
 	_cancel_beat_analysis()
 	chart = result.chart
-	variable_bpm_check.button_pressed = not chart.get("bpm_changes", []).is_empty()
+	variable_bpm_check.button_pressed = _needs_initial_grid() or not chart.get("bpm_changes", []).is_empty()
 	chart_path = path
 	selected = 0
 	dirty = false
@@ -615,7 +616,7 @@ func _new_chart() -> void:
 	chart = {"format_version": 1, "title": "새 곡", "artist": "", "bpm": 112.0, "offset_seconds": 0.0, "audio": audio, "grid": {"rows": 2, "columns": 2}, "phrases": [{"show_beat": 4.0, "response_beat": 8.0, "length_beats": 4.0, "notes": []}]}
 	# A new document has no destination until the user confirms a save.
 	chart_path = ""
-	variable_bpm_check.button_pressed = false
+	variable_bpm_check.button_pressed = true
 	selected = 0
 	_refresh()
 	_mark_dirty()
@@ -689,12 +690,21 @@ func _pattern_pulse_phase() -> float:
 	return maxf(0.0, phase)
 
 
+func _needs_initial_grid() -> bool:
+	if float(chart.offset_seconds) != 0.0 or not chart.get("bpm_changes", []).is_empty():
+		return false
+	for phrase in chart.phrases:
+		if not phrase.notes.is_empty():
+			return false
+	return true
+
+
 func _start_beat_analysis(aligning_offset: bool) -> void:
 	if _beat_analysis_thread != null:
 		return
 	if bpm_spin.get_line_edit().has_focus():
 		bpm_spin.apply()
-	if (aligning_offset or variable_bpm_check.button_pressed) and offset_spin.get_line_edit().has_focus():
+	if offset_spin.get_line_edit().has_focus():
 		offset_spin.apply()
 	_stop_preview()
 	var audio := TouchChart.load_audio(TouchChart.audio_path(chart, chart_path))
@@ -706,7 +716,10 @@ func _start_beat_analysis(aligning_offset: bool) -> void:
 	var analysis_audio := audio.duplicate() as AudioStream
 	_beat_analysis_phase = _pattern_pulse_phase()
 	var action := detector.analyze.bind(analysis_audio, bpm_spin.value)
-	if aligning_offset:
+	_initial_grid_analysis = not aligning_offset and variable_bpm_check.button_pressed and _needs_initial_grid()
+	if _initial_grid_analysis:
+		action = detector.analyze_new_song.bind(analysis_audio, bpm_spin.value)
+	elif aligning_offset:
 		action = detector.align_offset.bind(analysis_audio, float(chart.bpm), float(chart.offset_seconds), chart.get("bpm_changes", []).duplicate(true), _beat_analysis_phase)
 	elif variable_bpm_check.button_pressed:
 		action = detector.analyze_changes.bind(analysis_audio, bpm_spin.value, float(chart.offset_seconds), chart.get("bpm_changes", []).duplicate(true), _beat_analysis_phase)
@@ -773,6 +786,17 @@ func _poll_beat_analysis() -> void:
 			_status("찾은 첫 박자가 현재 값과 같아요 · %.3f초" % after)
 		else:
 			_status("첫 박자 보정 · %.3f초 → %.3f초 (%+dms) · 구간 듣기로 확인해 보세요." % [before, after, change_ms])
+		return
+	if _initial_grid_analysis:
+		if not _needs_initial_grid():
+			_status("분석 중 채보가 바뀌어 자동 박자 설정을 취소했어요.")
+			return
+		_set_tempos(float(result.bpm), result.get("bpm_changes", []))
+		if result.has("offset_seconds"):
+			offset_spin.value = float(result.offset_seconds)
+			_status("새 곡 분석 완료 · 시작 %.3f BPM · 첫 박 %.3f초 · 변속 %d곳" % [float(result.bpm), offset_spin.value, result.bpm_changes.size()])
+		else:
+			_status("시작 %.3f BPM · 첫 박을 확정하지 못했어요. 오프셋을 확인해 주세요." % float(result.bpm))
 		return
 	if result.get("kept_timing", false):
 		_status("현재 구간 BPM이 음원의 반복 박자에 더 잘 맞아 기존 타이밍을 유지했어요.")

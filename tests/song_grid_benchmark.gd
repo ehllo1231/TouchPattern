@@ -1,0 +1,114 @@
+extends SceneTree
+
+# Frozen before fitting the new detector. Three 16-second excerpts begin at
+# 12%, 48% and 82% of each original MP3. Independent 2 ms RMS measurements
+# in a 35–155 Hz band mark the rising edge of prominent recurring bass hits.
+# These are acoustic landmarks, not MIDI beat labels. Offbeat bass attacks
+# count in the tail error; nearest-grid distance cannot detect whole-beat slips.
+const LANDMARKS := "res://tests/fixtures/song_drum_landmarks.json"
+
+func _initialize() -> void:
+	run.call_deferred()
+
+
+func distances(timing: Dictionary, excerpts: Array) -> PackedFloat64Array:
+	var errors := PackedFloat64Array()
+	for excerpt in excerpts:
+		for time: float in excerpt:
+			var beat := roundf(TouchChart.seconds_to_beat(timing, time))
+			errors.append(absf(TouchChart.beat_to_seconds(timing, beat) - time) * 1000.0)
+	errors.sort()
+	return errors
+
+
+# Render a seeked editor preview near one landmark in each excerpt. Subtract
+# the decoded music from the combined samples to locate the audible clap.
+func preview_error(maker: ChartMaker, landmark: float) -> float:
+	var beat := roundi(TouchChart.seconds_to_beat(maker.chart, landmark))
+	maker.chart.phrases = [{"show_beat": beat, "response_beat": beat + 2, "length_beats": 2, "notes": [{"beat": 0, "cell": 0}]}]
+	maker._refresh()
+	maker._listen()
+	var stream := maker.clock.player.stream as AudioStreamSynchronized
+	if stream == null:
+		return INF
+	var start := TouchChart.beat_to_seconds(maker.chart, beat - 1)
+	var expected := TouchChart.beat_to_seconds(maker.chart, beat) - start
+	var rate := AudioServer.get_mix_rate()
+	var mixed := stream.instantiate_playback()
+	var plain := stream.get_sync_stream(0).instantiate_playback()
+	mixed.start(start)
+	plain.start(start)
+	var count := ceili(rate * (expected + 0.1))
+	var frames := mixed.mix_audio(1.0, count)
+	var music := plain.mix_audio(1.0, count)
+	var error := INF
+	for i in mini(frames.size(), music.size()):
+		if absf(frames[i].x - music[i].x) > 0.001:
+			error = absf(i / rate - expected) * 1000.0
+			break
+	mixed.stop()
+	plain.stop()
+	maker._stop_preview()
+	return error
+
+
+# Separately measured before this detector was written: recurring drum
+# waveforms cross-correlated in the original recording. Anchor numbering
+# once, then score the same pulse identities all the way into the outro.
+func indexed_errors(timing: Dictionary) -> PackedFloat64Array:
+	var pulses: Array = JSON.parse_string(FileAccess.get_file_as_string("res://tests/fixtures/sunset_drum_pulses.json"))
+	var first := roundi(TouchChart.seconds_to_beat(timing, pulses[0][1]))
+	var errors := PackedFloat64Array()
+	for pulse: Array in pulses:
+		errors.append(absf(TouchChart.beat_to_seconds(timing, first + int(pulse[0])) - float(pulse[1])) * 1000.0)
+	errors.sort()
+	return errors
+
+
+func run() -> void:
+	var maker := ChartMaker.new()
+	root.add_child(maker)
+	maker.note_sounds.set_enabled(true, false)
+	maker.note_sounds.set_volume_percent(100.0, false)
+	var references: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(LANDMARKS))
+	var failed := false
+	for song: String in references:
+		var path := "res://Songs/%s/%s.mp3" % [song, song]
+		if not FileAccess.file_exists(path):
+			printerr("Missing benchmark audio: ", path)
+			failed = true
+			continue
+		maker._new_chart()
+		maker._set_audio(path)
+		var fixed := BpmDetector.new().analyze(TouchChart.load_audio(path), maker.bpm_spin.value)
+		if not fixed.has("bpm"):
+			failed = true
+			continue
+		fixed.offset_seconds = 0.0
+		maker.bpm_find_button.pressed.emit()
+		while maker._beat_analysis_thread != null:
+			await process_frame
+		var old := distances(fixed, references[song])
+		var now := distances(maker.chart, references[song])
+		var upper := now.size() >> 1
+		var lower := (now.size() - 1) >> 1
+		var old_median := (old[lower] + old[upper]) * 0.5
+		var new_median := (now[lower] + now[upper]) * 0.5
+		var tail := ceili(0.9 * now.size()) - 1
+		print("%s (%d landmarks) median %.1f -> %.1f ms, P90 %.1f -> %.1f ms" % [song, now.size(), old_median, new_median, old[tail], now[tail]])
+		if song == "해가 지는 게 아쉬웠는데":
+			var indexed := indexed_errors(maker.chart)
+			var p90 := indexed[ceili(indexed.size() * 0.9) - 1]
+			print("  %d numbered drum hits: median %.2f, P90 %.2f, max %.2f ms" % [indexed.size(), (indexed[(indexed.size() - 1) >> 1] + indexed[indexed.size() >> 1]) * 0.5, p90, indexed[-1]])
+			if p90 > 15.0:
+				failed = true
+		var worst_preview := 0.0
+		for excerpt: Array in references[song]:
+			worst_preview = maxf(worst_preview, preview_error(maker, excerpt[excerpt.size() >> 1]))
+		print("  Preview clap vs chart at three seeks, max %.3f ms" % worst_preview)
+		if worst_preview >= 1.0 or new_median > 12.0 or not TouchChart.validate(maker.chart, false).is_empty():
+			failed = true
+	maker.queue_free()
+	await process_frame
+	await create_timer(0.15).timeout
+	quit(1 if failed else 0)
