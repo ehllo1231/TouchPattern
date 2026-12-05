@@ -4,6 +4,7 @@ Run from the project root with PyAV, NumPy and SciPy installed. Writes JSON
 to stdout. The benchmark uses the frozen measurements in tests/fixtures.
 """
 
+import argparse
 import json
 from pathlib import Path
 
@@ -37,7 +38,7 @@ def excerpt_landmarks(envelope, peaks, novelty, start):
     return marks
 
 
-def measure(path):
+def measure(path, fractions=(0.12, 0.48, 0.82)):
     with av.open(str(path)) as container:
         resampler = av.AudioResampler(format="fltp", layout="stereo", rate=8000)
         audio = np.concatenate([
@@ -53,10 +54,14 @@ def measure(path):
     peaks, _ = find_peaks(novelty, distance=78, prominence=np.quantile(novelty, 0.88))
     return [
         excerpt_landmarks(envelope, peaks, novelty, int(fraction * len(envelope)))
-        for fraction in (0.12, 0.48, 0.82)
+        for fraction in fractions
     ]
 
 
 if __name__ == "__main__":
-    results = {path.stem: measure(path) for path in sorted(Path("Songs").glob("*/*.mp3"))}
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--additional", action="store_true", help="Measure the 25%, 60% and 72% excerpts.")
+    args = parser.parse_args()
+    fractions = (0.25, 0.60, 0.72) if args.additional else (0.12, 0.48, 0.82)
+    results = {path.stem: measure(path, fractions) for path in sorted(Path("Songs").glob("*/*.mp3"))}
     print(json.dumps(results, ensure_ascii=False, indent=2))

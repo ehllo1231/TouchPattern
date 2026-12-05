@@ -1,10 +1,11 @@
 extends SceneTree
 
-# Frozen before fitting the new detector. Three 16-second excerpts begin at
-# 12%, 48% and 82% of each original MP3. Independent 2 ms RMS measurements
-# in a 35–155 Hz band mark the rising edge of prominent recurring bass hits.
-# These are acoustic landmarks, not MIDI beat labels. Offbeat bass attacks
-# count in the tail error; nearest-grid distance cannot detect whole-beat slips.
+# The original 16-second excerpts start at 12%, 48% and 82% of each MP3.
+# The additional set starts at 25%, 60% and 72%. Both use frozen 2 ms RMS
+# measurements of prominent recurring bass attacks in the 35–155 Hz band.
+# Offbeat attacks count in the tail. Nearest-beat error misses whole-beat slips.
+const P90_LIMIT_MS := 5.0
+const ADDITIONAL_LANDMARKS := "res://tests/fixtures/song_drum_additional_landmarks.json"
 const LANDMARKS := "res://tests/fixtures/song_drum_landmarks.json"
 
 func _initialize() -> void:
@@ -13,8 +14,12 @@ func _initialize() -> void:
 
 func distances(timing: Dictionary, excerpts: Array) -> PackedFloat64Array:
 	var errors := PackedFloat64Array()
+	var seen := {} # Excerpts can overlap in short songs.
 	for excerpt in excerpts:
 		for time: float in excerpt:
+			if seen.has(time):
+				continue
+			seen[time] = true
 			var beat := roundf(TouchChart.seconds_to_beat(timing, time))
 			errors.append(absf(TouchChart.beat_to_seconds(timing, beat) - time) * 1000.0)
 	errors.sort()
@@ -71,6 +76,7 @@ func run() -> void:
 	maker.note_sounds.set_enabled(true, false)
 	maker.note_sounds.set_volume_percent(100.0, false)
 	var references: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(LANDMARKS))
+	var additional: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(ADDITIONAL_LANDMARKS))
 	var failed := false
 	for song: String in references:
 		var path := "res://Songs/%s/%s.mp3" % [song, song]
@@ -96,19 +102,25 @@ func run() -> void:
 		var new_median := (now[lower] + now[upper]) * 0.5
 		var tail := ceili(0.9 * now.size()) - 1
 		print("%s (%d landmarks) median %.1f -> %.1f ms, P90 %.1f -> %.1f ms" % [song, now.size(), old_median, new_median, old[tail], now[tail]])
+		var extra := distances(maker.chart, additional[song])
+		var extra_p90 := extra[ceili(extra.size() * 0.9) - 1]
+		print("  Additional excerpts (%d landmarks) P90 %.2f ms" % [extra.size(), extra_p90])
+		if extra_p90 > P90_LIMIT_MS:
+			failed = true
 		if song == "해가 지는 게 아쉬웠는데":
 			var indexed := indexed_errors(maker.chart)
 			var p90 := indexed[ceili(indexed.size() * 0.9) - 1]
 			print("  %d numbered drum hits: median %.2f, P90 %.2f, max %.2f ms" % [indexed.size(), (indexed[(indexed.size() - 1) >> 1] + indexed[indexed.size() >> 1]) * 0.5, p90, indexed[-1]])
-			if p90 > 15.0:
+			if p90 > P90_LIMIT_MS:
 				failed = true
 		var worst_preview := 0.0
 		for excerpt: Array in references[song]:
 			worst_preview = maxf(worst_preview, preview_error(maker, excerpt[excerpt.size() >> 1]))
 		print("  Preview clap vs chart at three seeks, max %.3f ms" % worst_preview)
-		if worst_preview >= 1.0 or new_median > 12.0 or not TouchChart.validate(maker.chart, false).is_empty():
+		if worst_preview >= 1.0 or now[tail] > P90_LIMIT_MS or not TouchChart.validate(maker.chart, false).is_empty():
 			failed = true
 	maker.queue_free()
 	await process_frame
-	await create_timer(0.15).timeout
+	# The audio thread releases the last stopped preview on subsequent mixes.
+	await create_timer(0.5).timeout
 	quit(1 if failed else 0)

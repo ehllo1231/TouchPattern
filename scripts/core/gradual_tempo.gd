@@ -66,10 +66,10 @@ static func refine(peaks: Array[Vector2], timing: Dictionary, duration: float, r
 				if distance >= 3 and distance <= 12:
 					slopes.append((match.x - anchors[i].y) / distance)
 			if not slopes.is_empty():
-				spacing = clampf(_median(slopes), 0.55, 1.8)
+				spacing = clampf(median(slopes), 0.55, 1.8)
 		beat += STRIDE
 
-	if anchors.size() < 6 or _median(strengths) < 0.60:
+	if anchors.size() < 6 or median(strengths) < 0.60:
 		return {}
 	var deviations: Array[Vector2] = []
 	var jitter := PackedFloat64Array()
@@ -135,7 +135,7 @@ static func _pulse_position(pulses: Array[Vector2], predicted: float, spacing: f
 	return Vector2(predicted + sum / strength, strength / groups) if agreeing >= 3 else Vector2.ZERO
 
 
-static func _median(values: PackedFloat64Array) -> float:
+static func median(values: PackedFloat64Array) -> float:
 	values.sort()
 	var mid := values.size() >> 1
 	return (values[mid] + values[(values.size() - 1) >> 1]) * 0.5
@@ -152,7 +152,7 @@ static func _fit_timing(timing: Dictionary, observations: Array[Vector2]) -> Dic
 		if point.x > observations[0].x + 4:
 			break
 		phase_samples.append(point.y)
-	var phase := _median(phase_samples)
+	var phase := median(phase_samples)
 	var curve: Array[Vector2] = [Vector2.ZERO]
 	var significant := 0
 	for i in range(observations.size()):
@@ -163,7 +163,7 @@ static func _fit_timing(timing: Dictionary, observations: Array[Vector2]) -> Dic
 		for left in range(maxi(0, i - 2), i):
 			for right in range(i + 1, mini(observations.size(), i + 3)):
 				estimates.append(_interpolate(observations[left], observations[right], point.x))
-		var estimate := _median(estimates)
+		var estimate := median(estimates)
 		var drift := (estimate + clampf(point.y, estimate - 0.010, estimate + 0.010)) * 0.5 - phase
 		curve.append(Vector2(point.x, drift))
 		if absf(drift) > 0.045:

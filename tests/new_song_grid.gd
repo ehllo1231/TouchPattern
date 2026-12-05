@@ -57,9 +57,44 @@ func fixture(changing: bool, layered: bool, immediate: bool) -> Dictionary:
 	return {"audio": audio, "times": exact}
 
 
+# The same pitched backing and high-frequency subdivisions occur in both
+# mixes. Only the second, recurring low drum changes the annotated pulse.
+func alternating_fixture(paired: bool) -> Dictionary:
+	var rate := 16000
+	var half := 60.0 / 158.8
+	var first := 0.241
+	var exact := PackedFloat64Array()
+	var data := PackedByteArray()
+	data.resize(ceili((first + 96 * half) * rate) * 2)
+	var noise := RandomNumberGenerator.new()
+	noise.seed = 51492
+	for i in range(data.size() >> 1):
+		var t := float(i) / rate
+		var pad := 1800 * sin(TAU * 295 * t) + 1100 * sin(TAU * 414 * t)
+		data.encode_s16(i * 2, roundi(pad) + noise.randi_range(-650, 650))
+	for i in 96:
+		var start := roundi((first + i * half) * rate)
+		if paired or i % 2 == 0:
+			exact.append(float(start) / rate)
+		var kick := 21000.0 if i % 2 == 0 else 0.0
+		if paired and i % 2 == 1 and i % 8 != 7:
+			kick = 16200.0
+		for j in range(roundi(0.080 * rate)):
+			var t := float(j) / rate
+			var sample := kick * exp(-t / 0.021) * sin(TAU * 92 * t)
+			sample += 2100 * exp(-t / 0.005) * sin(TAU * 2390 * t)
+			var byte := (start + j) * 2
+			data.encode_s16(byte, data.decode_s16(byte) + roundi(sample))
+	var audio := AudioStreamWAV.new()
+	audio.format = AudioStreamWAV.FORMAT_16_BITS
+	audio.mix_rate = rate
+	audio.data = data
+	return {"audio": audio, "times": exact}
+
+
 # Render the preview mix and its music stem from frame zero. The difference
 # is the actual clap PCM, including sample-rate conversion and mixer delay.
-func preview_error(maker: ChartMaker, exact: PackedFloat64Array) -> float:
+func preview_error(maker: ChartMaker, exact: PackedFloat64Array, percentile: float = 1.0) -> float:
 	maker.chart.phrases = []
 	for start in range(0, exact.size(), 32):
 		var notes := []
@@ -79,7 +114,7 @@ func preview_error(maker: ChartMaker, exact: PackedFloat64Array) -> float:
 	var last := ceili((exact[-1] + 0.2) * rate)
 	var beat := 0
 	var next_attack := 0
-	var worst := 0.0
+	var errors := PackedFloat64Array()
 	for start in range(0, last, 4096):
 		var count := mini(4096, last - start)
 		var frames := mixed.mix_audio(1.0, count)
@@ -88,16 +123,15 @@ func preview_error(maker: ChartMaker, exact: PackedFloat64Array) -> float:
 			var frame := start + i
 			if frame < next_attack or absf(frames[i].x - music[i].x) <= 0.001:
 				continue
-			if beat >= exact.size():
-				worst = INF
-				break
-			worst = maxf(worst, absf(frame / rate - exact[beat]) * 1000.0)
+			if beat < exact.size():
+				errors.append(absf(frame / rate - exact[beat]) * 1000.0)
 			beat += 1
 			next_attack = frame + ceili(0.20 * rate)
 	mixed.stop()
 	dry.stop()
 	maker._stop_preview()
-	return worst if beat == exact.size() else INF
+	errors.sort()
+	return errors[ceili(percentile * errors.size()) - 1] if beat == exact.size() else INF
 
 
 func run() -> void:
@@ -105,8 +139,9 @@ func run() -> void:
 	root.add_child(maker)
 	maker.note_sounds.set_enabled(true, false)
 	maker.note_sounds.set_volume_percent(100.0, false)
-	for variant in ["steady", "ramp", "layered", "immediate"]:
-		var case := fixture(variant in ["ramp", "layered"], variant == "layered", variant == "immediate")
+	for variant in ["steady", "ramp", "layered", "immediate", "paired", "sparse"]:
+		var alternating: bool = variant in ["paired", "sparse"]
+		var case := alternating_fixture(variant == "paired") if alternating else fixture(variant in ["ramp", "layered"], variant == "layered", variant == "immediate")
 		var path := "user://test_new_grid_%d.wav" % OS.get_process_id()
 		check(case.audio.save_to_wav(path) == OK, "Fixture can be loaded by the editor")
 		maker._new_chart()
@@ -121,10 +156,13 @@ func run() -> void:
 			worst = maxf(worst, error)
 			errors.append(error)
 		print("New chart %s, start/last/max error %.3f / %.3f / %.3f ms, %d changes" % [variant, errors[0], errors[-1], worst, maker.chart.get("bpm_changes", []).size()])
-		check(worst < 1.0, "One-click grid follows the generated beats: " + variant)
-		var rendered := preview_error(maker, case.times)
-		print("Rendered %s worst clap error %.3f ms" % [variant, rendered])
-		check(rendered < 1.0, "Rendered claps follow all 96 source beats within 1 ms")
+		errors.sort()
+		var percentile := 0.90 if alternating else 1.0
+		var limit := 5.0 if alternating else 1.0
+		check(errors[ceili(percentile * errors.size()) - 1] < limit, "One-click grid follows the numbered source beats: " + variant)
+		var rendered := preview_error(maker, case.times, percentile)
+		print("Rendered %s P%d clap error %.3f ms" % [variant, roundi(100 * percentile), rendered])
+		check(rendered < limit, "Rendered claps follow the source beats: " + variant)
 		if variant == "steady":
 			maker._new_chart()
 			maker.variable_bpm_check.button_pressed = false
@@ -141,5 +179,6 @@ func run() -> void:
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
 	maker.queue_free()
 	await process_frame
-	await create_timer(0.15).timeout
+	# The audio thread releases the last stopped preview on subsequent mixes.
+	await create_timer(0.5).timeout
 	quit(1 if failures else 0)

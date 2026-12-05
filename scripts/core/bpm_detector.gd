@@ -6,6 +6,8 @@ const GradualTempo = preload("res://scripts/core/gradual_tempo.gd")
 const NewSongGrid = preload("res://scripts/core/new_song_grid.gd")
 const SAMPLE_RATE := 8000.0
 const HOP := 32
+const BASS_HOP := 16
+const BASS_RATE := SAMPLE_RATE / BASS_HOP
 const ENVELOPE_RATE := SAMPLE_RATE / HOP
 const MIN_SECONDS := 8.0
 const MIN_BPM := TouchChart.MIN_BPM
@@ -97,25 +99,46 @@ func analyze_new_song(audio: AudioStream, preferred_bpm: float) -> Dictionary:
 		var variable := NewSongGrid.track(warped, fixed.bpm, length, _report.bind(98), sections)
 		if variable.get("error") == "cancelled":
 			return variable
-		if not variable.is_empty() and (grid.is_empty() or _pulse_support(evidence, variable, 0.0, audio.get_length()) > _pulse_support(evidence, grid, 0.0, audio.get_length()) + 0.05):
+		if not variable.is_empty() and (grid.is_empty() or _pulse_support(evidence, variable.timing, 0.0, audio.get_length()) > _pulse_support(evidence, grid.timing, 0.0, audio.get_length()) + 0.05):
 			grid = variable
 		break
-	if not _report(100):
+	if not _report(99):
 		return {"error": "cancelled"}
-	if grid.is_empty():
-		return fixed
-	return grid
+	var result := fixed
+	if not grid.is_empty():
+		var preferred := clampf(preferred_bpm, MIN_BPM, MAX_BPM)
+		var octave_prior := 0.0
+		if fixed.bpm * 2.0 <= MAX_BPM:
+			octave_prior = _tempo_prior(fixed.bpm * 2.0, preferred) / _tempo_prior(fixed.bpm, preferred)
+		result = NewSongGrid.refine(grid, bass, peaks, octave_prior)
+	return result if _report(100) else {"error": "cancelled"}
 
 
 func _bass_attacks(level: PackedFloat32Array) -> Array[Vector2]:
+	# A kick can have several rising lobes. Pick the strongest rise in a
+	# short neighborhood before tracing its leading edge through the bass RMS.
 	var flux := PackedFloat32Array()
 	flux.resize(level.size())
-	for i in range(3, level.size()):
-		flux[i] = maxf(0.0, level[i] - level[i - 3])
-	var peaks := _onsets(flux)
-	for i in peaks.size():
-		var top := clampi(roundi(peaks[i].x * ENVELOPE_RATE), 1, level.size() - 1)
-		var first := maxi(0, top - 8)
+	var lag := roundi(0.010 * BASS_RATE)
+	var maximum := 0.0
+	for i in range(lag, level.size()):
+		flux[i] = maxf(0.0, level[i] - level[i - lag])
+		maximum = maxf(maximum, flux[i])
+	var minimum := maxf(0.000001, maximum * 0.025)
+	var radius := roundi(0.080 * BASS_RATE)
+	var peaks: Array[Vector2] = []
+	for top in range(lag, level.size() - 1):
+		var rise := flux[top]
+		if rise < minimum or rise <= flux[top - 1] or rise < flux[top + 1]:
+			continue
+		var dominant := true
+		for j in range(maxi(0, top - radius), mini(level.size(), top + radius + 1)):
+			if flux[j] > rise or (j < top and flux[j] == rise):
+				dominant = false
+				break
+		if not dominant:
+			continue
+		var first := maxi(0, top - roundi(0.036 * BASS_RATE))
 		var floor_level := level[first]
 		for j in range(first + 1, top):
 			floor_level = minf(floor_level, level[j])
@@ -128,8 +151,11 @@ func _bass_attacks(level: PackedFloat32Array) -> Array[Vector2]:
 		var crossing := float(start)
 		if start > 0 and level[start] > level[start - 1]:
 			var fraction := clampf(inverse_lerp(level[start - 1], level[start], threshold), 0.0, 1.0)
-			crossing = start - 0.5 + fraction
-		peaks[i].x = crossing / ENVELOPE_RATE
+			# Extrapolate the rising edge back toward its local floor. Limit
+			# the extrapolation to the one RMS block that supplied the slope.
+			var slope := level[start] - level[start - 1]
+			crossing = start - 0.5 + fraction - minf(1.0, (threshold - floor_level) / slope)
+		peaks.append(Vector2(maxf(0.0, crossing) / BASS_RATE, rise * rise))
 	return peaks
 
 
@@ -706,12 +732,9 @@ func _read_envelope(audio: AudioStream, max_duration: float = INF, detailed: boo
 	var envelope := PackedFloat32Array()
 	var samples := PackedVector2Array()
 	var bass := PackedFloat32Array()
-	# Two cascaded band-pass sections isolate kick attacks from sub-bass
-	# and higher-frequency subdivisions. Both stereo channels stay independent.
-	var bandwidth := tan(PI * 82.0 / (0.66 * SAMPLE_RATE))
-	var gain := bandwidth / (1.0 + bandwidth)
-	var a1 := -2.0 * (1.0 - gain) * cos(TAU * 82.0 / SAMPLE_RATE)
-	var a2 := 1.0 - 2.0 * gain
+	# Fourth-order Butterworth band-pass, 35–155 Hz at SAMPLE_RATE.
+	# Both biquads have zeros at DC and Nyquist. Share the gain between them.
+	const BASS_GAIN := 0.0456132342
 	var s1 := Vector2.ZERO
 	var s2 := Vector2.ZERO
 	var s3 := Vector2.ZERO
@@ -737,23 +760,23 @@ func _read_envelope(audio: AudioStream, max_duration: float = INF, detailed: boo
 			low_right += 0.15 * (frame.y - low_right)
 			if detailed:
 				samples.append(frame)
-				var band := frame * gain + s1
-				s1 = s2 - a1 * band
-				s2 = -gain * frame - a2 * band
-				var bass_frame := band * gain + s3
-				s3 = s4 - a1 * bass_frame
-				s4 = -gain * band - a2 * bass_frame
+				var band := frame * BASS_GAIN + s1
+				s1 = s2 + 1.89098841 * band
+				s2 = -BASS_GAIN * frame - 0.90192042 * band
+				var bass_frame := band * BASS_GAIN + s3
+				s3 = s4 + 1.96943077 * bass_frame
+				s4 = -BASS_GAIN * band - 0.97038999 * bass_frame
 				bass_energy += bass_frame.length_squared()
 			# Keep stereo energies separate so opposite-phase channels cannot cancel.
 			energy.x += frame.length_squared()
 			energy.y += low_left * low_left + low_right * low_right
 			energy.z += (frame.x - low_left) ** 2 + (frame.y - low_right) ** 2
 			count += 1
+			if detailed and count % BASS_HOP == 0:
+				bass.append(sqrt(bass_energy / BASS_HOP))
+				bass_energy = 0.0
 			if count == HOP:
 				var level := Vector3(sqrt(energy.x / HOP), sqrt(energy.y / HOP), sqrt(energy.z / HOP))
-				if detailed:
-					bass.append(sqrt(bass_energy / HOP))
-					bass_energy = 0.0
 				var change := level - previous
 				envelope.append(maxf(change.x, 0.0) + maxf(change.y, 0.0) + maxf(change.z, 0.0))
 				previous = level

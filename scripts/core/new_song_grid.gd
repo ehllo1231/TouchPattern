@@ -162,16 +162,17 @@ static func track(peaks: Array[Vector2], bpm: float, duration: float, report: Ca
 		var section := beat / STRIDE
 		var phase := lerpf(phases[section], phases[section + 1], float(beat % STRIDE) / STRIDE)
 		var predicted := beat * period + phase
-		var time := _nearby_attack(peaks, predicted, period, not sections.is_empty())
+		var time := _nearby_attack(peaks, predicted, period)
 		if not sections.is_empty():
 			time = TouchChart.beat_to_seconds(sections, time / period)
 		points.append(Vector2(beat, time))
 	if points.size() < 2:
 		return {}
-	return from_times(points, 0.002)
+	var timing := from_times(points, 0.001)
+	return {} if timing.is_empty() else {"timing": timing, "points": points}
 
 
-static func _nearby_attack(peaks: Array[Vector2], predicted: float, period: float, varying_sections: bool) -> float:
+static func _nearby_attack(peaks: Array[Vector2], predicted: float, period: float) -> float:
 	var radius := minf(0.10, period * 0.25)
 	var left := peaks.bsearch(Vector2(predicted - radius, -INF))
 	var right := peaks.bsearch(Vector2(predicted + radius, -INF))
@@ -185,9 +186,148 @@ static func _nearby_attack(peaks: Array[Vector2], predicted: float, period: floa
 		if score > best:
 			best = score
 			attack = peak
-	# An isolated attack at a tempo boundary can lie farther from the
-	# smoothed prediction than the attacks immediately before and after it.
-	var limit := minf(0.050, period * 0.12) if varying_sections and right - left == 1 else 0.035
-	if best > 0.0 and attack.y >= strongest * 0.45 and absf(attack.x - predicted) < limit:
+	# A single nearby attack may lie farther from the smoothed phase at a tempo boundary.
+	var distance := absf(attack.x - predicted)
+	var limit := minf(0.050, period * 0.12) if right - left == 1 else 0.035
+	if best <= 0.0 or attack.y < strongest * 0.45:
+		return predicted
+	if distance < limit:
 		return attack.x
+	# Predicted phase is smoothed over several beats. A lone, displaced
+	# attack is still credible if it has the strength of the surrounding kicks.
+	if right - left == 1 and distance <= minf(0.085, period * 0.18):
+		var comparable := 0
+		for step: int in [-2, -1, 1, 2]:
+			var center := predicted + step * period
+			var first := peaks.bsearch(Vector2(center - radius, -INF))
+			var last := peaks.bsearch(Vector2(center + radius, -INF))
+			var neighbor := 0.0
+			for j in range(first, last):
+				neighbor = maxf(neighbor, peaks[j].y)
+			if neighbor > 0.0 and attack.y >= neighbor * 0.5:
+				comparable += 1
+		if comparable >= 2:
+			return attack.x
 	return predicted
+
+
+static func refine(candidate: Dictionary, bass: Array[Vector2], transients: Array[Vector2], octave_prior: float) -> Dictionary:
+	var points: Array[Vector2] = candidate.points
+	var anchors: Array[Vector2] = points.duplicate()
+	for i in range(2, points.size() - 2):
+		var adjacent := (points[i - 1].y + points[i + 1].y) * 0.5
+		var same_parity := (points[i - 2].y + points[i + 2].y) * 0.5
+		var expected := (adjacent + same_parity) * 0.5
+		if absf(adjacent - same_parity) <= 0.018 and absf(points[i].y - expected) > 0.025:
+			var attack := _strongest_transient(transients, expected)
+			if attack.y > 0.0 and absf(attack.x - expected) < 0.010:
+				anchors[i].y = attack.x
+	# The broadband anchors can now support adjacent beats obscured by a fill.
+	var corrected: Array[Vector2] = []
+	for i in anchors.size():
+		corrected.append(Vector2(i, _check_groove(anchors, i, transients)))
+	if octave_prior >= 0.5 and _supports_double_time(corrected, bass, octave_prior):
+		var doubled: Array[Vector2] = []
+		for i in range(corrected.size() - 1):
+			var start := corrected[i].y
+			var half := (corrected[i + 1].y - start) * 0.5
+			doubled.append(Vector2(i * 2, start))
+			doubled.append(Vector2(i * 2 + 1, _nearby_attack(bass, start + half, half)))
+		doubled.append(Vector2((corrected.size() - 1) * 2, corrected[-1].y))
+		var timing := from_times(doubled, 0.001)
+		if not timing.is_empty():
+			return timing
+	if corrected != points:
+		var timing := from_times(corrected, 0.001)
+		if not timing.is_empty():
+			return timing
+	return candidate.timing
+
+
+# Predict from neighboring beats without letting the suspect beat vote for
+# itself. Keep alternating drum and swing phases separate. In an irregular
+# passage the spread is large and the measured attack keeps its own timing.
+static func _check_groove(points: Array[Vector2], i: int, transients: Array[Vector2]) -> float:
+	var measured := points[i].y
+	var first := maxi(0, i - 8)
+	var last := mini(points.size() - 1, i + 8)
+	if last - first < 6:
+		return measured
+	var intervals := PackedFloat64Array()
+	for j in range(first, last - 1):
+		if j != i and j + 2 != i:
+			intervals.append((points[j + 2].y - points[j].y) * 0.5)
+	var period := GradualTempo.median(intervals)
+	var same := PackedFloat64Array()
+	var other := PackedFloat64Array()
+	for j in range(first, last + 1):
+		if j == i:
+			continue
+		var projected := points[j].y - (j - i) * period
+		if (j - i) % 2 == 0:
+			same.append(projected)
+		else:
+			other.append(projected)
+	var expected := GradualTempo.median(same)
+	var opposite := GradualTempo.median(other)
+	var deviations := PackedFloat64Array()
+	var agreeing := 0
+	for time in same:
+		var residual := absf(time - expected)
+		deviations.append(residual)
+		if residual <= 0.005:
+			agreeing += 1
+	for time in other:
+		deviations.append(absf(time - opposite))
+	var spread := GradualTempo.median(deviations)
+	if spread > 0.004 or absf(measured - expected) < maxf(0.013, 5.0 * spread):
+		return measured
+	var strongest := _strongest_transient(transients, expected)
+	if strongest.y > 0.0 and absf(strongest.x - expected) <= 0.008:
+		return strongest.x
+	if spread < 0.003 and agreeing >= 3 and agreeing * 3 >= 2 * same.size():
+		return expected
+	return measured
+
+
+static func _strongest_transient(transients: Array[Vector2], expected: float) -> Vector2:
+	var left := transients.bsearch(Vector2(expected - 0.090, -INF))
+	var right := transients.bsearch(Vector2(expected + 0.090, -INF))
+	var strongest := Vector2.ZERO
+	for j in range(left, right):
+		if transients[j].y > strongest.y:
+			strongest = transients[j]
+	return strongest
+
+
+# Require substantial bass energy at the interleaved pulse in at least half
+# the audible eight-beat windows. A few syncopations should not double a song.
+static func _supports_double_time(points: Array[Vector2], peaks: Array[Vector2], prior_ratio: float) -> bool:
+	var on_beat := 0.0
+	var between := 0.0
+	var audible := 0
+	var alternating := 0
+	var peak := peaks.bsearch(Vector2(points[0].y, -INF))
+	var interleaved_hits := 0
+	var pair := Vector2.ZERO
+	for i in range(1, points.size()):
+		var start := points[i - 1].y
+		var end := points[i].y
+		while peak < peaks.size() and peaks[peak].x < end:
+			var phase := inverse_lerp(start, end, peaks[peak].x)
+			if minf(phase, 1.0 - phase) <= 0.065:
+				pair.x += peaks[peak].y
+			elif absf(phase - 0.5) <= 0.065:
+				pair.y += peaks[peak].y
+				interleaved_hits += 1
+			peak += 1
+		if i % 8 == 0 or i == points.size() - 1:
+			on_beat += pair.x
+			between += pair.y
+			if pair.x + pair.y > 0:
+				audible += 1
+				if interleaved_hits >= 2 and pair.x > 0 and pair.y > 0.25 * pair.x:
+					alternating += 1
+			pair = Vector2.ZERO
+			interleaved_hits = 0
+	return alternating >= 2 and alternating * 2 >= audible and between >= 0.25 * on_beat and (between + on_beat) * prior_ratio > on_beat
