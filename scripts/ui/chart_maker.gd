@@ -18,6 +18,7 @@ var _preview_continuous := false
 var _preview_follow_from := 0.0
 var _preview_sound_times: Array[float] = []
 var _preview_sound_cursor := 0
+var _preview_mixed_count := 0
 var clock := SongClock.new()
 var note_sounds := NoteSounds.new()
 var note_sound_check := CheckBox.new()
@@ -903,15 +904,17 @@ func _listen(continuous: bool = false, cursor_beat: float = -INF) -> void:
 		_preview_session = RhythmSession.new(chart, float(phrase.show_beat), -1 if continuous else selected)
 		_preview_end = TouchChart.beat_to_seconds(chart, _preview_session.end_beat)
 		start = maxf(0.0, TouchChart.beat_to_seconds(chart, float(phrase.show_beat) - 1.0))
-	_prepare_preview_sounds()
+	var audio_end := TouchChart.audio_end_seconds(chart, audio.get_length())
+	_prepare_preview_sounds(audio, audio_end)
 	playtest_window.show()
 	playtest_window.title = "플레이테스트 · %s" % str(chart.title)
 	playtest.begin(_preview_session, start, _preview_end)
-	clock.start(audio, start, TouchChart.audio_end_seconds(chart, audio.get_length()), TouchChart.audio_fade_out_seconds(chart, audio.get_length()))
+	var mix: AudioStream = note_sounds.demo_mix if note_sounds.demo_mix != null else audio
+	clock.start(mix, start, audio_end, TouchChart.audio_fade_out_seconds(chart, audio.get_length()))
 	_update_preview(clock.seconds())
 
 
-func _prepare_preview_sounds() -> void:
+func _prepare_preview_sounds(audio: AudioStream, audio_end: float) -> void:
 	_preview_sound_times.clear()
 	_preview_sound_cursor = 0
 	var first_time := maxf(0.0, _preview_follow_from)
@@ -923,14 +926,25 @@ func _prepare_preview_sounds() -> void:
 				if time >= first_time and time <= _preview_end:
 					_preview_sound_times.append(time)
 	_preview_sound_times.sort()
+	# Keep a live tail only for claps that outlast the music or preview.
+	var end := minf(audio_end, _preview_end)
+	var sound := note_sounds.config.sound
+	_preview_mixed_count = 0
+	if sound != null:
+		_preview_mixed_count = _preview_sound_times.bsearch(end - sound.get_length(), false)
+	var times := PackedFloat64Array(_preview_sound_times.slice(0, _preview_mixed_count))
+	note_sounds.prepare_demo_mix(audio, times, end, true)
+	if note_sounds.demo_mix == null:
+		_preview_mixed_count = 0
 
 
 func _play_preview_sounds(time: float) -> void:
 	if not clock.running:
 		return
 	while _preview_sound_cursor < _preview_sound_times.size() and _preview_sound_times[_preview_sound_cursor] <= time:
+		var mixed := _preview_sound_cursor < _preview_mixed_count
 		_preview_sound_cursor += 1
-		note_sounds.play_preview()
+		note_sounds.play_preview(mixed)
 
 
 func _stop_preview(stop_feedback: bool = true) -> void:
@@ -941,6 +955,7 @@ func _stop_preview(stop_feedback: bool = true) -> void:
 	playtest.stop_listening()
 	playtest_window.title = "플레이테스트 · 듣기 대기"
 	clock.stop()
+	note_sounds.demo_mix = null
 	if stop_feedback:
 		note_sounds.stop()
 	_preview_sound_times.clear()

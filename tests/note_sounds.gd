@@ -98,6 +98,26 @@ func _test_synchronized_demo() -> void:
 		music_peak = music_peak.max(sample)
 	check(music_peak.x > 0.1 and is_zero_approx(music_peak.y), "Muting synchronized claps preserves the music waveform")
 	mix.stop()
+	# Preview must use the music rate even when the feedback asset and the
+	# output device use another rate, and demo feedback is disabled.
+	music.mix_rate = 48000 if rate != 48000 else 44100
+	feedback.config.demo_enabled = false
+	feedback.set_enabled(true, false)
+	feedback.prepare_demo_mix(music, PackedFloat64Array([float(beat) / music.mix_rate]), music.get_length(), true)
+	var track := feedback.demo_mix.get_sync_stream(1) as AudioStreamWAV
+	check(track.mix_rate == music.mix_rate, "Preview uses the song's native rate for the clap timeline")
+	var preview := feedback.demo_mix.instantiate_playback()
+	preview.start()
+	var output := preview.mix_audio(1.0, ceili(beat * float(rate) / music.mix_rate) + 16)
+	var left_frame := -1
+	var right_frame := -1
+	for i in output.size():
+		if output[i].x > 0.1:
+			left_frame = i
+		if output[i].y > 0.1:
+			right_frame = i
+	check(left_frame >= 0 and right_frame == left_frame, "Resampled preview music and clap transients occupy the same output frame")
+	preview.stop()
 	feedback.free()
 
 
@@ -336,6 +356,20 @@ func _test_preview() -> void:
 	var cues: Array[StringName] = []
 	maker.note_sounds.played.connect(func(source: StringName) -> void: cues.append(source))
 	maker._listen()
+	check(maker.clock.player.stream == maker.note_sounds.demo_mix and maker.note_sounds.demo_mix != null, "Editor music and claps share the mixer timeline")
+	var track := maker.note_sounds.demo_mix.get_sync_stream(1) as AudioStreamWAV
+	var clap := maker.note_sounds.config.sound as AudioStreamWAV
+	var samples := track.data
+	var original := clap.data
+	for beat in [4.0, 5.0, 8.0, 9.0]:
+		var sample := roundi(TouchChart.beat_to_seconds(maker.chart, beat) * track.mix_rate)
+		var voices := 2 if beat == 4.0 or beat == 8.0 else 1
+		var exact := true
+		for i in range(128):
+			if samples.decode_s16(2 * (sample + i)) != clampi(voices * original.decode_s16(2 * i), -32768, 32767):
+				exact = false
+				break
+		check(exact, "Editor clap PCM starts at the exact authored sample for beat %s" % beat)
 	var demo := TouchChart.beat_to_seconds(maker.chart, 4.0)
 	maker._update_preview(demo)
 	maker._update_preview(demo + 0.01)
@@ -395,7 +429,7 @@ func _test_preview_boundaries() -> void:
 	check(cues.size() == 2, "Changing the displayed pattern cannot repeat a sound")
 	maker.clock.start(maker.clock.player.stream, maker._preview_end + 0.5)
 	maker._process(0.0)
-	check(not maker.clock.running and cues.size() == 3 and maker.note_sounds.player.playing, "Natural preview completion plays remaining notes and lets the last clap finish")
+	check(not maker.clock.running and cues.size() == 3 and not maker.note_sounds.player.playing, "Finishing a synchronized preview does not replay rendered claps")
 	maker._stop_preview()
 	check(not maker.note_sounds.player.playing, "Explicit stop still cuts the clap tail")
 	maker.note_sound_check.button_pressed = false
@@ -437,7 +471,19 @@ func _test_editor_live() -> void:
 	var capture := AudioEffectCapture.new()
 	capture.buffer_length = 8.0
 	AudioServer.add_bus_effect(bus, capture)
-	maker.note_sounds.player.bus = &"EditorLiveSoundTest"
+	# A silent song isolates the editor's synchronized clap channel on this bus.
+	var silence := AudioStreamWAV.new()
+	silence.mix_rate = 8000
+	silence.format = AudioStreamWAV.FORMAT_16_BITS
+	var pcm := PackedByteArray()
+	pcm.resize(8 * silence.mix_rate * 2)
+	pcm.fill(0)
+	silence.data = pcm
+	var silent_path := test_dir.path_join("silent.wav")
+	check(silence.save_to_wav(silent_path) == OK, "Create silent music for the live editor mixer test")
+	maker._set_audio(silent_path)
+	maker.clock.player.bus = &"EditorLiveSoundTest"
+	maker.clock.player.volume_db = 0.0
 	var cues: Array[float] = []
 	maker.note_sounds.played.connect(func(_source: StringName) -> void: cues.append(maker.clock.seconds()))
 	maker._listen()
@@ -459,3 +505,4 @@ func _test_editor_live() -> void:
 	maker.queue_free()
 	await process_frame
 	AudioServer.remove_bus(bus)
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(silent_path))

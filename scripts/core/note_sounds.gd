@@ -58,14 +58,15 @@ func _apply_volume() -> void:
 
 # Put each authored clap in the same mixer callback as its music sample.
 # Output buffering then delays both sounds together, including after a seek.
-func prepare_demo_mix(music: AudioStream, times: PackedFloat64Array, end: float) -> void:
+func prepare_demo_mix(music: AudioStream, times: PackedFloat64Array, end: float, preview: bool = false) -> void:
 	demo_mix = null
-	if not config.demo_enabled or config.sound == null or times.is_empty():
+	var allowed := config.preview_enabled if preview else config.demo_enabled
+	if not allowed or config.sound == null or times.is_empty():
 		return
 	var sound := config.sound as AudioStreamWAV
 	if sound == null or sound.format != AudioStreamWAV.FORMAT_16_BITS:
 		return
-	var rate := sound.mix_rate
+	var rate := _music_rate(music, sound.mix_rate)
 	var last_frame := floori(end * rate)
 	var starts := PackedInt64Array()
 	for time in times:
@@ -75,7 +76,7 @@ func prepare_demo_mix(music: AudioStream, times: PackedFloat64Array, end: float)
 	if starts.is_empty():
 		return
 	starts.sort()
-	var clap := sound.data
+	var clap := _clap_pcm(sound, rate)
 	var stride := 4 if sound.stereo else 2
 	var clap_frames := floori(float(clap.size()) / stride)
 	var frames := mini(last_frame, starts[-1] + clap_frames)
@@ -105,6 +106,52 @@ func prepare_demo_mix(music: AudioStream, times: PackedFloat64Array, end: float)
 	_update_demo_volume()
 
 
+# Independent resamplers at different source rates round their playback
+# increments differently. Match the song rate so long previews stay locked.
+func _music_rate(music: AudioStream, fallback: int) -> int:
+	if music is AudioStreamWAV:
+		return music.mix_rate
+	if music is AudioStreamOggVorbis and music.packet_sequence != null:
+		return music.packet_sequence.sampling_rate
+	if music is AudioStreamMP3:
+		# Godot exposes the MP3 frame data but not its decoded sample rate.
+		var data: PackedByteArray = music.data
+		var first := 0
+		if data.size() >= 10 and data.slice(0, 3).get_string_from_ascii() == "ID3":
+			for i in range(6, 10):
+				first = (first << 7) | (data[i] & 127)
+			first += 10
+		for i in range(first, mini(first + 4096, data.size() - 3)):
+			if data[i] != 255 or (data[i + 1] & 0xe6) != 0xe2:
+				continue
+			var version := (data[i + 1] >> 3) & 3
+			var index := (data[i + 2] >> 2) & 3
+			if version != 1 and index != 3 and (data[i + 2] >> 4) != 15:
+				var rate: int = [44100, 48000, 32000][index]
+				var divisions: Array[int] = [2, 0, 1, 0] # MPEG 2.5, reserved, 2, 1
+				return rate >> divisions[version]
+	return fallback
+
+
+func _clap_pcm(sound: AudioStreamWAV, rate: int) -> PackedByteArray:
+	var data := sound.data
+	if rate == sound.mix_rate:
+		return data
+	var stride := 4 if sound.stereo else 2
+	var frames := floori(float(data.size()) / stride)
+	var pcm := PackedByteArray()
+	pcm.resize(ceili(float(frames) * rate / sound.mix_rate) * stride)
+	for i in range(0, pcm.size(), stride):
+		var position := float(i) / stride * sound.mix_rate / rate
+		var left := floori(position)
+		var right := mini(left + 1, frames - 1)
+		for channel in range(0, stride, 2):
+			var a := data.decode_s16(left * stride + channel)
+			var b := data.decode_s16(right * stride + channel)
+			pcm.encode_s16(i + channel, roundi(lerpf(a, b, position - left)))
+	return pcm
+
+
 func _update_demo_volume() -> void:
 	if demo_mix != null:
 		var gain := volume_percent / 100.0 if enabled else 0.0
@@ -131,17 +178,20 @@ func play_input() -> void:
 	_play(&"input", config.input_enabled)
 
 
-func play_preview() -> void:
-	_play(&"preview", config.preview_enabled)
+func play_preview(already_mixed: bool = false) -> void:
+	_play(&"preview", config.preview_enabled, already_mixed)
 
 
-func _play(source: StringName, allowed: bool) -> void:
+func _play(source: StringName, allowed: bool, already_mixed: bool = false) -> void:
 	if not enabled or volume_percent <= 0.0 or not allowed or config.sound == null:
 		return
 	var frame := Engine.get_process_frames()
 	if config.combine_simultaneous and frame == _last_frame:
 		return
 	_last_frame = frame
+	if already_mixed:
+		played.emit(source)
+		return
 	if player.stream != config.sound:
 		player.stream = config.sound
 	_apply_volume()
