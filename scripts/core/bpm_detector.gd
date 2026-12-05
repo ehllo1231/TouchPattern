@@ -132,7 +132,7 @@ func _fixed_tempo(envelope: PackedFloat32Array, peaks: Array[Vector2], duration:
 
 
 # Track repeated local tempos, then fit their junctions on one continuous beat grid.
-func analyze_changes(audio: AudioStream, preferred_bpm: float, offset: float) -> Dictionary:
+func analyze_changes(audio: AudioStream, preferred_bpm: float, offset: float, changes: Array = [], phase: float = 0.0) -> Dictionary:
 	if not is_finite(offset) or not is_finite(preferred_bpm) or preferred_bpm < MIN_BPM or preferred_bpm > MAX_BPM:
 		return {"error": "BPM과 첫 박자 오프셋을 확인해 주세요."}
 	var sampled := _read_envelope(audio)
@@ -140,6 +140,51 @@ func analyze_changes(audio: AudioStream, preferred_bpm: float, offset: float) ->
 		return sampled
 	var peaks := _onsets(sampled.envelope)
 	var duration := audio.get_length()
+	# Fit the recurring pulse in its own beat coordinates. A pattern can
+	# start at e.g. 3.5 and have notes every whole beat from there.
+	var current := {"bpm": preferred_bpm, "offset_seconds": offset, "bpm_changes": changes}
+	var anchor := TouchChart.beat_to_seconds(current, phase)
+	var result := _analyze_map(sampled.envelope, peaks, duration, preferred_bpm, anchor)
+	if not str(result.error).is_empty():
+		return result
+	for change in result.bpm_changes:
+		change.beat += phase
+	if not changes.is_empty():
+		var candidate := {"bpm": result.bpm, "offset_seconds": offset, "bpm_changes": result.bpm_changes}
+		var old_support := _pulse_support(peaks, current, phase, duration)
+		var new_support := _pulse_support(peaks, candidate, phase, duration)
+		if not _report(100):
+			return {"error": "cancelled"}
+		if old_support >= new_support:
+			return {"error": "", "bpm": preferred_bpm, "bpm_changes": changes, "kept_timing": true}
+	return result
+
+
+# Each audible beat votes once. Compare actual timing, including the
+# accumulated time at section boundaries, rather than comparing BPM values.
+func _pulse_support(peaks: Array[Vector2], timing: Dictionary, phase: float, duration: float) -> float:
+	var beat := ceilf(TouchChart.seconds_to_beat(timing, 0.0) - phase) + phase
+	var last := TouchChart.seconds_to_beat(timing, duration)
+	var support := 0.0
+	var count := 0
+	while beat <= last:
+		if count % 32 == 0 and not _report(99):
+			return 0.0
+		var time := TouchChart.beat_to_seconds(timing, beat)
+		var radius := minf(0.12, (TouchChart.beat_to_seconds(timing, beat + 1.0) - time) * 0.25)
+		var strongest := 0.0
+		var match_strength := 0.0
+		for peak in _peak_range(peaks, time - radius, time + radius):
+			strongest = maxf(strongest, peak.y)
+			match_strength = maxf(match_strength, peak.y / (1.0 + ((peak.x - time) / 0.016) ** 2))
+		if strongest > 0.0:
+			support += match_strength / strongest
+		count += 1
+		beat += 1.0
+	return support / maxi(1, count)
+
+
+func _analyze_map(envelope: PackedFloat32Array, peaks: Array[Vector2], duration: float, preferred_bpm: float, offset: float) -> Dictionary:
 	var audible := _peak_range(peaks, maxf(0.0, offset - MAX_OFFSET_SHIFT), duration)
 	var accents := _accents(audible, 0.85)
 	var stepped := _accent_map(accents, offset)
@@ -150,7 +195,7 @@ func analyze_changes(audio: AudioStream, preferred_bpm: float, offset: float) ->
 		if not gradual.is_empty() and (stepped.is_empty() or _accent_error(gradual, accents, offset) + 0.008 < _accent_error(stepped, accents, offset)):
 			return gradual if _report(100) else {"error": "cancelled"}
 	if stepped.is_empty():
-		stepped = _section_map(sampled.envelope, peaks, duration, preferred_bpm, offset)
+		stepped = _section_map(envelope, peaks, duration, preferred_bpm, offset)
 	if stepped.get("error") == "cancelled":
 		return stepped
 	var timing := {"bpm": stepped.get("bpm", preferred_bpm), "bpm_changes": stepped.get("bpm_changes", []), "offset_seconds": offset}
@@ -445,7 +490,7 @@ func _change_beat(peaks: Array[Vector2], left: float, right: float, anchor: floa
 	return best
 
 
-func align_offset(audio: AudioStream, bpm: float, offset_hint: float, changes: Array = []) -> Dictionary:
+func align_offset(audio: AudioStream, bpm: float, offset_hint: float, changes: Array = [], phase: float = 0.0) -> Dictionary:
 	if not is_finite(bpm) or bpm < MIN_BPM or bpm > MAX_BPM or not is_finite(offset_hint):
 		return {"error": "BPM과 첫 박자 오프셋을 확인해 주세요."}
 	var sampled := _read_envelope(audio, maxf(MIN_SECONDS, offset_hint + OFFSET_LOOKAHEAD))
@@ -457,46 +502,50 @@ func align_offset(audio: AudioStream, bpm: float, offset_hint: float, changes: A
 	var envelope: PackedFloat32Array = sampled.envelope
 	var peaks := _onsets(envelope)
 	var period := 60.0 / bpm
-	var shift := _offset_shift(peaks, period, offset_hint, changes)
+	var shift := _offset_shift(peaks, period, offset_hint, changes, phase)
 	var suggested := NAN
 	if not is_finite(shift):
-		suggested = _wider_offset(peaks, period, offset_hint, changes)
+		suggested = _wider_offset(peaks, period, offset_hint, changes, phase)
 	if not _report(100):
 		return {"error": "cancelled"}
 	if is_finite(suggested):
 		return {"error": "미세 보정 범위 밖에서 반복되는 박자를 찾았어요.", "suggested_offset": snappedf(suggested, 0.001)}
 	if not is_finite(shift):
 		return {"error": "가까운 박자를 확실히 찾지 못했어요. BPM과 첫 박자 오프셋을 확인해 주세요."}
+	# One onset-envelope frame cannot distinguish a small correction from
+	# analysis jitter on an already fitted variable-tempo grid.
+	if not changes.is_empty() and absf(snappedf(shift, 0.001)) <= 1.0 / ENVELOPE_RATE:
+		shift = 0.0
 	return {"error": "", "offset_seconds": snappedf(offset_hint + shift, 0.001)}
 
 
 # Only suggest a larger move when independent groups of beats support it.
 # The author chooses whether to move beat zero by this much.
-func _wider_offset(peaks: Array[Vector2], period: float, hint: float, changes: Array) -> float:
+func _wider_offset(peaks: Array[Vector2], period: float, hint: float, changes: Array, phase: float) -> float:
 	var timing := {"bpm": 60.0 / period, "offset_seconds": hint, "bpm_changes": changes}
 	var start := maxf(0.0, hint)
 	var split := start + 10.0 * period
 	var first := _peak_range(peaks, start, split)
 	var second := _peak_range(peaks, split, split + 10.0 * period)
-	var early := _window_offset(first, timing, period)
-	var later := _window_offset(second, timing, period)
+	var early := _window_offset(first, timing, period, phase)
+	var later := _window_offset(second, timing, period, phase)
 	if not is_finite(early) or not is_finite(later):
 		return NAN
 	var difference := wrapf(later - early, -period * 0.5, period * 0.5)
 	if absf(difference) > period * 0.15 or absf(early) <= minf(MAX_OFFSET_SHIFT, period * 0.20):
 		return NAN
 	# With a new chart, offer the first pulse inside the recording.
-	if hint == 0.0 and early < 0.0 and changes.is_empty():
+	if hint == 0.0 and phase == 0.0 and early < 0.0 and changes.is_empty():
 		early += period
 	return hint + early
 
 
-func _window_offset(peaks: Array[Vector2], timing: Dictionary, period: float) -> float:
+func _window_offset(peaks: Array[Vector2], timing: Dictionary, period: float, grid_phase: float) -> float:
 	var phase := Vector2.ZERO
 	var weight := 0.0
 	var beats := {}
 	for peak in peaks:
-		var beat := roundi(TouchChart.seconds_to_beat(timing, peak.x))
+		var beat := roundf(TouchChart.seconds_to_beat(timing, peak.x) - grid_phase) + grid_phase
 		var residual := peak.x - TouchChart.beat_to_seconds(timing, beat)
 		phase += Vector2.from_angle(residual * TAU / period) * peak.y
 		weight += peak.y
@@ -506,7 +555,7 @@ func _window_offset(peaks: Array[Vector2], timing: Dictionary, period: float) ->
 	return phase.angle() * period / TAU
 
 
-func _offset_shift(peaks: Array[Vector2], period: float, offset_hint: float, changes: Array = []) -> float:
+func _offset_shift(peaks: Array[Vector2], period: float, offset_hint: float, changes: Array = [], grid_phase: float = 0.0) -> float:
 	var timing := {"bpm": 60.0 / period, "offset_seconds": offset_hint, "bpm_changes": changes}
 	var limit := minf(MAX_OFFSET_SHIFT, period * 0.20)
 	var tolerance := minf(0.022, period * 0.08)
@@ -515,10 +564,10 @@ func _offset_shift(peaks: Array[Vector2], period: float, offset_hint: float, cha
 	for peak in peaks:
 		if peak.x < offset_hint - 4.0:
 			continue
-		var beat := roundi((peak.x - offset_hint) / period)
+		var beat := roundf((peak.x - offset_hint) / period - grid_phase) + grid_phase
 		var residual := peak.x - (offset_hint + beat * period)
 		if not changes.is_empty():
-			beat = roundi(TouchChart.seconds_to_beat(timing, peak.x))
+			beat = roundf(TouchChart.seconds_to_beat(timing, peak.x) - grid_phase) + grid_phase
 			residual = peak.x - TouchChart.beat_to_seconds(timing, beat)
 		var strength := sqrt(peak.y)
 		beat_strengths[beat] = maxf(float(beat_strengths.get(beat, 0.0)), strength)

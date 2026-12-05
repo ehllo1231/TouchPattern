@@ -99,13 +99,36 @@ func run() -> void:
 	var sparse := BpmDetector.new().analyze_changes(click_track([120, 130, 120], 32, true), 120, OFFSET)
 	var sparse_changes: Array = sparse.get("bpm_changes", [])
 	check(sparse_changes.size() == 2 and absf(sparse_changes[0].beat - 32) <= 0.25 and absf(sparse_changes[1].beat - 64) <= 0.25, "Local windows find changes across rests: " + str(sparse))
+	var half_changes := [{"beat": 32.5, "bpm": 130.0}, {"beat": 64.5, "bpm": 120.0}]
 	var audio := click_track([120, 130, 120])
+	var half_offset := OFFSET - 0.25
+	var aligned := detector.align_offset(audio, 120.0, half_offset + 0.05, half_changes, 0.5)
+	check(absf(float(aligned.get("offset_seconds", INF)) - half_offset) < 0.005, "Alignment follows pattern-relative downbeats across tempo changes")
+	var half_map := detector.analyze_changes(audio, 120.0, half_offset, [], 0.5)
+	check(absf(half_map.bpm_changes[0].beat - 32.5) < 0.001, "Detected boundaries return to chart beat coordinates")
+	# Alternating played intervals have the same two-beat average as a
+	# constant tempo. A coarse fit must not erase the intermediate attacks.
+	var played_tempos: Array = []
+	var played_changes: Array = []
+	for i in range(64):
+		var tempo := 120.0 if i % 2 == 0 else 125.0
+		played_tempos.append(tempo)
+		if i > 0:
+			played_changes.append({"beat": float(i) + 0.5, "bpm": tempo})
+	var retained := detector.analyze_changes(click_track(played_tempos, 1), 120.0, half_offset, played_changes, 0.5)
+	check(retained.get("kept_timing", false) and retained.bpm_changes == played_changes, "Reanalysis preserves the closer authored pulse map")
+	var wrong_map := detector.analyze_changes(audio, 120.0, half_offset, [{"beat":32.5, "bpm":121.0}], 0.5)
+	check(not wrong_map.get("kept_timing", false) and absf(float(wrong_map.bpm_changes[0].bpm) - 130.0) < 0.04, "A better half-beat grid still replaces an inaccurate map")
 	var path := "user://tests/variable_bpm_%d.wav" % OS.get_process_id()
 	var saved := path.get_basename() + ".json"
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(path.get_base_dir()))
 	check(audio.save_to_wav(path) == OK, "Create tempo-changing audio")
 	root.size = Vector2i(1100, 900)
 	var maker := ChartMaker.new()
+	maker.chart = {"phrases": [{"show_beat": 3.5, "response_beat": 7.5, "notes": [{"beat": 0}, {"beat": 1}, {"beat": 2}]}]}
+	check(maker._pattern_pulse_phase() == 0.5, "Whole-beat notes follow the fractional pattern start")
+	maker.chart.phrases[0].response_beat = 8.0
+	check(maker._pattern_pulse_phase() == 0.0, "Mixed start phases keep the song grid")
 	root.add_child(maker)
 	maker.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	await process_frame

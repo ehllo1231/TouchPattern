@@ -43,6 +43,7 @@ var _beat_analysis_thread: Thread
 var _beat_detector: BpmDetector
 var _beat_analysis_button: Button
 var _beat_analysis_cancelled := false
+var _beat_analysis_phase := 0.0
 var audio_edit := LineEdit.new()
 var show_spin := SpinBox.new()
 var length_spin := SpinBox.new()
@@ -173,7 +174,7 @@ func _build_ui() -> void:
 	bpm_find_button.tooltip_text = "음원을 분석해 소수점 셋째 자리까지 입력해요. 반·두 배 박자는 현재 BPM을 참고해 선택해요."
 	bpm_controls.add_child(bpm_find_button)
 	variable_bpm_check.text = "변속 고려"
-	variable_bpm_check.tooltip_text = "음원의 박 간격을 따라 구간별 BPM을 찾아요. 서서히 느려지거나 빨라지는 부분도 여러 시작 박과 BPM으로 반영해요."
+	variable_bpm_check.tooltip_text = "패턴에서 반복되는 정박 위치로 구간 BPM을 찾아요. 기존 구간 BPM이 음원에 더 잘 맞으면 유지해요."
 	bpm_controls.add_child(variable_bpm_check)
 	_field(fields, "BPM", bpm_controls)
 	_setup_spin(offset_spin, -600, 600, 0.001)
@@ -182,7 +183,7 @@ func _build_ui() -> void:
 	var offset_controls := HBoxContainer.new()
 	offset_controls.add_child(offset_spin)
 	offset_align_button = AppStyle.button("미세 보정", _start_beat_analysis.bind(true))
-	offset_align_button.tooltip_text = "대략 맞춘 첫 박자 주변의 반복되는 박자를 찾아 현재 BPM으로 미세 보정해요."
+	offset_align_button.tooltip_text = "패턴에서 반복되는 정박을 음원과 맞춰 첫 박자 오프셋을 보정해요."
 	offset_controls.add_child(offset_align_button)
 	_field(fields, "첫 박자 오프셋", offset_controls)
 	title_edit.text_changed.connect(func(value: String) -> void:
@@ -664,6 +665,30 @@ func _set_tempos(initial_bpm: float, changes: Array) -> void:
 	_mark_dirty()
 
 
+# Only infer a fractional pulse from a sustained run of local whole-beat
+# notes. A pickup or a single syncopated note cannot establish a new grid.
+func _pattern_pulse_phase() -> float:
+	var phase := -1.0
+	for phrase in chart.phrases:
+		var beats := {}
+		for note in phrase.notes:
+			if is_equal_approx(float(note.beat), roundf(float(note.beat))):
+				beats[roundi(float(note.beat))] = true
+		var has_run := false
+		for beat: int in beats:
+			if beats.has(beat + 1) and beats.has(beat + 2):
+				has_run = true
+				break
+		if not has_run:
+			continue
+		for start in [phrase.show_beat, phrase.response_beat]:
+			var fraction := fposmod(float(start), 1.0)
+			if phase >= 0.0 and not is_equal_approx(fraction, phase):
+				return 0.0
+			phase = fraction
+	return maxf(0.0, phase)
+
+
 func _start_beat_analysis(aligning_offset: bool) -> void:
 	if _beat_analysis_thread != null:
 		return
@@ -679,11 +704,12 @@ func _start_beat_analysis(aligning_offset: bool) -> void:
 	var detector := BpmDetector.new()
 	var thread := Thread.new()
 	var analysis_audio := audio.duplicate() as AudioStream
+	_beat_analysis_phase = _pattern_pulse_phase()
 	var action := detector.analyze.bind(analysis_audio, bpm_spin.value)
 	if aligning_offset:
-		action = detector.align_offset.bind(analysis_audio, float(chart.bpm), float(chart.offset_seconds), chart.get("bpm_changes", []).duplicate(true))
+		action = detector.align_offset.bind(analysis_audio, float(chart.bpm), float(chart.offset_seconds), chart.get("bpm_changes", []).duplicate(true), _beat_analysis_phase)
 	elif variable_bpm_check.button_pressed:
-		action = detector.analyze_changes.bind(analysis_audio, bpm_spin.value, float(chart.offset_seconds))
+		action = detector.analyze_changes.bind(analysis_audio, bpm_spin.value, float(chart.offset_seconds), chart.get("bpm_changes", []).duplicate(true), _beat_analysis_phase)
 	if thread.start(action, Thread.PRIORITY_LOW) != OK:
 		_status("음원 분석을 시작할 수 없어요. 다시 시도해 주세요.", true)
 		return
@@ -729,6 +755,9 @@ func _poll_beat_analysis() -> void:
 	offset_align_button.disabled = false
 	if _beat_analysis_cancelled:
 		return
+	if (aligning_offset or variable_bpm_check.button_pressed) and not is_equal_approx(_beat_analysis_phase, _pattern_pulse_phase()):
+		_status("분석 중 패턴의 정박 위치가 바뀌었어요. 다시 분석해 주세요.")
+		return
 	if aligning_offset and result.has("suggested_offset"):
 		_confirm_offset(float(result.suggested_offset))
 		return
@@ -744,6 +773,9 @@ func _poll_beat_analysis() -> void:
 			_status("찾은 첫 박자가 현재 값과 같아요 · %.3f초" % after)
 		else:
 			_status("첫 박자 보정 · %.3f초 → %.3f초 (%+dms) · 구간 듣기로 확인해 보세요." % [before, after, change_ms])
+		return
+	if result.get("kept_timing", false):
+		_status("현재 구간 BPM이 음원의 반복 박자에 더 잘 맞아 기존 타이밍을 유지했어요.")
 		return
 	_set_tempos(float(result.bpm), result.get("bpm_changes", []))
 	if result.has("bpm_changes"):
