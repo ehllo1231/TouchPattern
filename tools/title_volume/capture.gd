@@ -1,23 +1,32 @@
 extends SceneTree
 
 # Equivalent production menu, rendered at full portrait resolution even on a
-# smaller desktop monitor. Pass a destination directory after --.
+# smaller desktop monitor. A reference image's dimensions can be supplied
+# after the destination directory to capture it at matching pixel scale.
 func _initialize() -> void:
 	capture.call_deferred()
 
 
 func capture() -> void:
 	var paths := OS.get_cmdline_user_args()
-	if paths.size() != 1 or DisplayServer.get_name() == "headless":
-		push_error("Run with a graphics driver and pass an output directory after --.")
+	if paths.size() not in [1, 3] or DisplayServer.get_name() == "headless":
+		push_error("Run with a graphics driver and pass -- output_directory [width height].")
 		quit(1)
 		return
+	var resolution := Vector2i(1080, 1920)
+	if paths.size() == 3:
+		if not paths[1].is_valid_int() or not paths[2].is_valid_int() or int(paths[1]) < 1 or int(paths[2]) < 1:
+			push_error("Capture dimensions must be positive integers.")
+			quit(1)
+			return
+		resolution = Vector2i(int(paths[1]), int(paths[2]))
 	if DirAccess.make_dir_recursive_absolute(paths[0]) != OK:
 		quit(1)
 		return
 	var viewport := SubViewport.new()
-	viewport.size = Vector2i(1080, 1920)
-	viewport.size_2d_override = Vector2i(540, 960)
+	viewport.size = resolution
+	var scale_factor := Vector2(resolution) / FrontMenu.DESIGN_SIZE
+	viewport.size_2d_override = Vector2i((Vector2(resolution) / minf(scale_factor.x, scale_factor.y)).round())
 	viewport.size_2d_override_stretch = true
 	viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	root.add_child(viewport)

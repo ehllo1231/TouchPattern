@@ -17,7 +17,7 @@ void fragment() {
 			through *= exp(-m.z);
 		}
 		float peak = peak_flux(light);
-		bands = vec3(max(peak - 0.32, 0.0) * smoothstep(0.32, 1.0, peak));
+		bands = vec3(max(peak - 0.54, 0.0) * smoothstep(0.54, 1.45, peak));
 	} else {
 		// Separable Gaussian convolution at three angular radii. Pass one
 		// holds linear HDR energy; only the final cache uses an 8-bit encoding.

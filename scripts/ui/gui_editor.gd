@@ -141,6 +141,8 @@ func _build_ui() -> void:
 	_add_control(title_settings, "title_bloom_percent", "고휘도 광채", AppStyle.TEXT, 0, 200, 1, "%")
 	_add_control(title_settings, "title_nebula_percent", "성운 밝기", AppStyle.TEXT, 0, 200, 1, "%")
 	_add_control(title_settings, "title_stars_percent", "별 밝기", AppStyle.TEXT, 0, 200, 1, "%")
+	_add_control(title_settings, "title_star_core_percent", "별 중심핵 크기", AppStyle.TEXT, 50, 150, 1, "%")
+	_add_control(title_settings, "title_star_halo_percent", "밝은 별의 외부 광채 크기", AppStyle.TEXT, 50, 200, 1, "%")
 	_add_control(title_settings, "title_breath_percent", "성운 밝기 변화 폭", AppStyle.TEXT, 0, 40, 1, "%")
 	_add_control(title_settings, "title_reveal_seconds", "등장 시간", AppStyle.TEXT, 0, 30, 0.5, "초")
 	title_settings.add_child(AppStyle.button("등장 연출 다시 보기", title_preview.replay_sky_intro))

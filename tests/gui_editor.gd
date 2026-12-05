@@ -283,6 +283,8 @@ func _run() -> void:
 	editor.size_spins.title_tile_outline_percent.value = 160
 	editor.size_spins.title_nebula_percent.value = 125
 	editor.size_sliders.title_stars_percent.value = 65
+	editor.size_spins.title_star_core_percent.value = 72
+	editor.size_sliders.title_star_halo_percent.value = 156
 	editor.size_sliders.title_breath_percent.value = 12
 	editor.size_spins.title_reveal_seconds.value = 0
 	editor.sky_quality.select(1)
@@ -291,6 +293,7 @@ func _run() -> void:
 	var neon := editor.title_preview.title_material
 	check(neon.get_shader_parameter("sky_quality") == 1 and is_equal_approx(neon.get_shader_parameter("bloom_strength"), 0.45), "Sky quality and optical bloom update the live material")
 	check(is_equal_approx(neon.get_shader_parameter("nebula_brightness"), 1.25) and is_equal_approx(neon.get_shader_parameter("star_brightness"), 0.65) and is_equal_approx(neon.get_shader_parameter("breath_depth"), 0.12), "The editor independently previews the gas, stars and breathing amplitude")
+	check(is_equal_approx(neon.get_shader_parameter("star_core_scale"), 0.72) and is_equal_approx(neon.get_shader_parameter("star_halo_scale"), 1.56), "Star core and halo sizes preview independently")
 	editor.title_preview.replay_sky_intro()
 	check(is_equal_approx(neon.get_shader_parameter("sky_reveal"), 1.0), "Zero intro time reveals the full title sky immediately")
 	check(is_equal_approx(neon.get_shader_parameter("tile_outline_scale"), 1.6) and editor.size_sliders.title_tile_outline_percent.value == 160, "Tile outline controls update the title preview")
@@ -301,11 +304,13 @@ func _run() -> void:
 	menu.title_music_enabled = false
 	root.add_child(menu)
 	check(menu.title_material.get_shader_parameter("sky_quality") == 1 and is_equal_approx(menu.title_material.get_shader_parameter("bloom_strength"), 0.45), "The title loads saved quality and bloom")
+	check(is_equal_approx(menu.title_material.get_shader_parameter("star_core_scale"), 0.72) and is_equal_approx(menu.title_material.get_shader_parameter("star_halo_scale"), 1.56), "The title loads both saved stellar radii")
 	check(is_equal_approx(menu.title_material.get_shader_parameter("star_brightness"), 0.65) and is_equal_approx(menu.title_material.get_shader_parameter("sky_reveal"), 1.0), "The game loads the saved sky style and intro duration")
 	check(is_equal_approx(menu.title_material.get_shader_parameter("marker_scale"), 1.8), "Game menu loads the saved title style")
 	check(is_equal_approx(menu.title_material.get_shader_parameter("tile_outline_scale"), 1.6), "Game loads the saved tile outline width")
 	menu.queue_free()
 	editor.reset_button.pressed.emit()
+	check(is_equal_approx(neon.get_shader_parameter("star_core_scale"), 1.0) and is_equal_approx(neon.get_shader_parameter("star_halo_scale"), 1.0), "Title reset restores both stellar radii")
 	check(editor.sky_quality.selected == 3 and is_equal_approx(neon.get_shader_parameter("bloom_strength"), 1.0), "Title reset restores Ultra and the default bloom exposure")
 	editor.title_preview.replay_sky_intro()
 	check(is_zero_approx(neon.get_shader_parameter("sky_reveal")) and is_equal_approx(neon.get_shader_parameter("nebula_brightness"), 1.0), "The restored sky starts dark and fades to default brightness")

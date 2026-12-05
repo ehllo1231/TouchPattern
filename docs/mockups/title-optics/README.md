@@ -4,15 +4,17 @@
 
 [성운](gas.png) · [별](stars.png) · [Bloom 전](before-bloom.png) · [Bloom 후](after-bloom.png) · [확대 비교](passes.jpg)
 
-같은 시점의 Bloom 전후 캡처에서 전체 픽셀의 87.0%는 RGB 값이 일치했다. 가장 밝은 경계와 드문 별의 광채가 바뀌는 위치는 확대 비교에서 확인할 수 있다.
+목표 이미지의 원본 크기인 941 × 1672로 게임을 실행해 같은 영역을 비교했다. 별도 1080 × 1920 캡처에서 왼쪽 위 성운의 픽셀별 최대 RGB 값은 중앙값이 51에서 50으로, 99.9백분위가 214에서 250으로 바뀌었다. 중앙의 빈 공간은 전후 모두 중앙값 30이었다. 측정 영역은 왼쪽 위 463 × 490픽셀과 중앙 (405, 1015)에서 시작하는 265 × 95픽셀이다.
+
+9:16 화면에 중심이 들어오는 고정 시드 별은 1,417개에서 838개로 줄었다. 남은 별은 기존 위치에 있다. 희미한 별 701개, 보통 별 111개, 밝은 별 22개와 성운에 묻힌 광원 4개로 구성한다. Bloom을 켜고 끈 배경 캡처에서는 전체 픽셀의 88.5%가 같은 RGB 값이었다.
 
 ## 렌더링
 
-Godot 4.7.2의 GL Compatibility에서 배경을 렌더링한다. 시선당 96개 지점에서 3D fBm 가스 밀도와 방향성 있는 리지드 노이즈를 평가한다. 광원 쪽의 밀도를 추가로 샘플링해 가스 자체의 그림자를 계산하고, 관측자 쪽부터 Beer–Lambert 투과율로 가스의 발광과 산란을 적분한다. 세 깊이 구간의 결과를 각각 1080 × 1920으로 저장한다. 게임에서는 세 구간을 조금씩 다른 속도로 이동시키며 다시 합성한다. [PBRT의 매질 투과율 설명](https://pbr-book.org/4ed/Volume_Scattering/Transmittance)
+Godot 4.7.2의 GL Compatibility에서 시선당 96개 지점의 가스 발광과 먼지의 광흡수를 적분한다. 성운을 따라 놓인 가스 덩어리마다 광원이 비추는 면의 두께가 다르다. 얇은 필라멘트는 밝은 가스 사이에 연결하고, 가까운 먼지 기둥은 뒤쪽 가스의 일부를 가린다. 먼 청록색 가스는 더 큰 스케일의 구조만 드러낸다. 서로 다른 세 깊이의 적분 결과를 1080 × 1920으로 각각 저장해 게임에서 작은 시차를 주어 합성한다. [PBRT의 매질 투과율 설명](https://pbr-book.org/4ed/Volume_Scattering/Transmittance)
 
-Bloom은 배경의 선형 HDR 광량에서 밝은 부분을 추출하고, 전용 SubViewport에서 세 반경의 분리형 가우시안 필터를 적용해 미리 계산한다. 별은 화면 해상도에서 고정 시드로 그린다. 가우시안 중심핵과 Moffat 광채를 사용하며, 드물게 밝은 별에 짧은 회절광을 더한다. 마지막 합성 단계에서 기존 타이틀 원화를 그린다.
+성운의 고휘도 부분은 전용 HDR SubViewport에서 추출한다. 세 반경의 가우시안 Bloom 중 좁은 광채에 가장 큰 가중치를 준다. 별은 화면 기본 해상도에서 가우시안 중심핵과 Moffat 광채를 합성한다. Ultra에서는 픽셀보다 작은 중심핵의 빛을 픽셀 면적으로 적분한다. 밝은 별의 바깥 광채는 중심핵 크기와 독립적인 반경과 색을 갖는다. UI는 배경의 Bloom 입력에서 제외한다. [Photutils의 Moffat 광학 프로파일](https://photutils.readthedocs.io/en/stable/api/photutils.psf.MoffatPSF.html)
 
-**GUI Editor → 시작 화면 → 성운과 별**에서 품질과 광채를 조절할 수 있다. 모든 품질은 같은 96단계 적분 결과를 공유한다. Ultra는 가장 세밀한 가스 밉 레벨, 세 반경의 Bloom과 서브픽셀 별 중심핵의 픽셀 면적 적분을 사용한다. High는 두 반경, Medium은 한 반경을 사용한다. Low에서는 성운 Bloom을 끄고 낮은 해상도의 가스 밉 레벨을 읽는다.
+**GUI Editor → 시작 화면 → 성운과 별**에서 성운 밝기, 별 밝기, 별 중심핵 크기, 밝은 별의 외부 광채 크기, 전체 광채를 각각 조절할 수 있다. Ultra는 가장 세밀한 가스 밉 레벨과 세 반경의 Bloom을 사용한다. High는 두 반경, Medium은 한 반경을 사용한다. Low는 성운 Bloom을 끄고 낮은 해상도의 가스 밉 레벨을 읽는다.
 
 ## 프레임 및 입력 측정
 
@@ -20,13 +22,13 @@ GeForce RTX 2060, Godot GL Compatibility, 1080 × 1920, 수직 동기화와 FPS 
 
 | 화면 | GPU 중앙값 | GPU 95백분위 | 프레임 간격 95백분위 |
 | --- | ---: | ---: | ---: |
-| Ultra | 0.534 ms | 1.201 ms | 1.381 ms |
-| High | 0.489 ms | 0.948 ms | 1.037 ms |
-| Medium | 0.484 ms | 0.933 ms | 1.006 ms |
-| Low | 0.475 ms | 0.928 ms | 1.048 ms |
-| 곡 플레이 | 0.158 ms | 0.161 ms | 2.538 ms |
+| Ultra | 0.683 ms | 0.698 ms | 1.879 ms |
+| High | 0.644 ms | 0.682 ms | 1.048 ms |
+| Medium | 0.507 ms | 0.515 ms | 0.674 ms |
+| Low | 0.495 ms | 0.500 ms | 0.622 ms |
+| 곡 플레이 | 0.157 ms | 0.159 ms | 1.358 ms |
 
-수정 전 같은 환경에서 한 차례 측정한 시작 화면 GPU 중앙값은 0.851 ms, 플레이 GPU 중앙값은 0.158 ms였다. 차트 재생 중 매번 32회의 터치 이벤트를 주입했고, 세 번 모두 32회가 입력 패드에 도달했다. 이벤트 주입부터 다음 프레임의 Godot 렌더 제출 완료 신호까지 95백분위는 2.501 ms였다. 수정 전 단일 실행에서는 2.249 ms였다. 터치 패널, 디스플레이 스캔아웃, 오디오 출력 지연은 이 수치의 측정 범위 밖이다.
+이전 버전에서 같은 방법으로 측정한 GPU 중앙값은 Ultra 0.534 ms, 곡 플레이 0.158 ms였다. 이번 측정에서 세 번 모두 32회의 터치 이벤트가 입력 패드에 도달했다. 주입한 이벤트부터 다음 프레임의 Godot 렌더 제출 완료 신호까지 95백분위는 1.345 ms였다. 터치 패널과 디스플레이, 오디오 출력의 물리적 지연은 별도 실측이 필요하다.
 
 Android 에뮬레이터의 1080 × 2400 화면에서 등장 연출 완료 후의 배경과 곡 선택 후 실제 플레이 화면을 확인했다. 기기별 FPS와 터치 패널 지연은 별도 실측이 필요하다. [Android 타이틀 캡처 축소본](android-preview.jpg)
 
@@ -38,5 +40,6 @@ Android 에뮬레이터의 1080 × 2400 화면에서 등장 연출 완료 후의
 godot --path . --script res://tools/title_volume/bake.gd
 godot --headless --path . --import
 godot --path . --fixed-fps 60 --script res://tools/title_volume/capture.gd -- /absolute/path/to/captures
+godot --path . --fixed-fps 60 --script res://tools/title_volume/capture.gd -- /absolute/path/to/reference-size 941 1672
 godot --path . --disable-vsync --max-fps 0 --audio-driver Dummy --script res://tools/title_volume/profile.gd
 ```
