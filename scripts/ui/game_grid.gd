@@ -96,10 +96,10 @@ func flash(cell: int, failed: bool = false, strength: float = 1.0) -> void:
 	set_process(true)
 
 
-func show_demo_glow(cells: Array, strength: float) -> void:
+func show_demo_glow(strengths: PackedFloat32Array) -> void:
 	var changed := false
 	for cell in range(4):
-		var value := strength if cells.has(cell) else 0.0
+		var value := strengths[cell]
 		# Let a note fading across a phase change keep its demonstration color.
 		var tint := accent if emphasis or _glow[cell] == 0.0 else _hit_colors[cell]
 		if _glow[cell] == value and (value == 0.0 or _hit_colors[cell] == tint):

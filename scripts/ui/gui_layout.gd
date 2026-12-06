@@ -7,7 +7,6 @@ const MIN_GRID_SIZE := 180.0
 const MAX_GRID_SIZE := 320.0
 const MIN_DEMO_GLOW_MS := 20.0
 const MAX_DEMO_GLOW_MS := 600.0
-const MIN_DEMO_GLOW_PERCENT := 10.0
 const MIN_TIMING_SCALE := 50.0
 const MAX_TIMING_SCALE := 160.0
 const MAX_TIMING_OFFSET_X := 270.0
@@ -34,12 +33,19 @@ const BEAT_COLORS := {4: &"four_beat_color", 2: &"two_beat_color", 1: &"one_beat
 @export_color_no_alpha var two_beat_color := GameGrid.CORAL
 @export_color_no_alpha var one_beat_color := Color("#d9698b")
 
-@export_range(MIN_DEMO_GLOW_MS, MAX_DEMO_GLOW_MS, 1) var demo_glow_max_ms := 286.0:
+@export_range(MIN_DEMO_GLOW_MS, MAX_DEMO_GLOW_MS, 1) var demo_glow_quarter_ms := 286.0:
 	set(value):
-		demo_glow_max_ms = clampf(value, MIN_DEMO_GLOW_MS, MAX_DEMO_GLOW_MS) if is_finite(value) else 286.0
-@export_range(MIN_DEMO_GLOW_PERCENT, 100, 1) var demo_glow_gap_percent := 75.0:
+		demo_glow_quarter_ms = _safe_glow_ms(value, 286.0)
+@export_range(MIN_DEMO_GLOW_MS, MAX_DEMO_GLOW_MS, 1) var demo_glow_eighth_ms := 200.0:
 	set(value):
-		demo_glow_gap_percent = clampf(value, MIN_DEMO_GLOW_PERCENT, 100.0) if is_finite(value) else 75.0
+		demo_glow_eighth_ms = _safe_glow_ms(value, 200.0)
+@export_range(MIN_DEMO_GLOW_MS, MAX_DEMO_GLOW_MS, 1) var demo_glow_sixteenth_ms := 120.0:
+	set(value):
+		demo_glow_sixteenth_ms = _safe_glow_ms(value, 120.0)
+# Older layouts stored the long-gap duration as a maximum.
+var demo_glow_max_ms: float:
+	set(value):
+		demo_glow_quarter_ms = value
 
 @export_range(180, 320, 1) var demo_grid_size := DEFAULT_GRID_SIZE:
 	set(value):
@@ -91,8 +97,17 @@ static func read_existing(path: String) -> GuiLayout:
 	return null
 
 
-func demo_glow_seconds(gap_seconds: float) -> float:
-	return minf(demo_glow_max_ms / 1000.0, gap_seconds * demo_glow_gap_percent / 100.0)
+func demo_glow_seconds(gap_beats: float) -> float:
+	# Subtracting two fractional chart beats can round an exact boundary down.
+	if gap_beats >= 1.0 - 1e-9:
+		return demo_glow_quarter_ms / 1000.0
+	if gap_beats >= 0.5 - 1e-9:
+		return demo_glow_eighth_ms / 1000.0
+	return demo_glow_sixteenth_ms / 1000.0
+
+
+static func _safe_glow_ms(value: float, fallback: float) -> float:
+	return clampf(value, MIN_DEMO_GLOW_MS, MAX_DEMO_GLOW_MS) if is_finite(value) else fallback
 
 
 static func _safe_size(value: float) -> float:

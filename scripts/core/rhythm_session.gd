@@ -9,6 +9,13 @@ const WINDOW := 0.150
 
 const DIAMOND_LEAD_BEATS := 2.0
 
+class DemoChord:
+	var beat: float
+	var cells: Array[int] = []
+
+	func _init(chart_beat: float) -> void:
+		beat = chart_beat
+
 var chart: Dictionary
 var _transition_beats := PackedFloat64Array()
 var _approach_starts := PackedFloat64Array()
@@ -19,7 +26,7 @@ var end_beat := 0.0
 var phrase_indices: Array[int] = []
 var notes: Array[Dictionary] = []
 var demo_times := PackedFloat64Array()
-var demo_cells_at: Dictionary[float, Array] = {}
+var demo_chords_at: Dictionary[float, DemoChord] = {}
 var score := 0
 var combo := 0
 var max_combo := 0
@@ -43,11 +50,12 @@ func _init(data: Dictionary, from_beat: float = -INF, only_phrase: int = -1) -> 
 		phrase_indices.append(index)
 		end_beat = maxf(end_beat, float(phrase.response_beat) + float(phrase.length_beats))
 		for note in TouchChart.playable_notes(phrase):
-			var onset := TouchChart.beat_to_seconds(chart, show_beat + float(note.beat))
+			var beat := show_beat + float(note.beat)
+			var onset := TouchChart.beat_to_seconds(chart, beat)
 			demo_times.append(onset)
-			if not demo_cells_at.has(onset):
-				demo_cells_at[onset] = []
-			demo_cells_at[onset].append(int(note.cell))
+			if not demo_chords_at.has(onset):
+				demo_chords_at[onset] = DemoChord.new(beat)
+			demo_chords_at[onset].cells.append(int(note.cell))
 			notes.append({"time": TouchChart.beat_to_seconds(chart, float(phrase.response_beat) + float(note.beat)), "cell": int(note.cell), "done": false})
 	demo_times.sort()
 	notes.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a.time < b.time)
@@ -161,8 +169,8 @@ func demos_between(from_seconds: float, to_seconds: float) -> Array[int]:
 	var cells: Array[int] = []
 	var i := demo_times.bsearch(from_seconds, false)
 	while i < demo_times.size() and demo_times[i] <= to_seconds:
-		var chord: Array = demo_cells_at[demo_times[i]]
-		cells.append_array(chord)
-		i += chord.size()
+		var chord := demo_chords_at[demo_times[i]]
+		cells.append_array(chord.cells)
+		i += chord.cells.size()
 	return cells
 

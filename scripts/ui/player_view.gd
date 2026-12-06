@@ -525,17 +525,21 @@ func _advance_gameplay(audio_time: float) -> float:
 
 func _show_demo_at(time: float) -> void:
 	_last_time = time
-	var times := session.demo_times
-	var next := times.bsearch(time, false)
-	if next == 0 or _showing_rest() or _visual_phase == "complete":
-		demo_pad.show_demo_glow([], 0.0)
-		return
-	# All cells on the same beat fade together until the next distinct onset.
-	var onset := times[next - 1]
-	var gap := times[next] - onset if next < times.size() else INF
-	var duration := gui_layout.demo_glow_seconds(gap)
-	var strength := 0.0 if time >= onset + duration else 1.0 - (time - onset) / duration
-	demo_pad.show_demo_glow(session.demo_cells_at[onset], strength)
+	var strengths := PackedFloat32Array([0.0, 0.0, 0.0, 0.0])
+	if not _showing_rest() and _visual_phase != "complete":
+		var times := session.demo_times
+		var i := times.bsearch(time - GuiLayout.MAX_DEMO_GLOW_MS / 1000.0, false)
+		while i < times.size() and times[i] <= time:
+			var onset := times[i]
+			var chord := session.demo_chords_at[onset]
+			i += chord.cells.size()
+			var gap_beats := session.demo_chords_at[times[i]].beat - chord.beat if i < times.size() else INF
+			var duration := gui_layout.demo_glow_seconds(gap_beats)
+			var strength := 0.0 if time >= onset + duration else 1.0 - (time - onset) / duration
+			# A newer hit replaces only its own tile's tail.
+			for cell in chord.cells:
+				strengths[cell] = strength
+	demo_pad.show_demo_glow(strengths)
 
 
 func _run_end_seconds() -> float:

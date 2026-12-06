@@ -49,6 +49,17 @@ func _run() -> void:
 	var legacy := GuiLayout.new()
 	legacy.diamond_fade_beats = 0.75
 	check(legacy.fade_points()[2] == Vector2(0.375, 1), "Legacy fade duration maps to the full-brightness beat")
+	var old_path := "user://tests/legacy_glow_%d.tres" % OS.get_process_id()
+	ResourceSaver.save(GuiLayout.new(), old_path)
+	var old_file := FileAccess.open(old_path, FileAccess.READ_WRITE)
+	old_file.seek_end()
+	old_file.store_line("demo_glow_max_ms = 375.0")
+	old_file.store_line("demo_glow_gap_percent = 85.0")
+	old_file.close()
+	var migrated := GuiLayout.read(old_path)
+	check(migrated.demo_glow_quarter_ms == 375 and migrated.demo_glow_eighth_ms == 200 and migrated.demo_glow_sixteenth_ms == 120, "Legacy layouts keep their long-gap time and receive independent faster-note defaults")
+	check(is_equal_approx(migrated.demo_glow_seconds(0.99999), 0.2) and is_equal_approx(migrated.demo_glow_seconds(0.49999), 0.12), "Gaps just below either boundary use the shorter subdivision")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(old_path))
 	editor.size_sliders.diamond_distance.value = 100
 	var cue := editor.player_preview.decor.diamond_material
 	for beat: float in [0.0, 0.5, 1.0, 1.5, 1.9]:

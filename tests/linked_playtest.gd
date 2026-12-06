@@ -120,44 +120,51 @@ func check_demo_glow(maker: ChartMaker) -> void:
 	maker.show_spin.value = 0.0
 	maker.chart.bpm_changes = [{"beat": 0.25, "bpm": 240.0}]
 	maker.chart.phrases[0].notes = [
-		{"beat": 1.5, "cell": 0}, {"beat": 0, "cell": 1}, {"beat": 0.5, "cell": 2}, {"beat": 0, "cell": 0}]
+		{"beat": 1.5, "cell": 2}, {"beat": 0, "cell": 1}, {"beat": 0.5, "cell": 2},
+		{"beat": 1.875, "cell": 1}, {"beat": 0, "cell": 0}, {"beat": 1.75, "cell": 0}]
 	maker._listen(true)
 	var session := game.session
 	var onset := TouchChart.beat_to_seconds(maker.chart, 0)
 	var second := TouchChart.beat_to_seconds(maker.chart, 0.5)
-	var last := TouchChart.beat_to_seconds(maker.chart, 1.5)
-	var gap := second - onset
-	game.advance_to(onset + gap * 0.375)
-	check(is_equal_approx(pad._glow[0], 0.5) and pad._glow[0] == pad._glow[1], "A chord uses the 75% gap across a tempo change, even with unsorted notes")
-	game.advance_to(onset + gap * 0.8)
-	check(pad._glow.count(0.0) == 4, "All chord cells go dark before the next onset")
+	var repeat := TouchChart.beat_to_seconds(maker.chart, 1.5)
+	var fast := TouchChart.beat_to_seconds(maker.chart, 1.75)
+	var last := TouchChart.beat_to_seconds(maker.chart, 1.875)
+	game.advance_to(onset + 0.1)
+	check(is_equal_approx(pad._glow[0], 0.5) and pad._glow[0] == pad._glow[1], "A chord uses the 200 ms eighth-note duration across a tempo change")
 	game.advance_to(second)
-	check(pad._glow[2] == 1.0 and pad._glow.count(0.0) == 3, "The next tile lights alone at the exact authored onset")
+	check(pad._glow[2] == 1.0 and pad._glow[0] > 0.0, "A new tile lights at its authored time while the previous tile finishes its fade")
 	game.advance_to(last + 0.143)
-	check(is_equal_approx(pad._glow[0], 0.5), "The final note uses the default 286 ms cap")
+	check(is_equal_approx(pad._glow[1], 0.5), "The final note uses the quarter-note setting")
 
 	var editor := GuiEditor.new()
 	editor.layout_path = path
 	root.add_child(editor)
-	editor.size_sliders.demo_glow_gap_percent.value = 50
-	editor.size_spins.demo_glow_max_ms.value = 100
-	check(game.gui_layout.demo_glow_gap_percent == 75.0, "Unsaved adjustments stay in the GUI editor")
+	editor.size_sliders.demo_glow_eighth_ms.value = 320
+	editor.size_spins.demo_glow_quarter_ms.value = 400
+	editor.size_spins.demo_glow_sixteenth_ms.value = 50
+	check(game.gui_layout.demo_glow_eighth_ms == 200.0, "Unsaved adjustments stay in the GUI editor")
 	editor.save_button.pressed.emit()
 	await create_timer(0.4).timeout
-	check(maker.clock.running and game.state == "playing" and game.session == session and game.gui_layout.demo_glow_max_ms == 100, "Saving updates the running playtest without a focus event or a new session")
-	game.advance_to(onset + gap * 0.375)
-	check(is_equal_approx(pad._glow[0], 0.25), "The running playtest uses the saved interval percentage")
-	game.advance_to(last + 0.1)
-	check(pad._glow.count(0.0) == 4, "The running playtest uses the saved maximum")
+	check(maker.clock.running and game.state == "playing" and game.session == session and game.gui_layout.demo_glow_quarter_ms == 400, "Saving updates the running playtest without a focus event or a new session")
+	game.advance_to(onset + 0.16)
+	check(is_equal_approx(pad._glow[0], 0.5), "Exactly half a beat selects the saved eighth-note duration")
+	game.advance_to(second + 0.2)
+	check(is_equal_approx(pad._glow[2], 0.5), "Exactly one beat selects the saved quarter-note duration")
+	game.advance_to(repeat + 0.025)
+	check(is_equal_approx(pad._glow[2], 0.5), "A repeat exactly a sixteenth before the next note restarts the cell with its own duration")
+	game.advance_to(fast + 0.025)
+	check(is_equal_approx(pad._glow[0], 0.5) and pad._glow[2] == 0.0, "A sub-sixteenth uses the shortest setting and an older same-cell tail stays extinguished")
+	game.advance_to(last + 0.4)
+	check(pad._glow.count(0.0) == 4, "The final tile extinguishes at the saved quarter-note duration")
 	maker._stop_preview()
-	maker._preview_effects_at(1.7)
-	check(is_equal_approx(pad._glow[0], 0.5), "A paused seek previews the same decay at the selected beat")
-	editor.size_spins.demo_glow_max_ms.value = 200
+	maker._preview_effects_at(2.675)
+	check(is_equal_approx(pad._glow[1], 0.5), "A paused seek previews the same decay at the selected beat")
+	editor.size_spins.demo_glow_quarter_ms.value = 250
 	editor.save_button.pressed.emit()
 	await create_timer(0.4).timeout
-	check(game.state == "paused" and is_equal_approx(pad._glow[0], 0.75), "Saving again updates the frozen note without starting playback")
+	check(game.state == "paused" and is_equal_approx(pad._glow[1], 0.2), "Saving again updates the frozen note without starting playback")
 	editor.reset_button.pressed.emit()
-	check(editor.layout.demo_glow_max_ms == 286 and editor.layout.demo_glow_gap_percent == 75, "Game defaults restore both glow controls")
+	check(editor.layout.demo_glow_quarter_ms == 286 and editor.layout.demo_glow_eighth_ms == 200 and editor.layout.demo_glow_sixteenth_ms == 120, "Game defaults restore the three independent glow durations")
 	editor.queue_free()
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
 
