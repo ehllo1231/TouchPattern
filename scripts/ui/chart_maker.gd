@@ -51,6 +51,7 @@ var audio_edit := LineEdit.new()
 var show_spin := SpinBox.new()
 var length_spin := SpinBox.new()
 var rest_check := CheckBox.new()
+var warning_check := CheckBox.new()
 var fade_spin := SpinBox.new()
 var audio_end_button: Button
 var pattern_strip := PatternStrip.new()
@@ -335,6 +336,10 @@ func _build_ui() -> void:
 	rest_check.tooltip_text = "선택한 패턴의 시범과 재현을 모두 쉬어요. 체크를 해제하면 기존 노트가 다시 재생돼요."
 	rest_check.toggled.connect(_set_rest)
 	strip_header.add_child(rest_check)
+	warning_check.text = "경고 켜기"
+	warning_check.tooltip_text = "앞 패턴과 길이가 같아도 이 패턴의 시범 전에 경고등을 켜요."
+	warning_check.toggled.connect(_set_force_warning)
+	strip_header.add_child(warning_check)
 	for length in [4, 2, 1]:
 		strip_header.add_child(AppStyle.button("+%d박" % length, _add_phrase.bind(length)))
 	strip_header.add_child(AppStyle.button("− 삭제", _delete_phrase))
@@ -493,6 +498,8 @@ func _display_phrase(index: int, response: bool = false) -> void:
 	show_spin.value = float(phrase.show_beat)
 	length_spin.value = float(phrase.length_beats)
 	rest_check.set_pressed_no_signal(phrase.get("rest", false))
+	warning_check.set_pressed_no_signal(phrase.get("force_warning", false))
+	warning_check.disabled = rest_check.button_pressed
 	_refresh_audio_end_controls()
 	_updating = false
 	timeline.set_phrase(phrase)
@@ -557,8 +564,19 @@ func _set_rest(resting: bool) -> void:
 		phrase.rest = true
 	else:
 		phrase.erase("rest")
+	warning_check.disabled = resting
 	timeline.set_phrase(phrase)
 	_refresh_strip()
+	_mark_dirty()
+
+
+func _set_force_warning(enabled: bool) -> void:
+	_stop_preview()
+	var phrase: Dictionary = chart.phrases[selected]
+	if enabled:
+		phrase.force_warning = true
+	else:
+		phrase.erase("force_warning")
 	_mark_dirty()
 
 
@@ -1007,7 +1025,7 @@ func _listen(continuous: bool = false, cursor_beat: float = -INF) -> void:
 		_preview_follow_from = TouchChart.beat_to_seconds(chart, float(phrase.show_beat))
 		_preview_session = RhythmSession.new(chart, float(phrase.show_beat), -1 if continuous else selected)
 		_preview_end = TouchChart.beat_to_seconds(chart, _preview_session.end_beat)
-		start = maxf(0.0, TouchChart.beat_to_seconds(chart, float(phrase.show_beat) - 1.0))
+		start = TransitionWarning.section_start_seconds(chart, phrase)
 	var audio_end := TouchChart.audio_end_seconds(chart, audio.get_length())
 	_prepare_preview_sounds(audio, audio_end)
 	playtest_window.show()

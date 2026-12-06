@@ -85,6 +85,8 @@ static func validate(data: Dictionary, require_notes: bool = true) -> String:
 			return prefix + "패턴 형식이 올바르지 않아요."
 		if not phrase.get("rest", false) is bool:
 			return prefix + "쉬기 설정은 체크 또는 해제여야 해요."
+		if not phrase.get("force_warning", false) is bool:
+			return prefix + "경고 켜기 설정은 체크 또는 해제여야 해요."
 		for key in ["show_beat", "response_beat", "length_beats"]:
 			if not _number(phrase.get(key)):
 				return prefix + key + " 값은 숫자여야 해요."

@@ -226,6 +226,18 @@ func _run() -> void:
 	check(not warning.visible and player.demo_pad.emphasis, "Repeating a one-beat phrase does not warn during its demo")
 	player._update_phase(TouchChart.beat_to_seconds(repeated, 14.5))
 	check(not warning.visible, "A final one-beat demo has no outgoing warning")
+	repeated.phrases[2].force_warning = true
+	check(TouchChart.write(repeated, TouchChart.SAMPLE, fixture_path).is_empty(), "An authored warning saves with the chart")
+	player._load_chart(fixture_path, 2)
+	player._start()
+	player.clock.pause()
+	check(is_equal_approx(player._start_seconds, TouchChart.beat_to_seconds(repeated, 12)), "Starting at a marked pattern includes both warning beats")
+	at_beat(player, 12.5)
+	check(warning.visible and warning.self_modulate.is_equal_approx(custom.one_beat_color), "The saved warning announces a repeated length in the incoming pattern's color")
+	at_beat(player, 13.75)
+	check(not warning.visible, "An authored warning honors the configured lights-out gap")
+	repeated.phrases[2].force_warning = "true"
+	check(not TouchChart.validate(repeated).is_empty(), "Warning flags must be booleans")
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(player.gui_layout_path))
 	player.queue_free()
 	await process_frame

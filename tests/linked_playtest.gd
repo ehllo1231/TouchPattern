@@ -100,12 +100,52 @@ func run() -> void:
 	check(not maker.clock.running and window.visible and game.session.counts.PERFECT == 1, "Real audio playback advances AUTO and stops both views at the selected boundary")
 	check(claps.is_empty(), "The linked game does not play a second copy of the editor's note sounds")
 	check_rest_pattern(maker)
+	check_authored_warning(maker)
 	maker.queue_free()
 	await process_frame
 	check(not is_instance_valid(window), "Closing the maker releases its companion")
 	await create_timer(0.2).timeout
 	print("Linked playtest: %d checks, %d failures" % [checks, failures])
 	quit(0 if failures == 0 else 1)
+
+
+func check_authored_warning(maker: ChartMaker) -> void:
+	maker.playtest.gui_layout_path = "user://tests/default_warning_layout_%d.tres" % OS.get_process_id()
+	maker._new_chart()
+	maker.length_spin.value = 2
+	maker._toggle_note(0, 0)
+	maker._add_phrase(2)
+	maker.warning_check.button_pressed = true
+	check(maker.dirty and maker.chart.phrases[1].get("force_warning", false), "The checkbox marks the selected pattern")
+	maker._select_phrase(0)
+	check(not maker.warning_check.button_pressed, "Selecting another pattern shows its own warning setting")
+	maker._select_phrase(1)
+	var path := "user://tests/forced_warning_%d.json" % OS.get_process_id()
+	maker._save_to(path)
+	maker._load_chart(path)
+	maker._select_phrase(1)
+	check(maker.warning_check.button_pressed and not maker.dirty, "The checkbox selection survives reopening the saved chart")
+	maker._listen()
+	check(is_equal_approx(maker.clock._origin_seconds, TouchChart.beat_to_seconds(maker.chart, 6)), "Section listening starts in time for the selected pattern's warning")
+	at_beat(maker, 6.5)
+	check(maker.playtest.transition_warning.visible, "Two successive two-beat patterns show the authored warning in the linked game")
+	maker.warning_check.button_pressed = false
+	maker._select_phrase(0)
+	maker._listen(true)
+	at_beat(maker, 6.5)
+	check(not maker.chart.phrases[1].has("force_warning") and not maker.playtest.transition_warning.visible, "Clearing the checkbox restores automatic behavior")
+	maker._select_phrase(0)
+	maker.warning_check.button_pressed = true
+	maker._listen()
+	at_beat(maker, 2.5)
+	check(maker.playtest.transition_warning.visible, "The first playable pattern can warn in the song intro")
+	maker.rest_check.button_pressed = true
+	maker._listen()
+	at_beat(maker, 2.5)
+	check(maker.warning_check.disabled and not maker.playtest.transition_warning.visible, "Rest patterns keep their warning dormant")
+	maker.rest_check.button_pressed = false
+	check(not maker.warning_check.disabled and maker.warning_check.button_pressed, "Restoring the pattern restores its authored warning")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
 
 
 func check_rest_pattern(maker: ChartMaker) -> void:

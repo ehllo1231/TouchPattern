@@ -371,7 +371,7 @@ func _load_chart(path: String, from_phrase: int = -1) -> void:
 	_session_start_beat = -INF
 	if from_phrase >= 0 and from_phrase < chart.phrases.size():
 		_session_start_beat = float(chart.phrases[from_phrase].show_beat)
-		_start_seconds = maxf(0.0, TouchChart.beat_to_seconds(chart, _session_start_beat - 1.0))
+		_start_seconds = TransitionWarning.section_start_seconds(chart, chart.phrases[from_phrase])
 	state = "ready"
 	title_label.text = str(chart.title)
 	detail_label.text = "%s · %s BPM%s" % [str(chart.get("artist", "TouchPattern")), str(chart.bpm), " · AUTO" if auto_mode else ""]
@@ -557,16 +557,12 @@ func _update_phase(time: float) -> void:
 	var beat: float = phase.song_beat
 	if phase.kind != "complete" and not _showing_rest():
 		decor.show_transition_cue(session.diamond_cue_at(beat))
-	var pair := session.upcoming_demo_pair(beat, TransitionWarning.LEAD_BEATS)
-	if pair.x < 0 or pair.y < 0 or phase.kind == "complete":
+	var next := session.warning_phrase_at(beat, TransitionWarning.LEAD_BEATS, transition_warning.gap_beats)
+	if next < 0 or phase.kind == "complete":
 		transition_warning.hide()
 		return
-	var phrase: Dictionary = session.chart.phrases[pair.y]
-	var previous := GuiLayout.palette_beats(session.chart.phrases[pair.x].length_beats)
+	var phrase: Dictionary = session.chart.phrases[next]
 	var upcoming := GuiLayout.palette_beats(phrase.length_beats)
-	if previous == 0 or upcoming == 0 or previous == upcoming:
-		transition_warning.hide()
-		return
 	var accent := gui_layout.demo_color(upcoming)
 	if upcoming == 2 and accent.is_equal_approx(GameGrid.CORAL):
 		accent = TransitionWarning.ORANGE

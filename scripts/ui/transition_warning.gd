@@ -13,6 +13,11 @@ var flicker_depth := 0.65
 var gap_beats := 1.0
 
 
+static func section_start_seconds(chart: Dictionary, phrase: Dictionary) -> float:
+	var lead := LEAD_BEATS if phrase.get("force_warning", false) and not phrase.get("rest", false) else 1.0
+	return maxf(0.0, TouchChart.beat_to_seconds(chart, float(phrase.show_beat) - lead))
+
+
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS

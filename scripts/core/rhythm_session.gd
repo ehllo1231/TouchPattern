@@ -12,8 +12,8 @@ const DIAMOND_LEAD_BEATS := 2.0
 var chart: Dictionary
 var _transition_beats := PackedFloat64Array()
 var _approach_starts := PackedFloat64Array()
-var _pattern_beats := PackedFloat64Array()
-var _demo_pairs: Array[Vector2i] = []
+var _warning_beats := PackedFloat64Array()
+var _warning_phrases := PackedInt32Array()
 var start_beat := -INF
 var end_beat := 0.0
 var phrase_indices: Array[int] = []
@@ -49,13 +49,17 @@ func _init(data: Dictionary, from_beat: float = -INF, only_phrase: int = -1) -> 
 	notes.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a.time < b.time)
 
 	sections.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a.beat < b.beat)
-	var previous_demo := -1
+	var previous_length := 0
 	for i in sections.size():
 		var current := sections[i]
 		if current.kind == "demo":
-			_pattern_beats.append(current.beat)
-			_demo_pairs.append(Vector2i(previous_demo, current.index if current.included else -1))
-			previous_demo = current.index
+			var phrase: Dictionary = chart.phrases[current.index]
+			var length := GuiLayout.palette_beats(phrase.length_beats)
+			var length_changed := previous_length != 0 and length != 0 and length != previous_length
+			if current.included and (length_changed or phrase.get("force_warning", false)):
+				_warning_beats.append(current.beat)
+				_warning_phrases.append(current.index)
+			previous_length = length
 		if i == 0:
 			continue
 		var previous := sections[i - 1]
@@ -64,12 +68,12 @@ func _init(data: Dictionary, from_beat: float = -INF, only_phrase: int = -1) -> 
 			_approach_starts.append(maxf(previous.beat, current.beat - DIAMOND_LEAD_BEATS))
 
 
-# Phrase indices before and after the upcoming changeover, skipping authored rests.
-func upcoming_demo_pair(beat: float, lead_beats: float) -> Vector2i:
-	var next := _pattern_beats.bsearch(beat + 0.0000001, false)
-	if next < _pattern_beats.size() and _pattern_beats[next] - beat <= lead_beats + 0.0000001:
-		return _demo_pairs[next]
-	return Vector2i(-1, -1)
+# If cue windows overlap, show the nearest demo whose warning is still lit.
+func warning_phrase_at(beat: float, lead_beats: float, gap_beats: float) -> int:
+	var next := _warning_beats.bsearch(beat + gap_beats + 0.0000001, false)
+	if next < _warning_beats.size() and _warning_beats[next] - beat <= lead_beats + 0.0000001:
+		return _warning_phrases[next]
+	return -1
 
 
 # x is incoming flight progress, y is beats since arrival. Negative means inactive.
