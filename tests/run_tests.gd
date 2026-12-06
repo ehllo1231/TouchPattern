@@ -18,13 +18,16 @@ func check(condition: bool, description: String) -> void:
 func click_control(control: Control) -> void:
 	await process_frame
 	var point := control.get_global_transform_with_canvas() * (control.size / 2.0)
+	var motion := InputEventMouseMotion.new()
+	motion.position = point
+	control.get_viewport().push_input(motion, true)
 	for pressed in [true, false]:
 		var event := InputEventMouseButton.new()
 		event.button_index = MOUSE_BUTTON_LEFT
 		event.pressed = pressed
 		event.position = point
 		event.global_position = point
-		Input.parse_input_event(event)
+		control.get_viewport().push_input(event, true)
 	await process_frame
 
 
@@ -285,7 +288,11 @@ func _run() -> void:
 	await process_frame
 	var first_section := maker.pattern_strip.thumbnails[0].get_global_rect()
 	var second_section := maker.pattern_strip.thumbnails[1].get_global_rect()
-	check(is_equal_approx(first_section.end.x, second_section.position.x) and is_equal_approx(first_section.position.y, second_section.position.y), "Pattern preview sections join without gaps on the same lanes")
+	var first_response := maker.pattern_strip.response_thumbnails[0].get_global_rect()
+	var beat_width := PatternThumbnail.PIXELS_PER_BEAT
+	check(maker.pattern_strip.thumbnails[0].position.x == 4.0 * beat_width and first_section.end.x == first_response.position.x and first_response.end.x == second_section.position.x, "The strip preserves the four-beat intro, demonstration and response at their song beats")
+	await click_control(maker.pattern_strip.response_thumbnails[0])
+	check(maker.selected == 0 and maker.pattern_strip.response_selected and maker.pattern_strip.response_thumbnails[0].button_pressed, "A response opens its phrase and remains the target for scrolling")
 	await click_control(maker.pattern_strip.thumbnails[1])
 	check(maker.selected == 1 and maker.pattern_strip.selected == 1 and maker.timeline.phrase == maker.chart.phrases[1] and maker.show_spin.value == 12.0, "Clicking a thumbnail opens that pattern in the editor")
 	check(maker.pattern_strip.thumbnails[1].button_pressed and not maker.pattern_strip.thumbnails[0].button_pressed and not maker.dirty, "Thumbnail selection is exclusive and never edits the chart")
@@ -295,8 +302,25 @@ func _run() -> void:
 	wheel.position = maker.pattern_strip.get_global_transform_with_canvas() * (maker.pattern_strip.size / 2.0)
 	wheel.global_position = wheel.position
 	Input.parse_input_event(wheel)
+	var wheel_release := wheel.duplicate() as InputEventMouseButton
+	wheel_release.pressed = false
+	Input.parse_input_event(wheel_release)
 	await process_frame
 	check(maker.pattern_strip.scroll_horizontal > 0, "The mouse wheel scrolls the thumbnail strip horizontally")
+	for length in [4, 2, 1]:
+		var add_button: Button
+		for button in maker.find_children("*", "Button", true, false):
+			if button.text == "+%d박" % length:
+				add_button = button
+				break
+		var start := TouchChart.end_beat(maker.chart)
+		var previous_count: int = maker.chart.phrases.size()
+		if add_button != null:
+			await click_control(add_button)
+		var added: Dictionary = maker.chart.phrases.back()
+		check(add_button != null and maker.selected == maker.chart.phrases.size() - 1 and added.show_beat == start and added.length_beats == length and added.response_beat == start + length, "The +%d button appends and selects the correct length at the end" % length)
+		if maker.chart.phrases.size() == previous_count + 1:
+			maker._delete_phrase()
 	maker._add_phrase()
 	await process_frame
 	await process_frame
@@ -417,7 +441,7 @@ func _run() -> void:
 	check(maker.timeline.playhead >= 0.0 and maker.timeline.playhead < 0.001 and maker.preview_pad._glow[1] > 0.99 and maker.timeline.preview_highlights.has(0), "Continuous playback shows the next phrase's exact demo timing")
 	check(maker.dirty == dirty_before_follow and maker.chart == preview_before_follow, "Automatic phrase selection never edits the chart or marks it dirty")
 	maker._update_preview(TouchChart.beat_to_seconds(preview_chart, 12.0) + 0.000001)
-	check(maker.selected == 1 and maker.preview_pad._glow[1] > 0.99 and "재현" in maker.preview_label.text, "Continuous playback keeps perfect timing outlines through the next response")
+	check(maker.selected == 1 and maker.pattern_strip.response_selected and maker.preview_pad._glow[1] > 0.99 and "재현" in maker.preview_label.text, "Continuous playback keeps perfect timing outlines through the next response")
 	maker.clock.start(audio, maker._preview_end + 1.0)
 	maker._process(0.0)
 	check(not maker.clock.running and not maker._preview_continuous and maker.timeline.preview_highlights.is_empty(), "Continuous listening stops and clears its state at the final response end")
@@ -446,6 +470,13 @@ func _run() -> void:
 	check(maker.selected == 0 and maker.preview_pad._glow[1] > 0.99, "Continuous listening follows the next phrase after a gap")
 	maker._toggle_note(0.5, 1)
 	check(not maker.clock.running and not maker._preview_continuous and maker.timeline.preview_highlights.is_empty() and maker.preview_pad._glow.count(0.0) == 4, "Editing a note safely stops continuous listening and clears its timing display")
+	maker.chart.phrases[1].show_beat = 4.0
+	maker.chart.phrases[1].response_beat = 8.0
+	maker.chart.phrases[0].show_beat = 20.0
+	maker.chart.phrases[0].response_beat = 26.0
+	maker._refresh_strip()
+	var strip := maker.pattern_strip
+	check(strip.thumbnails[0].position.x - strip.response_thumbnails[1].get_rect().end.x == 8.0 * beat_width and strip.response_thumbnails[0].position.x - strip.thumbnails[0].get_rect().end.x == 2.0 * beat_width, "Unsorted phrases leave real gaps between patterns and before a delayed response")
 	maker._new_chart()
 	check(not TouchChart.validate(maker.chart).is_empty() and TouchChart.validate(maker.chart, false).is_empty(), "Empty draft is listenable while saving and gameplay still require notes")
 	maker._listen()

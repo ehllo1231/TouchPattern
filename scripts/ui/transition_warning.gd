@@ -36,7 +36,7 @@ func show_at(elapsed_beats: float, duration_beats: float, accent: Color) -> void
 	if elapsed_beats < 0.0 or elapsed_beats >= duration_beats:
 		hide()
 		return
-	# A rest can shorten the visible warning. Fit both flickers inside it.
+	# Fit both flickers into the interval before the configured lights-out gap.
 	var edge_beats := minf(flicker_beats, duration_beats * 0.5)
 	# The distance to the nearest end runs the ignition curve backward on shutdown.
 	var beats_from_edge := minf(elapsed_beats, duration_beats - elapsed_beats)

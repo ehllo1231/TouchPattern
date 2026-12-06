@@ -165,6 +165,23 @@ func _run() -> void:
 	check(warning.visible and is_equal_approx(warning.self_modulate.a, spaced_onset_light), "A shortened warning also mirrors ignition before the rest")
 	player._update_phase(TouchChart.beat_to_seconds(spaced, 12.0))
 	check(not warning.visible, "There is no lingering warning during a rest")
+	spaced.phrases[0].show_beat = 20.0
+	spaced.phrases[0].response_beat = 22.0
+	for explicit_rest in [false, true]:
+		if explicit_rest:
+			for rest_start in [12.0, 16.0]:
+				spaced.phrases.append({"show_beat": rest_start, "response_beat": rest_start + 2, "length_beats": 2.0, "notes": [], "rest": true})
+		player.session = RhythmSession.new(spaced)
+		player._update_phase(TouchChart.beat_to_seconds(spaced, 18.5))
+		check(warning.visible and warning.self_modulate == TransitionWarning.ORANGE and not player.demo_pad.emphasis and not player.input_pad.emphasis, "A 4-to-2 change warns while both pads wait, explicit rests: %s" % explicit_rest)
+		for beat in [2.5, 17.99, 19.0, 20.0]:
+			player._update_phase(TouchChart.beat_to_seconds(spaced, beat))
+			check(not warning.visible, "A gap warning stays within its one-beat window, beat %s" % beat)
+	spaced.phrases[0].length_beats = 4.0
+	spaced.phrases[0].response_beat = 24.0
+	player.session = RhythmSession.new(spaced)
+	player._update_phase(TouchChart.beat_to_seconds(spaced, 18.5))
+	check(not warning.visible, "Rest lengths never cause warnings between equal playable lengths")
 	var one_beat := mixed_chart()
 	one_beat.phrases = [one_beat.phrases[0],
 		{"show_beat": 12.0, "response_beat": 13.0, "length_beats": 1.0, "notes": [{"beat": 0.0, "cell": 1}]},

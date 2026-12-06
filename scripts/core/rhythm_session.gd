@@ -12,6 +12,8 @@ const DIAMOND_LEAD_BEATS := 2.0
 var chart: Dictionary
 var _transition_beats := PackedFloat64Array()
 var _approach_starts := PackedFloat64Array()
+var _pattern_beats := PackedFloat64Array()
+var _demo_pairs: Array[Vector2i] = []
 var start_beat := -INF
 var end_beat := 0.0
 var phrase_indices: Array[int] = []
@@ -34,7 +36,7 @@ func _init(data: Dictionary, from_beat: float = -INF, only_phrase: int = -1) -> 
 		var show_beat := float(phrase.show_beat)
 		var included: bool = show_beat >= start_beat and (only_phrase < 0 or index == only_phrase)
 		var resting: bool = phrase.get("rest", false)
-		sections.append({"beat": show_beat, "kind": "wait" if resting else "demo", "included": included})
+		sections.append({"beat": show_beat, "kind": "wait" if resting else "demo", "included": included, "index": index})
 		sections.append({"beat": float(phrase.response_beat), "kind": "wait" if resting else "response", "included": included})
 		if not included:
 			continue
@@ -47,12 +49,27 @@ func _init(data: Dictionary, from_beat: float = -INF, only_phrase: int = -1) -> 
 	notes.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a.time < b.time)
 
 	sections.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a.beat < b.beat)
-	for i in range(1, sections.size()):
+	var previous_demo := -1
+	for i in sections.size():
 		var current := sections[i]
+		if current.kind == "demo":
+			_pattern_beats.append(current.beat)
+			_demo_pairs.append(Vector2i(previous_demo, current.index if current.included else -1))
+			previous_demo = current.index
+		if i == 0:
+			continue
 		var previous := sections[i - 1]
 		if current.included and current.kind != previous.kind and current.kind != "wait" and previous.kind != "wait":
 			_transition_beats.append(current.beat)
 			_approach_starts.append(maxf(previous.beat, current.beat - DIAMOND_LEAD_BEATS))
+
+
+# Phrase indices before and after the upcoming changeover, skipping authored rests.
+func upcoming_demo_pair(beat: float, lead_beats: float) -> Vector2i:
+	var next := _pattern_beats.bsearch(beat + 0.0000001, false)
+	if next < _pattern_beats.size() and _pattern_beats[next] - beat <= lead_beats + 0.0000001:
+		return _demo_pairs[next]
+	return Vector2i(-1, -1)
 
 
 # x is incoming flight progress, y is beats since arrival. Negative means inactive.

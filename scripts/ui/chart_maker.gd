@@ -335,7 +335,8 @@ func _build_ui() -> void:
 	rest_check.tooltip_text = "선택한 패턴의 시범과 재현을 모두 쉬어요. 체크를 해제하면 기존 노트가 다시 재생돼요."
 	rest_check.toggled.connect(_set_rest)
 	strip_header.add_child(rest_check)
-	strip_header.add_child(AppStyle.button("+ 추가", _add_phrase))
+	for length in [4, 2, 1]:
+		strip_header.add_child(AppStyle.button("+%d박" % length, _add_phrase.bind(length)))
 	strip_header.add_child(AppStyle.button("− 삭제", _delete_phrase))
 	var strip_tracks := HBoxContainer.new()
 	strip_tracks.add_theme_constant_override("separation", 0)
@@ -345,7 +346,7 @@ func _build_ui() -> void:
 	track_labels.add_theme_constant_override("separation", 0)
 	strip_tracks.add_child(track_labels)
 	var track_header := Control.new()
-	track_header.custom_minimum_size.y = PatternThumbnail.HEADER_HEIGHT
+	track_header.custom_minimum_size.y = PatternStrip.RULER_HEIGHT + PatternThumbnail.HEADER_HEIGHT
 	track_labels.add_child(track_header)
 	for cell in range(4):
 		var track_label := AppStyle.label(AppStyle.KEYS[cell], 11, AppStyle.CELLS[cell])
@@ -472,19 +473,20 @@ func _refresh() -> void:
 
 func _refresh_strip() -> void:
 	pattern_strip.set_phrases(chart.phrases, TouchChart.audio_end_beat(chart))
-	pattern_strip.select(selected)
+	pattern_strip.select(selected, pattern_strip.selected == selected and pattern_strip.response_selected)
 	pattern_label.text = "패턴 %02d / %02d" % [selected + 1, chart.phrases.size()]
 
 
-func _select_phrase(index: int) -> void:
+func _select_phrase(index: int, response: bool = false) -> void:
 	_stop_preview()
-	_display_phrase(index)
-	effects.set_cursor(chart.phrases[index].show_beat)
+	_display_phrase(index, response)
+	var phrase: Dictionary = chart.phrases[index]
+	effects.set_cursor(phrase.response_beat if response else phrase.show_beat)
 	if effects.visible:
 		_preview_effects_at(effects.track.cursor)
 
 
-func _display_phrase(index: int) -> void:
+func _display_phrase(index: int, response: bool = false) -> void:
 	selected = index
 	var phrase: Dictionary = chart.phrases[selected]
 	_updating = true
@@ -494,7 +496,7 @@ func _display_phrase(index: int) -> void:
 	_refresh_audio_end_controls()
 	_updating = false
 	timeline.set_phrase(phrase)
-	pattern_strip.select(selected)
+	pattern_strip.select(selected, response)
 	pattern_label.text = "패턴 %02d / %02d" % [selected + 1, chart.phrases.size()]
 
 
@@ -560,10 +562,10 @@ func _set_rest(resting: bool) -> void:
 	_mark_dirty()
 
 
-func _add_phrase() -> void:
+func _add_phrase(length: float = 4.0) -> void:
 	_stop_preview()
 	var start := TouchChart.end_beat(chart)
-	chart.phrases.append({"show_beat": start, "response_beat": start + 4.0, "length_beats": 4.0, "notes": []})
+	chart.phrases.append({"show_beat": start, "response_beat": start + length, "length_beats": length, "notes": []})
 	selected = chart.phrases.size() - 1
 	_refresh_strip()
 	_select_phrase(selected)
@@ -968,7 +970,7 @@ func _preview_effects_at(beat: float) -> void:
 	playtest.state = "paused"
 	playtest.input_pad.interactive = false
 	if phase.index >= 0:
-		_display_phrase(phase.index)
+		_display_phrase(phase.index, beat >= float(chart.phrases[phase.index].response_beat))
 	timeline.playhead = float(phase.beat) if phase.index >= 0 else -1.0
 	timeline.queue_redraw()
 	effects.set_cursor(beat)
@@ -1087,6 +1089,9 @@ func _update_preview(time: float) -> void:
 	if _preview_continuous and time >= _preview_follow_from and int(phase.index) >= 0 and int(phase.index) != selected:
 		_display_phrase(int(phase.index))
 	if int(phase.index) == selected:
+		var in_response := float(phase.song_beat) >= float(chart.phrases[selected].response_beat)
+		if pattern_strip.response_selected != in_response:
+			pattern_strip.select(selected, in_response)
 		timeline.playhead = float(phase.beat)
 		if phase.kind == "wait":
 			preview_label.text = "쉬기 · 양쪽 대기"

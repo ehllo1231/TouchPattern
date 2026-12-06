@@ -11,10 +11,10 @@ var phrase: Dictionary = {"show_beat": 0.0, "response_beat": 4.0, "length_beats"
 var number := 1
 var display_start_beat := 0.0
 var ends_audio := false
+var is_response := false
 
 
 func _ready() -> void:
-	custom_minimum_size = Vector2(4.0 * PIXELS_PER_BEAT, PREVIEW_HEIGHT)
 	toggle_mode = true
 	clip_contents = true
 	mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
@@ -22,12 +22,14 @@ func _ready() -> void:
 		add_theme_stylebox_override(state, StyleBoxEmpty.new())
 
 
-func set_phrase(data: Dictionary, index: int, from_beat: float = 0.0, marks_audio_end: bool = false) -> void:
+func set_phrase(data: Dictionary, index: int, response: bool = false, marks_audio_end: bool = false) -> void:
 	phrase = data
 	number = index + 1
-	display_start_beat = from_beat
+	is_response = response
+	display_start_beat = float(phrase.response_beat if response else phrase.show_beat)
 	ends_audio = marks_audio_end
-	custom_minimum_size.x = float(phrase.length_beats) * PIXELS_PER_BEAT
+	custom_minimum_size = Vector2(float(phrase.length_beats) * PIXELS_PER_BEAT, PREVIEW_HEIGHT)
+	size = custom_minimum_size
 	var summary := "쉬기 · 총 %s박 대기" % str(2.0 * float(phrase.length_beats)).trim_suffix(".0") if phrase.get("rest", false) else "%d노트" % phrase.notes.size()
 	tooltip_text = "패턴 %02d · %s%s\n시범 %s박 · 재현 %s박 · 길이 %s박" % [number, summary, " · 곡 종료" if ends_audio else "", str(phrase.show_beat), str(phrase.response_beat), str(phrase.length_beats)]
 	queue_redraw()
@@ -36,13 +38,17 @@ func set_phrase(data: Dictionary, index: int, from_beat: float = 0.0, marks_audi
 func _draw() -> void:
 	var font := get_theme_default_font()
 	var length := float(phrase.length_beats)
-	var header_color := Color("153039") if button_pressed else Color("101928")
+	var accent := AppStyle.MINT if is_response else Color("bb9ce6")
+	var header_color := Color("101928").lerp(accent, 0.18 if button_pressed else 0.07)
 	if is_hovered():
 		header_color = header_color.lightened(0.08)
 	draw_rect(Rect2(0, 0, size.x, HEADER_HEIGHT), header_color)
+	var phase_text := "재현" if is_response else "시범"
 	if size.x >= 30.0:
-		draw_string(font, Vector2(8, 17), "%02d" % number, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, AppStyle.MINT if button_pressed else AppStyle.TEXT)
-	if ends_audio and size.x >= 74.0:
+		var label := "%02d %s" % [number, phase_text] if size.x >= 75 else phase_text
+		draw_string(font, Vector2(4, 17), label, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, accent)
+	var end_marker := ends_audio and is_response
+	if end_marker and size.x >= 74.0:
 		var end_text := "END"
 		var end_width := font.get_string_size(end_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x
 		draw_string(font, Vector2(size.x - 8.0 - end_width, 17), end_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, AppStyle.RED)
@@ -77,6 +83,6 @@ func _draw() -> void:
 	draw_line(Vector2(0, bottom), Vector2(size.x, bottom), AppStyle.LINE, 1.0)
 	var boundary := AppStyle.MINT if button_pressed else Color("60798b")
 	draw_line(Vector2(0.5, HEADER_HEIGHT), Vector2(0.5, bottom), boundary, 2.0 if button_pressed else 1.0)
-	draw_line(Vector2(size.x - 0.5, HEADER_HEIGHT), Vector2(size.x - 0.5, bottom), AppStyle.RED if ends_audio else boundary, 3.0 if ends_audio else (2.0 if button_pressed else 1.0))
+	draw_line(Vector2(size.x - 0.5, HEADER_HEIGHT), Vector2(size.x - 0.5, bottom), AppStyle.RED if end_marker else boundary, 3.0 if end_marker else (2.0 if button_pressed else 1.0))
 	if button_pressed or has_focus():
 		draw_line(Vector2(0, 1.5), Vector2(size.x, 1.5), AppStyle.MINT if button_pressed else AppStyle.TEXT, 3.0)

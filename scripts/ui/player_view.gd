@@ -31,8 +31,6 @@ var detailed_judgment := false
 var detailed_judgment_check := CheckBox.new()
 var timing_readout := TimingReadout.new()
 var transition_warning := TransitionWarning.new()
-var _next_demo_beat := INF
-var _warning_accent := GameGrid.VIOLET
 var state := "ready"
 var offset_ms := 0.0
 var av_offset_ms := 0.0
@@ -559,13 +557,21 @@ func _update_phase(time: float) -> void:
 	var beat: float = phase.song_beat
 	if phase.kind != "complete" and not _showing_rest():
 		decor.show_transition_cue(session.diamond_cue_at(beat))
-	if is_finite(_next_demo_beat):
-		var phrase: Dictionary = session.chart.phrases[_visual_phrase]
-		# Use song beats so the same flicker continues across the demo/response boundary.
-		var start := _next_demo_beat - TransitionWarning.LEAD_BEATS
-		var response_end := float(phrase.response_beat) + float(phrase.length_beats)
-		var end := minf(response_end, _next_demo_beat - transition_warning.gap_beats)
-		transition_warning.show_at(beat - start, end - start, _warning_accent)
+	var pair := session.upcoming_demo_pair(beat, TransitionWarning.LEAD_BEATS)
+	if pair.x < 0 or pair.y < 0 or phase.kind == "complete":
+		transition_warning.hide()
+		return
+	var phrase: Dictionary = session.chart.phrases[pair.y]
+	var previous := GuiLayout.palette_beats(session.chart.phrases[pair.x].length_beats)
+	var upcoming := GuiLayout.palette_beats(phrase.length_beats)
+	if previous == 0 or upcoming == 0 or previous == upcoming:
+		transition_warning.hide()
+		return
+	var accent := gui_layout.demo_color(upcoming)
+	if upcoming == 2 and accent.is_equal_approx(GameGrid.CORAL):
+		accent = TransitionWarning.ORANGE
+	var start := float(phrase.show_beat) - TransitionWarning.LEAD_BEATS
+	transition_warning.show_at(beat - start, TransitionWarning.LEAD_BEATS - transition_warning.gap_beats, accent)
 
 
 func _showing_rest() -> bool:
@@ -585,15 +591,12 @@ func _set_phase(kind: String, phrase_index: int = -1, refresh: bool = false) -> 
 		demo_pad.clear()
 		input_pad.clear()
 		timing_readout.clear()
-	_next_demo_beat = INF
 	var phrases: Array = session.chart.phrases if session != null else []
 	var length := 4.0
 	if phrase_index >= 0 and phrase_index < phrases.size():
 		var phrase: Dictionary = phrases[phrase_index]
 		length = float(phrase.length_beats)
-		if kind == "response" or (kind == "demo" and GuiLayout.palette_beats(length) == 1):
-			_prepare_warning(phrases, phrase)
-	if not is_finite(_next_demo_beat):
+	if kind == "complete":
 		transition_warning.hide()
 	apply_phase_colors(kind, length)
 
@@ -605,30 +608,6 @@ func apply_phase_colors(kind: String, length: float) -> void:
 	input_pad.set_active(kind == "response")
 	decor.set_phase(kind, demo_accent)
 	hud.set_phase(kind, demo_accent)
-
-
-func _prepare_warning(phrases: Array, current: Dictionary) -> void:
-	# Charts may store phrases out of time order, or leave rests between them.
-	# Look up the next demonstration when entering an eligible phase.
-	var length := float(current.length_beats)
-	var response := float(current.response_beat)
-	var next_start := INF
-	var next_length := 0.0
-	for phrase in phrases:
-		if phrase.get("rest", false):
-			continue
-		var start := float(phrase.show_beat)
-		if start >= response + length - 0.000001 and start < next_start:
-			next_start = start
-			next_length = float(phrase.length_beats)
-	var current_beats := GuiLayout.palette_beats(length)
-	var upcoming := GuiLayout.palette_beats(next_length)
-	if current_beats != 0 and upcoming != 0 and current_beats != upcoming:
-		_next_demo_beat = next_start
-		_warning_accent = gui_layout.demo_color(upcoming)
-		# Keep the original amber tube for the stock coral palette.
-		if upcoming == 2 and _warning_accent.is_equal_approx(GameGrid.CORAL):
-			_warning_accent = TransitionWarning.ORANGE
 
 
 func _press(cell: int, event: InputEvent = null) -> void:
