@@ -1,6 +1,7 @@
 class_name ChartMaker
 extends Control
 
+const DEFAULT_BPM := 112.0
 const PREVIEW_FLASH_SECONDS := 0.18
 const PREVIEW_HINT := "입력 시점에 테두리가 빛나요."
 
@@ -45,6 +46,7 @@ var _beat_analysis_button: Button
 var _beat_analysis_cancelled := false
 var _beat_analysis_phase := 0.0
 var _initial_grid_analysis := false
+var _initial_grid_phrases: Array = []
 var audio_edit := LineEdit.new()
 var show_spin := SpinBox.new()
 var length_spin := SpinBox.new()
@@ -613,7 +615,7 @@ func _new_chart() -> void:
 	_stop_preview()
 	_cancel_beat_analysis()
 	var audio := TouchChart.audio_path(chart, chart_path)
-	chart = {"format_version": 1, "title": "새 곡", "artist": "", "bpm": 112.0, "offset_seconds": 0.0, "audio": audio, "grid": {"rows": 2, "columns": 2}, "phrases": [{"show_beat": 4.0, "response_beat": 8.0, "length_beats": 4.0, "notes": []}]}
+	chart = {"format_version": 1, "title": "새 곡", "artist": "", "bpm": DEFAULT_BPM, "offset_seconds": 0.0, "audio": audio, "grid": {"rows": 2, "columns": 2}, "phrases": [{"show_beat": 4.0, "response_beat": 8.0, "length_beats": 4.0, "notes": []}]}
 	# A new document has no destination until the user confirms a save.
 	chart_path = ""
 	variable_bpm_check.button_pressed = true
@@ -693,9 +695,21 @@ func _pattern_pulse_phase() -> float:
 func _needs_initial_grid() -> bool:
 	if float(chart.offset_seconds) != 0.0 or not chart.get("bpm_changes", []).is_empty():
 		return false
+	# A draft can already contain the author's quarter-note test pattern.
+	# A custom tempo or offbeat notes still belong to the authored timeline.
 	for phrase in chart.phrases:
-		if not phrase.notes.is_empty():
+		if phrase.notes.is_empty():
+			continue
+		if chart.bpm != DEFAULT_BPM or not is_equal_approx(phrase.show_beat, roundf(phrase.show_beat)) or not is_equal_approx(phrase.response_beat, roundf(phrase.response_beat)):
 			return false
+		if phrase.notes.size() < 3:
+			return false
+		var beats := {}
+		for note in phrase.notes:
+			beats[float(note.beat)] = true
+		for i in phrase.notes.size():
+			if not beats.has(float(i)):
+				return false
 	return true
 
 
@@ -718,6 +732,7 @@ func _start_beat_analysis(aligning_offset: bool) -> void:
 	var action := detector.analyze.bind(analysis_audio, bpm_spin.value)
 	_initial_grid_analysis = not aligning_offset and variable_bpm_check.button_pressed and _needs_initial_grid()
 	if _initial_grid_analysis:
+		_initial_grid_phrases = chart.phrases.duplicate(true)
 		action = detector.analyze_new_song.bind(analysis_audio, bpm_spin.value)
 	elif aligning_offset:
 		action = detector.align_offset.bind(analysis_audio, float(chart.bpm), float(chart.offset_seconds), chart.get("bpm_changes", []).duplicate(true), _beat_analysis_phase)
@@ -788,7 +803,7 @@ func _poll_beat_analysis() -> void:
 			_status("첫 박자 보정 · %.3f초 → %.3f초 (%+dms) · 구간 듣기로 확인해 보세요." % [before, after, change_ms])
 		return
 	if _initial_grid_analysis:
-		if not _needs_initial_grid():
+		if not _needs_initial_grid() or chart.phrases != _initial_grid_phrases:
 			_status("분석 중 채보가 바뀌어 자동 박자 설정을 취소했어요.")
 			return
 		_set_tempos(float(result.bpm), result.get("bpm_changes", []))

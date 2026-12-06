@@ -3,6 +3,7 @@ extends RefCounted
 
 # Offline decoding uses Godot's own WAV/OGG/MP3 decoders; no audio is played.
 const GradualTempo = preload("res://scripts/core/gradual_tempo.gd")
+const TreblePulseGrid = preload("res://scripts/core/treble_pulse_grid.gd")
 const NewSongGrid = preload("res://scripts/core/new_song_grid.gd")
 const SAMPLE_RATE := 8000.0
 const HOP := 32
@@ -36,10 +37,38 @@ func progress() -> int:
 
 func _report(value: int) -> bool:
 	_mutex.lock()
-	_progress = value
+	_progress = 0 if value == 0 else maxi(_progress, value)
 	var active := not _cancelled
 	_mutex.unlock()
 	return active
+
+
+# The full mix can hide a steady hi-hat or snare under sustained bass.
+# Require an independent pulse in the treble before accepting this fallback.
+func _treble_fallback(audio: AudioStream, hint: float, original: Dictionary, variable: bool, current: Dictionary = {}) -> Dictionary:
+	if original.get("error") == "cancelled":
+		return original
+	var sampled := TreblePulseGrid.measure(audio, _report)
+	if sampled.is_empty():
+		return original
+	if sampled.has("error"):
+		return sampled
+	var peaks: Array[Vector2] = sampled.peaks
+	var accents: Array[Vector2] = []
+	for peak in peaks:
+		accents.append(Vector2(peak.x, peak.y * peak.y))
+	var fixed := _fixed_tempo(sampled.envelope, accents, audio.get_length(), hint)
+	if not fixed.has("bpm"):
+		return fixed if fixed.error == "cancelled" else original
+	var timing := TreblePulseGrid.track(peaks, fixed.bpm, audio.get_length(), current)
+	if not _report(100):
+		return {"error": "cancelled"}
+	if timing.is_empty():
+		return original
+	if variable:
+		return timing
+	fixed.grid_drifts = _grid_drifts(accents, 60.0 / float(fixed.bpm))
+	return fixed
 
 
 func analyze(audio: AudioStream, preferred_bpm: float = 120.0) -> Dictionary:
@@ -49,8 +78,9 @@ func analyze(audio: AudioStream, preferred_bpm: float = 120.0) -> Dictionary:
 	var envelope: PackedFloat32Array = sampled.envelope
 	var peaks := _onsets(envelope)
 	var result := _fixed_tempo(envelope, peaks, audio.get_length(), preferred_bpm)
-	if result.has("bpm"):
-		result.grid_drifts = _grid_drifts(peaks, 60.0 / float(result.bpm))
+	if not result.has("bpm"):
+		return _treble_fallback(audio, preferred_bpm, result, false)
+	result.grid_drifts = _grid_drifts(peaks, 60.0 / float(result.bpm))
 	return result
 
 
@@ -68,7 +98,7 @@ func analyze_new_song(audio: AudioStream, preferred_bpm: float) -> Dictionary:
 	var fixed := _fixed_tempo(sampled.envelope, peaks, audio.get_length(), preferred_bpm)
 	_fixed_progress_end = 100
 	if not fixed.has("bpm"):
-		return fixed
+		return _treble_fallback(audio, preferred_bpm, fixed, true)
 	var precise := NewSongGrid.isolated_grid(peaks, sampled.samples, SAMPLE_RATE, fixed.bpm)
 	if not precise.is_empty():
 		return precise if _report(100) else {"error": "cancelled"}
@@ -86,7 +116,7 @@ func analyze_new_song(audio: AudioStream, preferred_bpm: float) -> Dictionary:
 	# Try coordinates from a section map for more substantial tempo changes.
 	var sections := _accent_map(_accents(peaks, 0.85), 0.0)
 	if sections.is_empty():
-		sections = _section_map(sampled.envelope, peaks, audio.get_length(), preferred_bpm, 0.0, fixed)
+		sections = _section_map(peaks, audio.get_length(), preferred_bpm, 0.0, fixed)
 	if sections.get("error") == "cancelled":
 		return sections
 	var reference_period := 60.0 / float(fixed.bpm)
@@ -253,9 +283,9 @@ func analyze_changes(audio: AudioStream, preferred_bpm: float, offset: float, ch
 	# Fit the recurring pulse in its own beat coordinates. A pattern can
 	# start at e.g. 3.5 and have notes every whole beat from there.
 	var current := {"bpm": preferred_bpm, "offset_seconds": offset, "bpm_changes": changes}
-	var anchor := TouchChart.beat_to_seconds(current, phase)
-	var result := _analyze_map(sampled.envelope, peaks, duration, preferred_bpm, anchor)
-	if not str(result.error).is_empty():
+	var result := _analyze_map(audio, sampled.envelope, peaks, current, phase)
+	# A treble fit has already checked its absolute origin against the authored grid.
+	if not str(result.error).is_empty() or result.has("offset_seconds") or result.get("kept_timing", false):
 		return result
 	for change in result.bpm_changes:
 		change.beat += phase
@@ -294,7 +324,10 @@ func _pulse_support(peaks: Array[Vector2], timing: Dictionary, phase: float, dur
 	return support / maxi(1, count)
 
 
-func _analyze_map(envelope: PackedFloat32Array, peaks: Array[Vector2], duration: float, preferred_bpm: float, offset: float) -> Dictionary:
+func _analyze_map(audio: AudioStream, envelope: PackedFloat32Array, peaks: Array[Vector2], current: Dictionary, phase: float) -> Dictionary:
+	var duration := audio.get_length()
+	var preferred_bpm := float(current.bpm)
+	var offset := TouchChart.beat_to_seconds(current, phase)
 	var audible := _peak_range(peaks, maxf(0.0, offset - MAX_OFFSET_SHIFT), duration)
 	var accents := _accents(audible, 0.85)
 	var stepped := _accent_map(accents, offset)
@@ -305,7 +338,14 @@ func _analyze_map(envelope: PackedFloat32Array, peaks: Array[Vector2], duration:
 		if not gradual.is_empty() and (stepped.is_empty() or _accent_error(gradual, accents, offset) + 0.008 < _accent_error(stepped, accents, offset)):
 			return gradual if _report(100) else {"error": "cancelled"}
 	if stepped.is_empty():
-		stepped = _section_map(envelope, peaks, duration, preferred_bpm, offset)
+		_fixed_progress_end = 77
+		var fixed := _fixed_tempo(envelope, peaks, duration, preferred_bpm)
+		_fixed_progress_end = 100
+		if not fixed.has("bpm") and is_zero_approx(phase):
+			var treble := _treble_fallback(audio, preferred_bpm, fixed, true, current)
+			if treble.has("bpm") or treble.get("error") == "cancelled":
+				return treble
+		stepped = _section_map(peaks, duration, preferred_bpm, offset, fixed)
 	if stepped.get("error") == "cancelled":
 		return stepped
 	var timing := {"bpm": stepped.get("bpm", preferred_bpm), "bpm_changes": stepped.get("bpm_changes", []), "offset_seconds": offset}
@@ -315,11 +355,7 @@ func _analyze_map(envelope: PackedFloat32Array, peaks: Array[Vector2], duration:
 	return stepped if refined.is_empty() else refined
 
 
-func _section_map(envelope: PackedFloat32Array, peaks: Array[Vector2], duration: float, preferred_bpm: float, offset: float, fixed: Dictionary = {}) -> Dictionary:
-	if fixed.is_empty():
-		_fixed_progress_end = 77
-		fixed = _fixed_tempo(envelope, peaks, duration, preferred_bpm)
-		_fixed_progress_end = 100
+func _section_map(peaks: Array[Vector2], duration: float, preferred_bpm: float, offset: float, fixed: Dictionary) -> Dictionary:
 	if fixed.error == "cancelled":
 		return fixed
 	var reference := float(fixed.get("bpm", preferred_bpm))
