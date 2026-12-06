@@ -82,7 +82,7 @@ void fragment() {
 	vec4 reach = reach_at(sky.x);
 	const float step_size = 0.42 / 96.0;
 	float through = 1.0;
-	vec2 radiance = vec2(0.0);
+	vec3 radiance = vec3(0.0);
 	// This bound includes the maximum sheet displacement and its faint skirt.
 	if (dot(reach, exp(-abs(raw) * 10.0)) > 0.002) {
 		vec2 warp = 0.007 * vec2(noise3(vec3(sky * 3.9, 1.2)), noise3(vec3(sky * 3.9, 9.3)));
@@ -103,6 +103,7 @@ void fragment() {
 		// A corrugated near face casts elongated, broken silhouettes over the
 		// more diffuse gas behind it. Keep structure coherent through its depth.
 		vec2 ripples = bank_fractals(surface, lower, left_bank, vec2(57.0, 119.0), 5.7, vec3(0.0));
+		vec2 flakes = bank_fractals(surface, lower, left_bank, vec2(214.0, 340.0), 28.6, vec3(0.0));
 		float pores = fissure.x + 0.72 * ripples.x + 0.29 * granules.x;
 		vec4 silhouette = raw + 0.097 * cliff.x + 0.019 * fissure.x;
 		vec4 remote = vec4(sky.y + 0.72 * sky.x - 0.77, sky.y + 0.83 * sky.x - 1.34,
@@ -124,6 +125,15 @@ void fragment() {
 		vec2 pillar = sky - vec2(0.102, 1.077);
 		pillar = vec2(dot(pillar, lower_tangent), dot(pillar, vec2(-lower_tangent.y, lower_tangent.x)));
 		molecular_head = min(molecular_head, core_distance(pillar, vec2(0.0), vec2(0.070, 0.035)));
+		// Two foreground ledges share the pitch of the main upper banks.
+		// The 3D debris field below breaks the crests into projecting tips.
+		vec2 ledge = sky - vec2(0.193, 0.293);
+		vec2 across = vec2(-tangent.y, tangent.x);
+		ledge = vec2(dot(ledge, tangent), dot(ledge, across));
+		molecular_head = min(molecular_head, core_distance(ledge, vec2(0.0), vec2(0.093, 0.040)));
+		ledge = sky - vec2(0.866, 0.349);
+		ledge = vec2(dot(ledge, tangent), dot(ledge, across));
+		molecular_head = min(molecular_head, core_distance(ledge, vec2(0.0), vec2(0.089, 0.029)));
 		float radiation = 0.14 + 3.25 * lamp(sky - vec2(0.188, 0.236), 0.041)
 				+ 1.55 * lamp(sky - vec2(0.32, 0.165), 0.037) + 3.45 * lamp(sky - vec2(0.902, 0.286), 0.039)
 				+ 1.70 * lamp(sky - vec2(0.844, 1.14), 0.047) + 2.1 * lamp(sky - vec2(0.125, 1.075), 0.046);
@@ -137,6 +147,12 @@ void fragment() {
 				+ 2.2 * lamp(sky - vec2(0.296, 0.154), 0.027);
 		float outer_pockets = 0.8 + 3.8 * lamp(sky - vec2(0.886, 0.167), 0.034)
 					+ 3.4 * lamp(sky - vec2(0.893, 0.577), 0.049);
+		// Projected squared distances stay constant along each viewing ray.
+		vec2 dv = sky - VIOLET_CORE;
+		vec2 dc = sky - CYAN_CORE;
+		vec2 dl = sky - vec2(0.138, 1.064);
+		vec2 dr = sky - CYAN_COMPANION;
+		vec4 source_r2 = vec4(dot(dv, dv), dot(dc, dc), dot(dl, dl), dot(dr, dr));
 		vec3 to_light = normalize(vec3(sky.x < 0.5 ? 0.46 : -0.53, -0.60, -0.52));
 		for (int i = 0; i < 32; i++) {
 			float z = -0.21 + (float(depth_slice * 32 + i) + 0.5) * step_size;
@@ -164,7 +180,12 @@ void fragment() {
 			float screen_dust = smoothstep(-0.02, 0.36, pores + 0.43 * debris)
 					* exp(-abs(z + 0.133 + 0.027 * folds.x) * 28.0)
 					* dot(reach, exp(-abs(silhouette + 0.042 * fissure.x + 0.025) * 15.0));
-			float extinction = 30.0 * screen_dust + 38.0 * opaque_gas + 2.6 * density + 32.0 * dust + 24.0 * dark_lane + 0.38 * skirt;
+			// Broken overhangs project in front of the deeper bank. Their
+			// transverse structure stays coherent along a short viewing path.
+			float overhang = dot(reach, exp(-abs(silhouette - 0.017 + 0.050 * fissure.x + 0.019 * shreds.x) * 38.0))
+					* smoothstep(-0.11, 0.35, cliff.x - 0.64 * fissure.x + 0.63 * debris)
+					* exp(-abs(z + 0.137) * 19.0);
+			float extinction = 18.0 * overhang + 30.0 * screen_dust + 38.0 * opaque_gas + 2.6 * density + 32.0 * dust + 24.0 * dark_lane + 0.38 * skirt;
 			float optical = extinction * step_size;
 			float transmission = exp(-optical);
 			float shadow = exp(-0.80 * shadow_density(pos + to_light * 0.027, reach)
@@ -191,7 +212,7 @@ void fragment() {
 			float hot_mass = body * exp(3.15 * clumps) * (0.23 + 1.10 * nests);
 			float strand = pow(max(0.0, 1.0 - abs(shreds.x + 0.48 * threads.x) * 2.9), 3.0);
 			float front_detail = (1.0 - rear) * smoothstep(-0.21, 0.44, lumps + debris);
-			float ion = irradiance * 1.25 * hot_mass * (0.31 + 0.69 * shadow)
+			float ion = irradiance * 1.53 * hot_mass * (0.31 + 0.69 * shadow)
 					* (0.84 + front_detail * (1.8 * micro + 0.75 * strand));
 			// Small filaments grow out of illuminated gas and disappear in
 			// the intervening voids. Only fragments of the cold caps light up.
@@ -205,9 +226,9 @@ void fragment() {
 			vec4 front = silhouette + 0.032 * folds.x + 0.014 * shreds.x
 					+ 0.011 * ripples.x + 0.004 * granules.x + 0.70 * (z + 0.08) * (z + 0.08);
 			float lit_face = dot(reach, exp(-0.5 * front * front / (width * width)));
-			float veins = 0.13 + 1.22 * ripples.y + 0.79 * granules.y + 0.37 * micro;
+			float veins = 0.31 + 0.93 * ripples.y + 0.63 * granules.y + 0.31 * micro;
 			float granulated_mass = exp(2.2 * fissure.x + 2.5 * ripples.x + 1.05 * granules.x);
-			ion += irradiance * 13.5 * lit_face * (0.12 + exposure * granulated_mass)
+			ion += irradiance * 10.3 * lit_face * (0.12 + exposure * granulated_mass)
 					* veins * (0.22 + 1.45 * nests) * (0.32 + 0.68 * shadow);
 
 			float exposed_cap = exp(-abs(head - 1.24) * 5.1) * wall * shadow;
@@ -230,15 +251,47 @@ void fragment() {
 			ion += (radiation + 0.4 * knot_light) * 2.5 * grains_light * shadow + (radiation + knot_light) * 2.8 * grains_scatter;
 			float scatter = (0.54 + 0.70 * radiation + 0.42 * knot_light) * (1.55 * density + 0.60 * skirt + 1.22 * mantle * porous + 1.9 * remote_gas * porous) * (0.12 + 0.88 * shadow);
 			scatter += (0.8 + 0.7 * radiation) * 5.2 * grains_scatter;
+			// Hot, exposed parcels and cooler shielded gas can have similar
+			// total radiance. Carry their relative contributions along the ray.
+			float composition = noise3(pos * vec3(6.4, 7.3, 4.6) + vec3(3.8, 23.4, 17.5));
+			float excitation = smoothstep(-0.52, 0.58, 0.70 * composition + 0.40 * folds.x
+					- 0.36 * cold + 0.35 * log(1.0 + irradiance) + 0.44 * shadow - 0.46 - 0.21 * dust);
+			// Light leaks between the cold columns and illuminates material
+			// behind their tips. Their cores still absorb the emission behind them.
+			float recess = exp(-2.6 * abs(head - 1.40)) * wall * shadow;
+			ion += 4.8 * irradiance * recess * (0.25 + structure);
+			float back_wall = dot(reach, exp(-abs(silhouette + 0.038 + 0.11 * bulk.x + 0.026 * folds.x) * 24.0));
+			float back_light = rear * back_wall * (radiation + 0.55 * knot_light)
+					* (0.28 + 1.5 * structure) * (0.3 + 0.7 * shadow);
+			scatter += 2.8 * back_light;
+			ion += 1.8 * back_light;
+			// A thin illuminated column of dust carries forward scattered
+			// light just outside the cliffs. Fine structure is resolved only
+			// where the local source lights this column.
+			vec4 apron_face = silhouette - 0.024 + 0.041 * folds.x + 0.025 * fissure.x;
+			float apron = dot(reach, exp(-abs(apron_face) * 25.0)) * exp(-abs(z + 0.050) * 16.0);
+			float flecks = exp(1.65 * granules.x + 1.20 * flakes.x + 0.44 * grains);
+			float skin_light = apron * irradiance * (0.18 + 0.82 * shadow)
+					* smoothstep(-0.32, 0.35, cliff.x + 0.5 * folds.x) * flecks;
+			scatter += 1.85 * skin_light;
+			ion += 1.75 * skin_light;
+			// Embedded sources illuminate only the gas at their depth.
+			// A dense wall crossing the sightline still eclipses the halo.
+			vec4 dz = z - vec4(-0.052, -0.059, -0.038, -0.048);
+			vec4 r2 = source_r2 + dz * dz;
+			float incident = dot(vec4(0.009, 0.011, 0.005, 0.007), 1.0 / (vec4(0.00011) + r2));
+			float lit_gas = incident * wall * (0.24 + 1.3 * structure) * (0.36 + 0.64 * shadow);
+			ion += 2.8 * lit_gas;
+			scatter += 1.7 * lit_gas;
 			// Exact homogeneous-segment solution for emission and absorption.
 			float path = optical > 0.001 ? (1.0 - transmission) / extinction : step_size * (1.0 - 0.5 * optical);
-			radiance += through * path * vec2(ion, scatter);
+			radiance += through * path * vec3(ion, scatter, ion * excitation);
 			through *= transmission;
 			if (through < 0.001) { break; }
 		}
 	}
-	// RGB stores linear integrated line/continuum radiance and optical depth
-	// with a transfer curve, not display colors. Keep precision in deep shadows.
-	vec3 material = vec3(radiance, -log(max(through, 0.00001))) / vec3(24.0, 6.0, 9.0);
-	COLOR = vec4(sqrt(sqrt(clamp(material, vec3(0.0), vec3(1.0)))), 1.0);
+	// RGBA stores line flux, scattered continuum, optical depth and excited
+	// line flux. Fourth-root encoding retains precision in the diffuse skirts.
+	vec4 material = vec4(radiance.xy, -log(max(through, 0.00001)), radiance.z);
+	COLOR = sqrt(sqrt(clamp(material / COLUMN_RANGE, vec4(0.0), vec4(1.0))));
 }

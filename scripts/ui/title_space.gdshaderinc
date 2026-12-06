@@ -1,5 +1,10 @@
 #include "res://scripts/ui/title_radiance.gdshaderinc"
 
+// Orbit geometry in the title illustration's own pixel coordinates.
+const vec2 TITLE_ART_SIZE = vec2(1080.0, 1920.0);
+const vec2 ORBIT_CENTER = vec2(540.0, 750.0);
+const float ORBIT_RADIUS = 294.0;
+
 uniform sampler2DArray nebula_columns : repeat_disable, filter_linear_mipmap;
 uniform sampler2D lens_glare : repeat_disable, filter_linear;
 uniform float sky_reveal : hint_range(0.0, 1.0) = 1.0;
@@ -39,7 +44,7 @@ vec4 erf4(vec4 x) {
 	return sign(x) * sqrt(1.0 - exp(-u * (1.27323954 + 0.147 * u) / (1.0 + 0.147 * u)));
 }
 
-vec3 stellar_psf(vec2 d, float pixel, float sigma, float halo_radius, float flux, float side, float temperature, int population, bool diffraction, float lens) {
+vec3 stellar_psf(vec2 d, float pixel, float sigma, float halo_radius, float flux, float side, float temperature, vec4 gas_color, int population, bool diffraction, float lens) {
 	float d2 = dot(d, d);
 	// Convolve the core with the pixel footprint (box variance w²/12).
 	// The solid-angle factor retains the integrated energy of faint stars.
@@ -52,18 +57,20 @@ vec3 stellar_psf(vec2 d, float pixel, float sigma, float halo_radius, float flux
 		core = 0.5 * PI * variance * integral.x * integral.y / (pixel * pixel);
 	}
 	// Core size, scattering radius and spectral type are independent.
-	vec3 tint = mix(vec3(0.41, 0.19, 1.0), vec3(0.16, 0.58, 1.0), smoothstep(0.30, 0.70, side));
-	tint = mix(tint, vec3(0.62, 0.81, 1.0), smoothstep(0.18, 0.91, temperature));
-	vec3 white = mix(tint, vec3(1.0), 0.27 + 0.72 * smoothstep(0.25, 2.0, flux));
+	float right = smoothstep(0.30, 0.70, side);
+	vec3 tint = mix(mix(vec3(0.69, 0.095, 0.77), vec3(0.32, 0.24, 1.0), temperature),
+			mix(vec3(0.06, 0.82, 0.79), vec3(0.21, 0.45, 1.0), temperature), right);
+	tint = mix(tint, gas_color.rgb, gas_color.a);
+	vec3 white = mix(tint, vec3(1.0), 0.25 + 0.74 * smoothstep(0.20, 2.3, flux));
 	vec3 light = core * white * (population == 2 ? 1.55 : 1.0);
-	float inner_width = population == 2 ? 0.00155 : 1.7 * sigma;
+	float inner_width = population == 2 ? mix(0.00148, 0.00235, smoothstep(6.0, 16.0, flux)) : 1.7 * sigma;
 	float inner_var = inner_width * inner_width;
 	float alpha2 = inner_var + pixel * pixel / 12.0;
 	float inner = pow(1.0 + d2 / alpha2, -2.35) * inner_var / alpha2;
-	light += (population == 0 ? 0.032 : (population == 1 ? 0.12 : 0.26)) * inner * tint;
+	light += (population == 0 ? 0.032 : (population == 1 ? 0.15 : 0.25)) * inner * tint;
 	if (population == 2 && sky_quality > 0) {
 		float halo = pow(1.0 + d2 / (halo_radius * halo_radius), -1.98);
-		light += tint * 0.011 * halo * lens;
+		light += tint * mix(0.012, 0.026, smoothstep(5.5, 16.0, flux)) * halo * lens;
 		if (sky_quality >= 2 && diffraction) {
 			// A common aperture orientation, tapered with distance. Only
 			// the brightest fraction of the two-percent catalog resolves it.
@@ -76,19 +83,43 @@ vec3 stellar_psf(vec2 d, float pixel, float sigma, float halo_radius, float flux
 	return flux * light;
 }
 
-// Compact stars within the brightest emission knots share the coordinates
-// of the local radiation sources. Their optical profiles are screen-space
-// even when the gas banks spread apart on a wide viewport.
-vec3 embedded_star(vec2 p, vec2 source, vec2 pixel_scale, float pixel, float flux, float sigma, float lens) {
-	vec2 d = (p - source) * pixel_scale;
-	float d2 = dot(d, d);
-	if (d2 >= 0.001296) { return vec3(0.0); }
-	float halo_radius = (0.0042 + 0.0016 * source.x) * star_halo_scale;
-	return (1.0 - smoothstep(0.000625, 0.001296, d2))
-			* stellar_psf(d, pixel, sigma * star_core_scale, halo_radius, flux, source.x, 0.15, 2, false, lens);
+// Cull whole sources, including their PSF support, in title-art space.
+bool intersects_orbit(vec2 pos, vec2 orbit_center, float support, float pixel) {
+	return abs(length(pos - orbit_center) - ORBIT_RADIUS / TITLE_ART_SIZE.x)
+			< support + 2.5 / TITLE_ART_SIZE.x + pixel;
 }
 
-vec3 optical_stars(vec2 p, float width, float pixel, float time, int population, float lens) {
+// Position in the gas field, flux and angular core width of the named stars.
+const vec4 PLACED_STARS[8] = {
+	vec4(VIOLET_CORE, 16.0, 0.00124), vec4(VIOLET_COMPANION, 7.8, 0.00068),
+	vec4(CYAN_CORE, 17.5, 0.00125), vec4(CYAN_COMPANION, 9.8, 0.00077),
+	vec4(0.138, 1.064, 10.2, 0.00112), vec4(0.878, 0.162, 11.5, 0.00102),
+	vec4(0.064, 1.413, 7.8, 0.00106), vec4(0.764, 0.109, 9.4, 0.00116)
+};
+
+vec3 placed_stars(vec2 p, vec2 extent, vec2 orbit_center, vec4 gas_color, float pixel) {
+	const float support = 0.036;
+	vec3 light = vec3(0.0);
+	for (int i = 0; i < PLACED_STARS.length(); i++) {
+		vec4 source = PLACED_STARS[i];
+		float y = source.y * extent.y;
+		if (abs(p.y - y) >= support) { continue; }
+		// Inverse of the gas bank's horizontal projection on wide viewports.
+		float offset = source.x - 0.5;
+		float u = 0.5 + offset * extent.x / (1.0 + 2.0 * abs(offset) * (extent.x - 1.0));
+		vec2 pos = vec2(u * extent.x, y);
+		vec2 d = p - pos;
+		float d2 = dot(d, d);
+		if (d2 >= support * support || intersects_orbit(pos, orbit_center, support, pixel)) { continue; }
+		float halo_radius = (0.0042 + 0.0016 * source.x) * star_halo_scale;
+		light += (1.0 - smoothstep(0.000625, support * support, d2))
+				* stellar_psf(d, pixel, source.w * star_core_scale, halo_radius, source.z, source.x,
+						fract(source.y * 3.7), gas_color, 2, false, bloom_strength);
+	}
+	return light;
+}
+
+vec3 optical_stars(vec2 p, float width, vec2 orbit_center, vec4 gas_color, float pixel, float time, int population) {
 	// Squared grid frequencies set the relative population sizes.
 	float freq = population == 0 ? 71.5 : (population == 1 ? 28.0 : 11.0);
 	vec2 grid = p * freq;
@@ -98,7 +129,7 @@ vec3 optical_stars(vec2 p, float width, float pixel, float time, int population,
 	vec2 center = 0.16 + 0.68 * source.xy;
 	vec2 pos = (vec2(cell) + center) / freq;
 	// Thin the original seeded catalog in place, preserving its rare brightest sources.
-	float keep = population == 2 && source.w > 0.84 ? 1.0 : 0.60;
+	float keep = population == 0 ? 0.40 : (population == 2 && source.w > 0.84 ? 1.0 : 0.60);
 	if (source.z >= keep * star_occupancy(pos, width)) { return vec3(0.0); }
 	vec4 optics = catalog_sample(cell, seed + 51767u);
 	vec2 d = (fract(grid) - center) / freq;
@@ -107,11 +138,12 @@ vec3 optical_stars(vec2 p, float width, float pixel, float time, int population,
 			(population == 1 ? mix(0.075, 1.1, source.w * source.w) : mix(0.75, 12.0, pow(source.w, 2.6)));
 	if (population == 2 && optics.w > 0.65) { flux *= 1.0 + 0.018 * sin(time + TAU * optics.z); }
 	float halo_radius = mix(0.0032, 0.0064, optics.z) * star_halo_scale;
-	vec3 star = stellar_psf(d, pixel, sigma * star_core_scale, halo_radius, flux,
-			pos.x / width, optics.y, population, source.w > 0.92, lens);
-	// Taper the optically faint tail before the nearest edge of each cell.
 	vec2 room = min(center, 1.0 - center) / freq;
 	float aperture = min(room.x, room.y);
+	if (population < 2) { aperture = min(aperture, 1.5 * pixel + 6.0 * sigma * star_core_scale); }
+	if (intersects_orbit(pos, orbit_center, aperture, pixel)) { return vec3(0.0); }
+	vec3 star = stellar_psf(d, pixel, sigma * star_core_scale, halo_radius, flux,
+			pos.x / width, optics.y, gas_color, population, source.w > 0.92, bloom_strength);
 	return star * (1.0 - smoothstep(0.56 * aperture * aperture, aperture * aperture, dot(d, d)));
 }
 
@@ -134,28 +166,30 @@ vec3 space_background(vec2 uv, vec2 extent, vec3 art) {
 	for (int i = 0; i < 3; i++) {
 		float depth = float(i);
 		vec2 drift = (1.0 - 0.37 * depth) * vec2(0.0024 * sin(orbit + depth), 0.0012 * cos(orbit + 0.8 * depth));
-		vec3 m = decode_column(texture(nebula_columns, vec3(uv + drift, depth), lod_bias).rgb);
+		vec4 m = decode_column(texture(nebula_columns, vec3(uv + drift, depth), lod_bias));
 		float breath = 1.0 - breath_depth * (1.0 - cos(TIME * TAU / 24.0 + depth * 0.65));
 		gas += transmission * emitted_light(m, side) * breath;
 		transmission *= exp(-m.z);
 	}
-	if (sky_quality > 0 && bloom_strength > 0.0) {
-		vec3 b = texture(lens_glare, uv + 0.0011 * vec2(sin(orbit + 1.0), cos(orbit + 0.8))).rgb;
-		b *= b;
-		b *= b * 12.0;
-		vec3 radii = vec3(0.20, sky_quality >= 2 ? 0.085 : 0.0, sky_quality == 3 ? 0.038 : 0.0);
-		gas += dot(b, radii) * bloom_strength * mix(vec3(0.97, 0.23, 0.95), vec3(0.10, 0.88, 1.0), side);
+	float local_flux = peak_flux(gas);
+	vec4 gas_color = vec4(gas / max(local_flux, 0.0001), 0.64 * smoothstep(0.008, 0.34, local_flux));
+	if (bloom_strength > 0.0) {
+		vec2 pitch = 1.0 / vec2(textureSize(lens_glare, 0));
+		vec2 drift = 0.0011 * vec2(sin(orbit + 1.0), cos(orbit + 0.8));
+		vec2 glare_uv = clamp(uv + drift, 0.5 * pitch * vec2(3.0, 1.0), 1.0 - 0.5 * pitch * vec2(3.0, 1.0));
+		const vec3 weights = vec3(0.21, 0.084, 0.042);
+		for (int i = 0; i < sky_quality; i++) {
+			vec3 b = texture(lens_glare, vec2((glare_uv.x + float(i)) / 3.0, glare_uv.y)).rgb;
+			b *= b;
+			gas += (b * b) * (12.0 * weights[i] * bloom_strength);
+		}
 	}
 	gas *= nebula_brightness * smoothstep(0.0, 0.72, sky_reveal);
-	vec3 stars = transmission * optical_stars(p, extent.x, pixel, orbit * 10.0, 0, bloom_strength);
-	stars += mix(transmission, 1.0, 0.45) * optical_stars(p, extent.x, pixel, orbit * 12.0, 1, bloom_strength);
-	stars += optical_stars(p, extent.x, pixel, orbit * 15.0, 2, bloom_strength);
-	vec2 field = uv * vec2(1.0, 16.0 / 9.0);
-	vec2 pixel_scale = vec2(pixel) / max(fwidth(field), vec2(0.000001));
-	stars += embedded_star(field, VIOLET_CORE, pixel_scale, pixel, 13.0, 0.00086, bloom_strength);
-	stars += embedded_star(field, VIOLET_COMPANION, pixel_scale, pixel, 7.8, 0.00068, bloom_strength);
-	stars += embedded_star(field, CYAN_CORE, pixel_scale, pixel, 13.6, 0.00084, bloom_strength);
-	stars += embedded_star(field, CYAN_COMPANION, pixel_scale, pixel, 9.8, 0.00077, bloom_strength);
+	vec2 orbit_center = (ORBIT_CENTER + 0.5 * (extent - 1.0) * TITLE_ART_SIZE) / TITLE_ART_SIZE.x;
+	vec3 stars = transmission * optical_stars(p, extent.x, orbit_center, gas_color, pixel, orbit * 10.0, 0);
+	stars += mix(transmission, 1.0, 0.45) * optical_stars(p, extent.x, orbit_center, gas_color, pixel, orbit * 12.0, 1);
+	stars += optical_stars(p, extent.x, orbit_center, gas_color, pixel, orbit * 15.0, 2);
+	stars += placed_stars(p, extent, orbit_center, gas_color, pixel);
 	stars *= star_brightness * smoothstep(0.52, 1.0, sky_reveal);
 	if (sky_pass != 0) { return display_sky(sky_pass == 1 ? gas : (sky_pass == 2 ? stars : gas + stars)); }
 	float background = 1.0 - smoothstep(0.070, 0.17, peak_flux(art));
