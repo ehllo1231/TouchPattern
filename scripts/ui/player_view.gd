@@ -381,7 +381,8 @@ func _load_chart(path: String, from_phrase: int = -1) -> void:
 	_reset_session()
 	note_sounds.prepare_demo_mix(stream, session.demo_times, _music_end_seconds())
 	progress.value = 0.0
-	_set_phase("demo", from_phrase if from_phrase >= 0 and from_phrase < chart.phrases.size() else 0)
+	var first := from_phrase if from_phrase >= 0 and from_phrase < chart.phrases.size() else 0
+	_set_phase("wait" if chart.phrases[first].get("rest", false) else "demo", first)
 	menu_error.visible = false
 	_show_menu()
 
@@ -507,8 +508,9 @@ func _advance_gameplay(audio_time: float) -> float:
 	else:
 		session.advance(judge_time)
 	var demos := session.demos_between(_last_time, chart_time)
-	for cell in demos:
-		demo_pad.flash(cell)
+	if not _showing_rest():
+		for cell in demos:
+			demo_pad.flash(cell)
 	if note_sounds.demo_mix != null:
 		# The synchronized track covers notes strictly before the audio ends.
 		# Charts extending into silence still need live feedback for later notes.
@@ -555,7 +557,7 @@ func _update_phase(time: float) -> void:
 	var phase := session.phase_at(time)
 	_set_phase(str(phase.kind), int(phase.index))
 	var beat: float = phase.song_beat
-	if phase.kind != "complete":
+	if phase.kind != "complete" and not _showing_rest():
 		decor.show_transition_cue(session.diamond_cue_at(beat))
 	if is_finite(_next_demo_beat):
 		var phrase: Dictionary = session.chart.phrases[_visual_phrase]
@@ -566,15 +568,23 @@ func _update_phase(time: float) -> void:
 		transition_warning.show_at(beat - start, end - start, _warning_accent)
 
 
+func _showing_rest() -> bool:
+	return _visual_phase == "wait" and _visual_phrase >= 0
+
+
 func _set_phase(kind: String, phrase_index: int = -1, refresh: bool = false) -> void:
 	if phrase_index < 0 and kind in ["demo", "response"] and session != null:
 		phrase_index = int(session.phase_at(_chart_time(clock.seconds())).index)
 	if not refresh and _visual_phase == kind and _visual_phrase == phrase_index:
 		return
-	if kind == "complete":
-		decor.clear_beat()
 	_visual_phase = kind
 	_visual_phrase = phrase_index
+	if kind == "complete" or _showing_rest():
+		decor.clear_beat()
+	if _showing_rest():
+		demo_pad.clear()
+		input_pad.clear()
+		timing_readout.clear()
 	_next_demo_beat = INF
 	var phrases: Array = session.chart.phrases if session != null else []
 	var length := 4.0
@@ -605,6 +615,8 @@ func _prepare_warning(phrases: Array, current: Dictionary) -> void:
 	var next_start := INF
 	var next_length := 0.0
 	for phrase in phrases:
+		if phrase.get("rest", false):
+			continue
 		var start := float(phrase.show_beat)
 		if start >= response + length - 0.000001 and start < next_start:
 			next_start = start
@@ -623,7 +635,12 @@ func _press(cell: int, event: InputEvent = null) -> void:
 	if auto_mode or state != "playing" or _judging_finished:
 		return
 	# Keep the session's early/late window, including taps just before a phase boundary.
-	var result := session.hit(cell, _chart_time(clock.seconds()) - offset_ms / 1000.0)
+	var time := _chart_time(clock.seconds())
+	if not is_zero_approx(offset_ms):
+		var phase := session.phase_at(time)
+		if phase.kind == "wait" and phase.index >= 0:
+			return
+	var result := session.hit(cell, time - offset_ms / 1000.0)
 	if result != "IGNORED" and not preview_mode:
 		note_sounds.play_input()
 	if result in ["PERFECT", "GOOD", "OK"]:
@@ -632,6 +649,8 @@ func _press(cell: int, event: InputEvent = null) -> void:
 
 
 func _judged(kind: String, cell: int, error_ms: float) -> void:
+	if _showing_rest():
+		return
 	if auto_mode and not preview_mode and kind in ["PERFECT", "GOOD", "OK"]:
 		note_sounds.play_input()
 	input_pad.show_judgment(cell, kind)

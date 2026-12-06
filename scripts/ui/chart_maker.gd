@@ -50,6 +50,7 @@ var _initial_grid_phrases: Array = []
 var audio_edit := LineEdit.new()
 var show_spin := SpinBox.new()
 var length_spin := SpinBox.new()
+var rest_check := CheckBox.new()
 var fade_spin := SpinBox.new()
 var audio_end_button: Button
 var pattern_strip := PatternStrip.new()
@@ -330,6 +331,10 @@ func _build_ui() -> void:
 	var strip_hint := AppStyle.label("클릭해서 선택 · 휠로 가로 이동", 11, AppStyle.MUTED)
 	strip_hint.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	strip_header.add_child(strip_hint)
+	rest_check.text = "쉬기"
+	rest_check.tooltip_text = "선택한 패턴의 시범과 재현을 모두 쉬어요. 체크를 해제하면 기존 노트가 다시 재생돼요."
+	rest_check.toggled.connect(_set_rest)
+	strip_header.add_child(rest_check)
 	strip_header.add_child(AppStyle.button("+ 추가", _add_phrase))
 	strip_header.add_child(AppStyle.button("− 삭제", _delete_phrase))
 	var strip_tracks := HBoxContainer.new()
@@ -485,6 +490,7 @@ func _display_phrase(index: int) -> void:
 	_updating = true
 	show_spin.value = float(phrase.show_beat)
 	length_spin.value = float(phrase.length_beats)
+	rest_check.set_pressed_no_signal(phrase.get("rest", false))
 	_refresh_audio_end_controls()
 	_updating = false
 	timeline.set_phrase(phrase)
@@ -514,13 +520,15 @@ func _change_length(value: float) -> void:
 	for note in phrase.notes:
 		if float(note.beat) >= value:
 			length_spin.set_value_no_signal(float(phrase.length_beats))
-			_status("줄일 구간에 노트가 있어요. 먼저 해당 노트를 지워 주세요.", true)
+			_status("쉬기를 해제하고 줄일 구간의 노트를 먼저 지워 주세요." if phrase.get("rest", false) else "줄일 구간에 노트가 있어요. 먼저 해당 노트를 지워 주세요.", true)
 			return
 	_change_phrase("length_beats", value)
 	timeline.set_phrase(phrase)
 
 
 func _toggle_note(beat: float, cell: int) -> void:
+	if chart.phrases[selected].get("rest", false):
+		return
 	_stop_preview()
 	var notes: Array = chart.phrases[selected].notes
 	var found := -1
@@ -536,6 +544,18 @@ func _toggle_note(beat: float, cell: int) -> void:
 		return float(a.beat) < float(b.beat) if not is_equal_approx(float(a.beat), float(b.beat)) else int(a.cell) < int(b.cell)
 	)
 	timeline.queue_redraw()
+	_refresh_strip()
+	_mark_dirty()
+
+
+func _set_rest(resting: bool) -> void:
+	_stop_preview()
+	var phrase: Dictionary = chart.phrases[selected]
+	if resting:
+		phrase.rest = true
+	else:
+		phrase.erase("rest")
+	timeline.set_phrase(phrase)
 	_refresh_strip()
 	_mark_dirty()
 
@@ -674,7 +694,7 @@ func _pattern_pulse_phase() -> float:
 	var phase := -1.0
 	for phrase in chart.phrases:
 		var beats := {}
-		for note in phrase.notes:
+		for note in TouchChart.playable_notes(phrase):
 			if is_equal_approx(float(note.beat), roundf(float(note.beat))):
 				beats[roundi(float(note.beat))] = true
 		var has_run := false
@@ -698,7 +718,7 @@ func _needs_initial_grid() -> bool:
 	# A draft can already contain the author's quarter-note test pattern.
 	# A custom tempo or offbeat notes still belong to the authored timeline.
 	for phrase in chart.phrases:
-		if phrase.notes.is_empty():
+		if TouchChart.playable_notes(phrase).is_empty():
 			continue
 		if chart.bpm != DEFAULT_BPM or not is_equal_approx(phrase.show_beat, roundf(phrase.show_beat)) or not is_equal_approx(phrase.response_beat, roundf(phrase.response_beat)):
 			return false
@@ -940,12 +960,13 @@ func _preview_effects_at(beat: float) -> void:
 	playtest.chart = chart
 	playtest._reset_session(RhythmSession.new(chart))
 	playtest._update_phase(time)
-	for cell in playtest.session.demos_between(time - PREVIEW_FLASH_SECONDS, time):
-		playtest.demo_pad.flash(cell)
+	var phase := playtest.session.phase_at(time)
+	if phase.kind != "wait" or phase.index < 0:
+		for cell in playtest.session.demos_between(time - PREVIEW_FLASH_SECONDS, time):
+			playtest.demo_pad.flash(cell)
 	playtest.demo_pad.visuals_paused = true
 	playtest.state = "paused"
 	playtest.input_pad.interactive = false
-	var phase := playtest.session.phase_at(time)
 	if phase.index >= 0:
 		_display_phrase(phase.index)
 	timeline.playhead = float(phase.beat) if phase.index >= 0 else -1.0
@@ -993,7 +1014,7 @@ func _prepare_preview_sounds(audio: AudioStream, audio_end: float) -> void:
 	for index in _preview_session.phrase_indices:
 		var phrase: Dictionary = chart.phrases[index]
 		for start_beat in [float(phrase.show_beat), float(phrase.response_beat)]:
-			for note in phrase.notes:
+			for note in TouchChart.playable_notes(phrase):
 				var time := TouchChart.beat_to_seconds(chart, start_beat + float(note.beat))
 				if time >= first_time and time <= _preview_end:
 					_preview_sound_times.append(time)
@@ -1067,16 +1088,20 @@ func _update_preview(time: float) -> void:
 		_display_phrase(int(phase.index))
 	if int(phase.index) == selected:
 		timeline.playhead = float(phase.beat)
-		preview_label.text = "%s   ·   %.2f박" % ["시범" if phase.kind == "demo" else "재현", float(phase.beat)]
+		if phase.kind == "wait":
+			preview_label.text = "쉬기 · 양쪽 대기"
+		else:
+			preview_label.text = "%s   ·   %.2f박" % ["시범" if phase.kind == "demo" else "재현", float(phase.beat)]
 		if _preview_continuous:
 			preview_label.text = "연속 · %02d/%02d\n%s" % [selected + 1, chart.phrases.size(), preview_label.text]
 	else:
 		timeline.playhead = -1.0
 		preview_label.text = "연속 듣기\n다음 구간 대기" if _preview_continuous else "재생 준비"
 	var phrase: Dictionary = chart.phrases[selected]
+	var notes := TouchChart.playable_notes(phrase)
 	for start_beat in [float(phrase.show_beat), float(phrase.response_beat)]:
-		for index in range(phrase.notes.size()):
-			var note: Dictionary = phrase.notes[index]
+		for index in range(notes.size()):
+			var note: Dictionary = notes[index]
 			var note_time := TouchChart.beat_to_seconds(chart, start_beat + float(note.beat))
 			var elapsed := time - note_time
 			if elapsed < 0.0 or elapsed >= PREVIEW_FLASH_SECONDS:

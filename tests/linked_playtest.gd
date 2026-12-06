@@ -99,9 +99,78 @@ func run() -> void:
 		await process_frame
 	check(not maker.clock.running and window.visible and game.session.counts.PERFECT == 1, "Real audio playback advances AUTO and stops both views at the selected boundary")
 	check(claps.is_empty(), "The linked game does not play a second copy of the editor's note sounds")
+	check_rest_pattern(maker)
 	maker.queue_free()
 	await process_frame
 	check(not is_instance_valid(window), "Closing the maker releases its companion")
 	await create_timer(0.2).timeout
 	print("Linked playtest: %d checks, %d failures" % [checks, failures])
 	quit(0 if failures == 0 else 1)
+
+
+func check_rest_pattern(maker: ChartMaker) -> void:
+	maker._new_chart()
+	maker.bpm_spin.value = 120.0
+	maker.show_spin.value = 0.0
+	maker._toggle_note(0, 0)
+	maker._add_phrase()
+	maker._toggle_note(0, 3)
+	maker.rest_check.button_pressed = true
+	maker._toggle_note(1, 2)
+	check(maker.chart.phrases[1].notes.size() == 1 and maker.dirty, "Resting preserves the original note and locks note editing")
+	maker._add_phrase()
+	check(maker.show_spin.value == 16 and not maker.rest_check.button_pressed, "A four-beat rest reserves eight beats before the next pattern")
+	maker._toggle_note(0, 1)
+	maker.chart.bpm_changes = [{"beat": 12.0, "bpm": 150.0}]
+	var path := "user://tests/rest_pattern_%d.json" % OS.get_process_id()
+	maker._save_to(path)
+	check(maker._load_chart(path), "Rest patterns survive saving and reopening")
+	check(SongLibrary.track(path).notes == 2, "The song library counts only playable notes")
+	maker._select_phrase(1)
+	maker._listen()
+	check(maker.rest_check.button_pressed and maker._preview_sound_times.is_empty() and maker._preview_session.notes.is_empty(), "A selected rest plays music without scheduling claps or judgments")
+	check(is_equal_approx(maker._preview_end, TouchChart.beat_to_seconds(maker.chart, 16)), "Rest preview uses both halves, including a tempo change")
+	maker._select_phrase(0)
+	maker.auto_mode_check.button_pressed = true
+	maker._listen(true)
+	check(maker._preview_sound_times.size() == 4, "Continuous preview schedules both halves of the two playable patterns")
+	var game := maker.playtest
+	at_beat(maker, 4.0)
+	for beat in [8.0, 10.0, 12.0, 15.99]:
+		at_beat(maker, beat)
+		check(maker.clock.running and maker.selected == 1 and "대기" in maker.preview_label.text and game._visual_phase == "wait", "Continuous preview follows the rest at beat %s" % beat)
+		check(not game.demo_pad.emphasis and not game.input_pad.emphasis and not game.transition_warning.visible and game.decor._cue == Vector2(-1, -1), "Both grids and transition cues are idle at beat %s" % beat)
+		check(game.session.hit(3, TouchChart.beat_to_seconds(maker.chart, beat)) == "IGNORED" and game.session.combo == 1 and game.session.counts.MISS == 0, "Rest taps preserve judgments and combo")
+	at_beat(maker, 16.1)
+	check(maker.selected == 2 and game.demo_pad.emphasis, "The next demonstration starts after eight resting beats")
+	at_beat(maker, 20.1)
+	check(game.session.score == 2000 and game.session.combo == 2, "AUTO resumes judging the next response")
+	maker._select_phrase(1)
+	maker.rest_check.button_pressed = false
+	maker._listen()
+	check(maker._preview_sound_times.size() == 2 and maker._preview_session.notes.size() == 1, "Unchecking rest restores the original pattern")
+	maker._stop_preview()
+
+	var player := PlayerView.new()
+	player.initial_path = path
+	root.add_child(player)
+	player.auto_mode = true
+	player.av_offset_ms = 0.0
+	player._start()
+	player.set_process(false)
+	player.clock.pause()
+	for beat in [8.5, 12.5, 16.5, 20.5]:
+		player.clock._paused_seconds = TouchChart.beat_to_seconds(player.chart, beat)
+		player._process(0.0)
+		if beat < 16.0:
+			check(player._visual_phase == "wait" and player.session.score == 1000, "The game waits through both halves of a rest")
+			check(player.demo_pad._glow.count(0.0) == 4 and player.input_pad._glow.count(0.0) == 4, "A frame crossing into rest does not replay previous tile flashes")
+	check(player.session.score == 2000 and player.session.counts.MISS == 0, "The saved chart plays through the rest in game")
+	player.free()
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+
+	maker._new_chart()
+	maker.rest_check.button_pressed = true
+	check(TouchChart.validate(maker.chart).is_empty(), "A deliberate empty rest is a valid chart")
+	maker.chart.phrases[0].rest = "false"
+	check(not TouchChart.validate(maker.chart).is_empty(), "Rest must be a boolean")

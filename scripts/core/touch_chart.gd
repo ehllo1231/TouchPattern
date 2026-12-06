@@ -36,6 +36,10 @@ static func _number(value: Variant) -> bool:
 	return (value is int or value is float) and is_finite(float(value))
 
 
+static func playable_notes(phrase: Dictionary) -> Array:
+	return [] if phrase.get("rest", false) else phrase.notes
+
+
 static func validate(data: Dictionary, require_notes: bool = true) -> String:
 	if data.get("format_version") != VERSION:
 		return "지원하는 채보 버전은 1이에요."
@@ -71,13 +75,15 @@ static func validate(data: Dictionary, require_notes: bool = true) -> String:
 	elif data.has("fade_out_seconds"):
 		return "페이드 아웃을 쓰려면 곡 종료 지점을 먼저 지정해 주세요."
 	var intervals: Array[Dictionary] = []
-	var note_count := 0
+	var has_notes_or_rest := false
 	var audio_end_matches_phrase := false
 	for index in range(data.phrases.size()):
 		var phrase: Variant = data.phrases[index]
 		var prefix := "패턴 %d: " % (index + 1)
 		if not phrase is Dictionary:
 			return prefix + "패턴 형식이 올바르지 않아요."
+		if not phrase.get("rest", false) is bool:
+			return prefix + "쉬기 설정은 체크 또는 해제여야 해요."
 		for key in ["show_beat", "response_beat", "length_beats"]:
 			if not _number(phrase.get(key)):
 				return prefix + key + " 값은 숫자여야 해요."
@@ -93,6 +99,7 @@ static func validate(data: Dictionary, require_notes: bool = true) -> String:
 		intervals.append({"start": float(phrase.response_beat), "end": float(phrase.response_beat) + length})
 		if not phrase.get("notes") is Array:
 			return prefix + "노트 목록을 확인해 주세요."
+		has_notes_or_rest = has_notes_or_rest or phrase.get("rest", false) or not phrase.notes.is_empty()
 		var seen: Dictionary = {}
 		for note in phrase.notes:
 			if not note is Dictionary or not _number(note.get("beat")) or not _number(note.get("cell")):
@@ -107,9 +114,8 @@ static func validate(data: Dictionary, require_notes: bool = true) -> String:
 			if seen.has(identity):
 				return prefix + "같은 박자와 칸에 노트가 중복되어 있어요."
 			seen[identity] = true
-			note_count += 1
-	if require_notes and note_count == 0:
-		return "노트를 하나 이상 배치해 주세요."
+	if require_notes and not has_notes_or_rest:
+		return "노트를 배치하거나 패턴에 쉬기를 체크해 주세요."
 	if has_audio_end and not audio_end_matches_phrase:
 		return "곡 종료 지점은 패턴의 재현 구간 끝과 맞아야 해요."
 	intervals.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a.start < b.start)

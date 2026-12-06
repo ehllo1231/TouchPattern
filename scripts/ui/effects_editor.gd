@@ -45,6 +45,7 @@ func _ready() -> void:
 	column.add_child(legend)
 	legend.add_child(AppStyle.label("시범", 13, GameGrid.VIOLET))
 	legend.add_child(AppStyle.label("재현", 13, GameGrid.TEAL))
+	legend.add_child(AppStyle.label("쉬기", 13, AppStyle.MUTED))
 	legend.add_child(AppStyle.label("눈금을 눌러 위치 이동 · 구간 양 끝을 끌어 길이 조절", 13, AppStyle.MUTED))
 	track.seek_requested.connect(func(beat: float): seek_requested.emit(beat))
 	track.effect_selected.connect(select_effect)

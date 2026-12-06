@@ -43,7 +43,8 @@ func _draw() -> void:
 	for phrase in chart.get("phrases", []):
 		for key in ["show_beat", "response_beat"]:
 			var rect := Rect2(_x(phrase[key]), 91, phrase.length_beats * PX, 10)
-			draw_rect(rect, GameGrid.VIOLET if key == "show_beat" else GameGrid.TEAL)
+			var color := GameGrid.VIOLET if key == "show_beat" else GameGrid.TEAL
+			draw_rect(rect, AppStyle.MUTED if phrase.get("rest", false) else color)
 	var x := _x(cursor)
 	draw_line(Vector2(x, 25), Vector2(x, 116), AppStyle.TEXT, 1.5)
 	draw_colored_polygon(PackedVector2Array([Vector2(x-4,25), Vector2(x+4,25), Vector2(x,31)]), AppStyle.TEXT)

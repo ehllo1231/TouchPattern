@@ -19,6 +19,7 @@ func _ready() -> void:
 
 func set_phrase(data: Dictionary) -> void:
 	phrase = data
+	mouse_default_cursor_shape = Control.CURSOR_ARROW if phrase.get("rest", false) else Control.CURSOR_POINTING_HAND
 	clear_preview()
 	custom_minimum_size.x = maxf(600.0, float(phrase.length_beats) * 120.0 + LEFT + 16.0)
 	queue_redraw()
@@ -48,8 +49,9 @@ func _draw() -> void:
 		draw_line(Vector2(x, TOP), Vector2(x, TOP + 4.0 * row - 4.0), AppStyle.LINE if is_beat else Color("182234"), 1.0)
 		if is_beat:
 			draw_string(font, Vector2(x + 3.0, 23.0), str(int(beat)), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, AppStyle.MUTED)
-	for index in range(phrase.notes.size()):
-		var note: Dictionary = phrase.notes[index]
+	var notes := TouchChart.playable_notes(phrase)
+	for index in range(notes.size()):
+		var note: Dictionary = notes[index]
 		var beat := float(note.beat)
 		var cell := int(note.cell)
 		var rect := Rect2(LEFT + beat * width + 3.0, TOP + cell * row + 6.0, maxf(8.0, width / float(snap) - 6.0), row - 16.0)
@@ -62,7 +64,8 @@ func _draw() -> void:
 	if playhead >= 0.0 and playhead < length:
 		var x := LEFT + playhead * width
 		draw_line(Vector2(x, TOP - 6.0), Vector2(x, TOP + 4.0 * row), AppStyle.TEXT, 2.0)
-	draw_string(font, Vector2(LEFT, TOP + 4.0 * row + 24.0), "빈칸은 쉼표 · 같은 박자에 여러 칸을 찍으면 동시치기", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, AppStyle.MUTED)
+	var hint := "쉬기 · 총 %s박 대기" % str(2.0 * length).trim_suffix(".0") if phrase.get("rest", false) else "빈칸은 쉼표 · 같은 박자에 여러 칸을 찍으면 동시치기"
+	draw_string(font, Vector2(LEFT, TOP + 4.0 * row + 24.0), hint, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, AppStyle.MUTED)
 
 
 func _row_height() -> float:
@@ -70,7 +73,7 @@ func _row_height() -> float:
 
 
 func _gui_input(event: InputEvent) -> void:
-	if not event is InputEventMouseButton or not event.pressed:
+	if phrase.get("rest", false) or not event is InputEventMouseButton or not event.pressed:
 		return
 	if event.button_index != MOUSE_BUTTON_LEFT and event.button_index != MOUSE_BUTTON_RIGHT:
 		return

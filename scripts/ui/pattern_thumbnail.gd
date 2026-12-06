@@ -28,7 +28,8 @@ func set_phrase(data: Dictionary, index: int, from_beat: float = 0.0, marks_audi
 	display_start_beat = from_beat
 	ends_audio = marks_audio_end
 	custom_minimum_size.x = float(phrase.length_beats) * PIXELS_PER_BEAT
-	tooltip_text = "패턴 %02d · %d노트%s\n시범 %s박 · 재현 %s박 · 길이 %s박" % [number, phrase.notes.size(), " · 곡 종료" if ends_audio else "", str(phrase.show_beat), str(phrase.response_beat), str(phrase.length_beats)]
+	var summary := "쉬기 · 총 %s박 대기" % str(2.0 * float(phrase.length_beats)).trim_suffix(".0") if phrase.get("rest", false) else "%d노트" % phrase.notes.size()
+	tooltip_text = "패턴 %02d · %s%s\n시범 %s박 · 재현 %s박 · 길이 %s박" % [number, summary, " · 곡 종료" if ends_audio else "", str(phrase.show_beat), str(phrase.response_beat), str(phrase.length_beats)]
 	queue_redraw()
 
 
@@ -65,7 +66,9 @@ func _draw() -> void:
 		var x := (float(tick) / 4.0 - display_start_beat) * PIXELS_PER_BEAT
 		var color := Color("304456") if tick % 4 == 0 else Color("182837")
 		draw_line(Vector2(x, HEADER_HEIGHT), Vector2(x, HEADER_HEIGHT + GRID_HEIGHT), color, 1.0)
-	for note in phrase.notes:
+	if phrase.get("rest", false):
+		draw_string(font, Vector2(0, HEADER_HEIGHT + GRID_HEIGHT / 2.0 + 5), "쉬기", HORIZONTAL_ALIGNMENT_CENTER, size.x, 12, AppStyle.MUTED)
+	for note in TouchChart.playable_notes(phrase):
 		var x := float(note.beat) * PIXELS_PER_BEAT
 		var width := maxf(1.0, minf(PIXELS_PER_BEAT / 4.0 - 2.0, size.x - x - 1.0))
 		var rect := Rect2(x + 1.0, HEADER_HEIGHT + int(note.cell) * ROW_HEIGHT + 4.0, width, ROW_HEIGHT - 8.0)

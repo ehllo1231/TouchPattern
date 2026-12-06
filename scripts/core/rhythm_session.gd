@@ -33,13 +33,14 @@ func _init(data: Dictionary, from_beat: float = -INF, only_phrase: int = -1) -> 
 		var phrase: Dictionary = chart.phrases[index]
 		var show_beat := float(phrase.show_beat)
 		var included: bool = show_beat >= start_beat and (only_phrase < 0 or index == only_phrase)
-		sections.append({"beat": show_beat, "demo": true, "included": included})
-		sections.append({"beat": float(phrase.response_beat), "demo": false, "included": included})
+		var resting: bool = phrase.get("rest", false)
+		sections.append({"beat": show_beat, "kind": "wait" if resting else "demo", "included": included})
+		sections.append({"beat": float(phrase.response_beat), "kind": "wait" if resting else "response", "included": included})
 		if not included:
 			continue
 		phrase_indices.append(index)
 		end_beat = maxf(end_beat, float(phrase.response_beat) + float(phrase.length_beats))
-		for note in phrase.notes:
+		for note in TouchChart.playable_notes(phrase):
 			demo_times.append(TouchChart.beat_to_seconds(chart, float(phrase.show_beat) + float(note.beat)))
 			_demo_cells.append(int(note.cell))
 			notes.append({"time": TouchChart.beat_to_seconds(chart, float(phrase.response_beat) + float(note.beat)), "cell": int(note.cell), "done": false})
@@ -49,7 +50,7 @@ func _init(data: Dictionary, from_beat: float = -INF, only_phrase: int = -1) -> 
 	for i in range(1, sections.size()):
 		var current := sections[i]
 		var previous := sections[i - 1]
-		if current.included and current.demo != previous.demo:
+		if current.included and current.kind != previous.kind and current.kind != "wait" and previous.kind != "wait":
 			_transition_beats.append(current.beat)
 			_approach_starts.append(maxf(previous.beat, current.beat - DIAMOND_LEAD_BEATS))
 
@@ -86,6 +87,9 @@ func auto_play(song_seconds: float) -> void:
 
 func hit(cell: int, song_seconds: float) -> String:
 	advance(song_seconds)
+	var phase := phase_at(song_seconds)
+	if phase.kind == "wait" and phase.index >= 0:
+		return "IGNORED"
 	var nearest: Dictionary = {}
 	var distance := WINDOW + 0.000001
 	for note in notes:
@@ -103,7 +107,7 @@ func hit(cell: int, song_seconds: float) -> String:
 		counts[kind] += 1
 		judged.emit(kind, cell, (song_seconds - float(nearest.time)) * 1000.0)
 		return kind
-	if phase_at(song_seconds).kind == "response":
+	if phase.kind == "response":
 		combo = 0
 		counts.MISS += 1
 		judged.emit("MISS", cell, 0.0)
@@ -124,7 +128,7 @@ func phase_at(song_seconds: float) -> Dictionary:
 		for kind in ["demo", "response"]:
 			var start := float(phrase.show_beat if kind == "demo" else phrase.response_beat)
 			if beat >= start and beat < start + length:
-				return {"kind": kind, "index": index, "song_beat": beat, "beat": beat - start, "progress": (beat - start) / length}
+				return {"kind": "wait" if phrase.get("rest", false) else kind, "index": index, "song_beat": beat, "beat": beat - start, "progress": (beat - start) / length}
 	return {"kind": "complete" if beat >= end_beat else "wait", "index": -1, "song_beat": beat, "beat": beat, "progress": 0.0}
 
 

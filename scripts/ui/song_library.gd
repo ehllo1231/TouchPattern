@@ -73,5 +73,5 @@ static func track(path: String, audio_lengths: Dictionary = {}) -> Dictionary:
 		return {"path": path, "title": str(chart.title), "name": name, "error": "곡의 음원을 찾을 수 없어요."}
 	var notes := 0
 	for phrase: Dictionary in chart.phrases:
-		notes += phrase.notes.size()
+		notes += TouchChart.playable_notes(phrase).size()
 	return {"path": path, "title": str(chart.title), "name": name, "artist": str(chart.get("artist", "")), "bpm": float(chart.bpm), "duration": TouchChart.audio_end_seconds(chart, float(audio_lengths[audio_path])), "phrases": chart.phrases.size(), "notes": notes, "error": ""}
