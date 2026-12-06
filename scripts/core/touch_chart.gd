@@ -13,6 +13,7 @@ const SNOW_SETTINGS := {
 const VERSION := 1
 const MIN_BPM := 30.0
 const MAX_BPM := 300.0
+const OVERLAP_TOLERANCE_BEATS := 0.000001
 const DEFAULT_FADE_OUT_SECONDS := 3.0
 const MAX_FADE_OUT_SECONDS := 60.0
 
@@ -120,7 +121,7 @@ static func validate(data: Dictionary, require_notes: bool = true) -> String:
 		return "곡 종료 지점은 패턴의 재현 구간 끝과 맞아야 해요."
 	intervals.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a.start < b.start)
 	for index in range(1, intervals.size()):
-		if float(intervals[index].start) < float(intervals[index - 1].end) - 0.000001:
+		if float(intervals[index].start) < float(intervals[index - 1].end) - OVERLAP_TOLERANCE_BEATS:
 			return "시범·재현 구간끼리 겹쳐 있어요. 시작 박자를 조정해 주세요."
 	return ""
 

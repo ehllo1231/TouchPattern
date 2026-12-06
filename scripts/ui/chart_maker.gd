@@ -563,10 +563,19 @@ func _set_rest(resting: bool) -> void:
 
 
 func _add_phrase(length: float = 4.0) -> void:
+	var start := _selected_response_end()
+	var response := start + length
+	var end := response + length
+	for index in chart.phrases.size():
+		var phrase: Dictionary = chart.phrases[index]
+		for section_start: float in [phrase.show_beat, phrase.response_beat]:
+			var section_end := section_start + float(phrase.length_beats)
+			if start < section_end - TouchChart.OVERLAP_TOLERANCE_BEATS and section_start < end - TouchChart.OVERLAP_TOLERANCE_BEATS:
+				_status("패턴 %02d와 겹쳐서 추가할 수 없어요." % (index + 1), true)
+				return
 	_stop_preview()
-	var start := TouchChart.end_beat(chart)
-	chart.phrases.append({"show_beat": start, "response_beat": start + length, "length_beats": length, "notes": []})
-	selected = chart.phrases.size() - 1
+	selected += 1
+	chart.phrases.insert(selected, {"show_beat": start, "response_beat": response, "length_beats": length, "notes": []})
 	_refresh_strip()
 	_select_phrase(selected)
 	_mark_dirty()

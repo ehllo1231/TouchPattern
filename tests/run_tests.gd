@@ -307,20 +307,37 @@ func _run() -> void:
 	Input.parse_input_event(wheel_release)
 	await process_frame
 	check(maker.pattern_strip.scroll_horizontal > 0, "The mouse wheel scrolls the thumbnail strip horizontally")
+	maker._add_phrase(1.0)
+	check(maker.chart == chart and maker.selected == 1 and not maker.dirty and "패턴 03" in maker.status_label.text, "An occupied downbeat reports the conflicting pattern without editing or changing selection")
+	# Leave eight beats between the selected response end (20) and the next demo (28).
+	maker.chart.phrases.remove_at(2)
+	maker._refresh_strip()
 	for length in [4, 2, 1]:
+		maker._select_phrase(1)
 		var add_button: Button
 		for button in maker.find_children("*", "Button", true, false):
 			if button.text == "+%d박" % length:
 				add_button = button
 				break
-		var start := TouchChart.end_beat(maker.chart)
-		var previous_count: int = maker.chart.phrases.size()
+		var original: Array = maker.chart.phrases.duplicate(true)
 		if add_button != null:
 			await click_control(add_button)
-		var added: Dictionary = maker.chart.phrases.back()
-		check(add_button != null and maker.selected == maker.chart.phrases.size() - 1 and added.show_beat == start and added.length_beats == length and added.response_beat == start + length, "The +%d button appends and selects the correct length at the end" % length)
-		if maker.chart.phrases.size() == previous_count + 1:
+		var added: Dictionary = maker.chart.phrases[maker.selected]
+		check(add_button != null and maker.selected == 2 and added.show_beat == 20 and added.length_beats == length and added.response_beat == 20 + length, "The +%d button inserts at the selected response end and selects the new pattern" % length)
+		if maker.chart.phrases.size() == original.size() + 1:
 			maker._delete_phrase()
+		check(maker.chart.phrases == original, "Inserting a %d-beat pattern preserves all surrounding patterns" % length)
+	# This rest's demo is far away. Only its response at 22 occupies the gap.
+	maker.chart.phrases.append({"show_beat": 0.0, "response_beat": 22.0, "length_beats": 2.0, "rest": true, "notes": []})
+	maker._refresh_strip()
+	maker._select_phrase(1)
+	var before_collision := maker.chart.duplicate(true)
+	maker._add_phrase(2.0)
+	check(maker.selected == 1 and maker.chart == before_collision and "겹쳐" in maker.status_label.text, "A delayed rest response also blocks insertion when only the new response overlaps")
+	maker._add_phrase(1.0)
+	check(maker.selected == 2 and maker._selected_response_end() == 22.0 and TouchChart.validate(maker.chart).is_empty(), "A new response may end exactly where another response begins")
+	maker._load_chart(TouchChart.SAMPLE)
+	maker._select_phrase(maker.chart.phrases.size() - 1)
 	maker._add_phrase()
 	await process_frame
 	await process_frame
