@@ -96,6 +96,23 @@ func flash(cell: int, failed: bool = false, strength: float = 1.0) -> void:
 	set_process(true)
 
 
+func show_demo_glow(cells: Array, strength: float) -> void:
+	var changed := false
+	for cell in range(4):
+		var value := strength if cells.has(cell) else 0.0
+		# Let a note fading across a phase change keep its demonstration color.
+		var tint := accent if emphasis or _glow[cell] == 0.0 else _hit_colors[cell]
+		if _glow[cell] == value and (value == 0.0 or _hit_colors[cell] == tint):
+			continue
+		_glow[cell] = value
+		_hit_colors[cell] = tint
+		# The song clock supplies the absolute brightness, including when seeking.
+		_decay[cell] = 0.0
+		changed = true
+	if changed:
+		_update_materials()
+
+
 func hold_preview_note(cell: int) -> void:
 	_activation = 1.0
 	flash(cell, false, 0.94)

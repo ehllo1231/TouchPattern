@@ -105,6 +105,12 @@ func _build_ui() -> void:
 	game_settings.add_theme_constant_override("separation", 24)
 	inspector.add_child(game_settings)
 	_build_palette()
+	var glow_settings := VBoxContainer.new()
+	game_settings.add_child(glow_settings)
+	glow_settings.add_child(AppStyle.label("시범 타일 잔광", 16))
+	_add_control(glow_settings, "demo_glow_gap_percent", "다음 타까지의 비율", AppStyle.TEXT, GuiLayout.MIN_DEMO_GLOW_PERCENT, 100, 1, "%")
+	_add_control(glow_settings, "demo_glow_max_ms", "최대 지속 시간", AppStyle.TEXT, GuiLayout.MIN_DEMO_GLOW_MS, GuiLayout.MAX_DEMO_GLOW_MS, 1, "ms")
+	glow_settings.add_child(_hint("비율을 낮추면 빠른 연타 사이의 불빛이 더 일찍 꺼집니다. 저장하면 열려 있는 채보 플레이테스트에 바로 적용됩니다."))
 	_add_control(game_settings, "demo_grid_size", "시범 그리드", AppStyle.TEXT, GuiLayout.MIN_GRID_SIZE, GuiLayout.MAX_GRID_SIZE, 1, "px")
 	_add_control(game_settings, "play_grid_size", "플레이 그리드", GameGrid.TEAL, GuiLayout.MIN_GRID_SIZE, GuiLayout.MAX_GRID_SIZE, 1, "px")
 	game_settings.add_child(_hint("2×2 그리드의 한 변 길이를 조절합니다.\n중심 위치는 유지됩니다.\n\n기준 화면: 540 × 960\n기본 크기: 260 × 260"))
@@ -376,8 +382,8 @@ func _start_transition_preview() -> void:
 	var upcoming := direction.y
 	var boundary := current * 2
 	var example := {"bpm": preview_bpm.value, "offset_seconds": 0.0, "phrases": [
-		{"show_beat": 0, "response_beat": current, "length_beats": current, "notes": []},
-		{"show_beat": boundary, "response_beat": boundary + upcoming, "length_beats": upcoming, "notes": []}
+		{"show_beat": 0, "response_beat": current, "length_beats": current, "notes": [{"beat": 0, "cell": 0}]},
+		{"show_beat": boundary, "response_beat": boundary + upcoming, "length_beats": upcoming, "notes": [{"beat": 0, "cell": 0}]}
 	]}
 	player_preview.session = RhythmSession.new(example)
 	player_preview._set_phase("wait")
@@ -408,15 +414,12 @@ func _process(delta: float) -> void:
 
 
 func _render_transition() -> void:
-	var was_demo := player_preview.demo_pad.emphasis
-	var previous_phrase := player_preview._visual_phrase
 	# Hold the last demo frame when the upcoming one-beat phrase ends here.
 	var display_beat := minf(preview_beat, TransitionWarning.LEAD_BEATS + 1.0 - 0.000001)
 	var time := TouchChart.beat_to_seconds(player_preview.session.chart, preview_start_beat + display_beat)
 	player_preview._update_phase(time)
+	player_preview._show_demo_at(time)
 	var demo := player_preview.demo_pad.emphasis
-	if demo and (not was_demo or previous_phrase != player_preview._visual_phrase):
-		player_preview.demo_pad.flash(0)
 	var left := ceili(TransitionWarning.LEAD_BEATS - preview_beat)
 	var phase := "시범" if demo else "플레이"
 	preview_beat_label.text = "%s · 다음 시범까지 %d박" % [phase, left] if left > 0 else "다음 시범 시작"
@@ -474,7 +477,7 @@ func _save() -> void:
 		return
 	saved_values = _values()
 	_refresh_dirty()
-	status.text = "저장됨 · 게임 창으로 돌아가면 적용됩니다. 다음 실행과 빌드에도 반영됩니다."
+	status.text = "저장됨 · 채보 플레이테스트에 바로 적용됩니다. 게임 창은 돌아가면 갱신됩니다."
 
 
 func _reset() -> void:

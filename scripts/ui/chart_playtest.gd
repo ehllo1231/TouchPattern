@@ -1,6 +1,7 @@
 extends PlayerView
 
 var _listen_end := 0.0
+var _layout_hash := ""
 
 
 func _init() -> void:
@@ -11,14 +12,39 @@ func _ready() -> void:
 	super._ready()
 	hud.pause_button.hide()
 	set_process_unhandled_key_input(true)
+	# The GUI editor saves from a separate process, even while it keeps focus.
+	var watcher := Timer.new()
+	watcher.wait_time = 0.2
+	watcher.timeout.connect(_reload_saved_layout)
+	add_child(watcher)
+	watcher.start()
+
+
+func _reload_saved_layout(starting: bool = false) -> void:
+	if not FileAccess.file_exists(gui_layout_path):
+		if starting:
+			_layout_hash = ""
+			apply_gui_layout(GuiLayout.new())
+		return
+	var signature := FileAccess.get_md5(gui_layout_path)
+	if signature.is_empty() or signature == _layout_hash:
+		return
+	var saved := GuiLayout.read_existing(gui_layout_path)
+	if saved == null:
+		return
+	_layout_hash = signature
+	apply_gui_layout(saved)
+	if not starting and session != null and not _visual_phase.is_empty():
+		_set_phase(_visual_phase, _visual_phrase, true)
+		_show_demo_at(_last_time)
 
 
 func begin(listening_session: RhythmSession, start: float, end: float) -> void:
+	_reload_saved_layout(true)
 	chart = listening_session.chart
 	_start_seconds = start
 	_listen_end = end
 	_last_time = start - 0.000001
-	apply_gui_layout(GuiLayout.read(gui_layout_path))
 	_reset_session(listening_session)
 	state = "playing"
 	input_pad.interactive = not auto_mode

@@ -5,6 +5,9 @@ const PATH := "res://assets/ui/gui_layout.tres"
 const DEFAULT_GRID_SIZE := 260.0
 const MIN_GRID_SIZE := 180.0
 const MAX_GRID_SIZE := 320.0
+const MIN_DEMO_GLOW_MS := 20.0
+const MAX_DEMO_GLOW_MS := 600.0
+const MIN_DEMO_GLOW_PERCENT := 10.0
 const MIN_TIMING_SCALE := 50.0
 const MAX_TIMING_SCALE := 160.0
 const MAX_TIMING_OFFSET_X := 270.0
@@ -30,6 +33,13 @@ const BEAT_COLORS := {4: &"four_beat_color", 2: &"two_beat_color", 1: &"one_beat
 @export_color_no_alpha var four_beat_color := GameGrid.VIOLET
 @export_color_no_alpha var two_beat_color := GameGrid.CORAL
 @export_color_no_alpha var one_beat_color := Color("#d9698b")
+
+@export_range(MIN_DEMO_GLOW_MS, MAX_DEMO_GLOW_MS, 1) var demo_glow_max_ms := 286.0:
+	set(value):
+		demo_glow_max_ms = clampf(value, MIN_DEMO_GLOW_MS, MAX_DEMO_GLOW_MS) if is_finite(value) else 286.0
+@export_range(MIN_DEMO_GLOW_PERCENT, 100, 1) var demo_glow_gap_percent := 75.0:
+	set(value):
+		demo_glow_gap_percent = clampf(value, MIN_DEMO_GLOW_PERCENT, 100.0) if is_finite(value) else 75.0
 
 @export_range(180, 320, 1) var demo_grid_size := DEFAULT_GRID_SIZE:
 	set(value):
@@ -68,12 +78,21 @@ var diamond_fade_beats := 2.0
 
 
 static func read(path: String = PATH) -> GuiLayout:
+	var saved := read_existing(path)
+	return saved if saved != null else GuiLayout.new()
+
+
+static func read_existing(path: String) -> GuiLayout:
 	if ResourceLoader.exists(path):
 		var resource := ResourceLoader.load(path, "", ResourceLoader.CACHE_MODE_IGNORE) as GuiLayout
 		if resource != null:
 			resource.diamond_fade_points = resource.fade_points()
 			return resource
-	return GuiLayout.new()
+	return null
+
+
+func demo_glow_seconds(gap_seconds: float) -> float:
+	return minf(demo_glow_max_ms / 1000.0, gap_seconds * demo_glow_gap_percent / 100.0)
 
 
 static func _safe_size(value: float) -> float:

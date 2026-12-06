@@ -989,10 +989,8 @@ func _preview_effects_at(beat: float) -> void:
 	playtest.chart = chart
 	playtest._reset_session(RhythmSession.new(chart))
 	playtest._update_phase(time)
+	playtest._show_demo_at(time)
 	var phase := playtest.session.phase_at(time)
-	if phase.kind != "wait" or phase.index < 0:
-		for cell in playtest.session.demos_between(time - PREVIEW_FLASH_SECONDS, time):
-			playtest.demo_pad.flash(cell)
 	playtest.demo_pad.visuals_paused = true
 	playtest.state = "paused"
 	playtest.input_pad.interactive = false

@@ -54,7 +54,7 @@ func run() -> void:
 	maker._listen()
 	check(maker.chart_path.is_empty() and game.state == "playing" and game.session == maker._preview_session and game.session.notes.size() == 1, "Section listening starts the visible game from the unsaved selected section")
 	at_beat(maker, 4.0)
-	check(game.demo_pad._glow[1] == 1.0 and maker.preview_pad._glow[1] > 0.9 and game._visual_phase == "demo", "The same unsaved note flashes in both views")
+	check(game.demo_pad._glow[1] > 0.99 and maker.preview_pad._glow[1] > 0.9 and game._visual_phase == "demo", "The same unsaved note flashes in both views")
 	at_beat(maker, 8.0)
 	var key := InputEventKey.new()
 	key.keycode = KEY_I
@@ -74,7 +74,7 @@ func run() -> void:
 	maker._listen(true)
 	check(window.visible and game.session.notes.size() == 1 and game.session.score == 0 and game.hud.auto_badge.visible, "Starting elsewhere reopens the same window and resets the run")
 	at_beat(maker, 12.0)
-	check(game._visual_phrase == 0 and game.demo_pad._glow[3] == 1.0 and maker.selected == 0, "A new start uses the newly selected section")
+	check(game._visual_phrase == 0 and game.demo_pad._glow[3] > 0.99 and maker.selected == 0, "A new start uses the newly selected section")
 	at_beat(maker, 14.0)
 	check(game.session.counts.PERFECT == 1 and not game.input_pad.interactive, "AUTO judges the current response at its authored time")
 	at_beat(maker, 16.1)
@@ -101,12 +101,65 @@ func run() -> void:
 	check(claps.is_empty(), "The linked game does not play a second copy of the editor's note sounds")
 	check_rest_pattern(maker)
 	check_authored_warning(maker)
+	await check_demo_glow(maker)
 	maker.queue_free()
 	await process_frame
 	check(not is_instance_valid(window), "Closing the maker releases its companion")
 	await create_timer(0.2).timeout
 	print("Linked playtest: %d checks, %d failures" % [checks, failures])
 	quit(0 if failures == 0 else 1)
+
+
+func check_demo_glow(maker: ChartMaker) -> void:
+	var game := maker.playtest
+	var pad := game.demo_pad
+	var path := "user://tests/playtest_glow_%d.tres" % OS.get_process_id()
+	game.gui_layout_path = path
+	maker._new_chart()
+	maker.bpm_spin.value = 120.0
+	maker.show_spin.value = 0.0
+	maker.chart.bpm_changes = [{"beat": 0.25, "bpm": 240.0}]
+	maker.chart.phrases[0].notes = [
+		{"beat": 1.5, "cell": 0}, {"beat": 0, "cell": 1}, {"beat": 0.5, "cell": 2}, {"beat": 0, "cell": 0}]
+	maker._listen(true)
+	var session := game.session
+	var onset := TouchChart.beat_to_seconds(maker.chart, 0)
+	var second := TouchChart.beat_to_seconds(maker.chart, 0.5)
+	var last := TouchChart.beat_to_seconds(maker.chart, 1.5)
+	var gap := second - onset
+	game.advance_to(onset + gap * 0.375)
+	check(is_equal_approx(pad._glow[0], 0.5) and pad._glow[0] == pad._glow[1], "A chord uses the 75% gap across a tempo change, even with unsorted notes")
+	game.advance_to(onset + gap * 0.8)
+	check(pad._glow.count(0.0) == 4, "All chord cells go dark before the next onset")
+	game.advance_to(second)
+	check(pad._glow[2] == 1.0 and pad._glow.count(0.0) == 3, "The next tile lights alone at the exact authored onset")
+	game.advance_to(last + 0.143)
+	check(is_equal_approx(pad._glow[0], 0.5), "The final note uses the default 286 ms cap")
+
+	var editor := GuiEditor.new()
+	editor.layout_path = path
+	root.add_child(editor)
+	editor.size_sliders.demo_glow_gap_percent.value = 50
+	editor.size_spins.demo_glow_max_ms.value = 100
+	check(game.gui_layout.demo_glow_gap_percent == 75.0, "Unsaved adjustments stay in the GUI editor")
+	editor.save_button.pressed.emit()
+	await create_timer(0.4).timeout
+	check(maker.clock.running and game.state == "playing" and game.session == session and game.gui_layout.demo_glow_max_ms == 100, "Saving updates the running playtest without a focus event or a new session")
+	game.advance_to(onset + gap * 0.375)
+	check(is_equal_approx(pad._glow[0], 0.25), "The running playtest uses the saved interval percentage")
+	game.advance_to(last + 0.1)
+	check(pad._glow.count(0.0) == 4, "The running playtest uses the saved maximum")
+	maker._stop_preview()
+	maker._preview_effects_at(1.7)
+	check(is_equal_approx(pad._glow[0], 0.5), "A paused seek previews the same decay at the selected beat")
+	editor.size_spins.demo_glow_max_ms.value = 200
+	editor.save_button.pressed.emit()
+	await create_timer(0.4).timeout
+	check(game.state == "paused" and is_equal_approx(pad._glow[0], 0.75), "Saving again updates the frozen note without starting playback")
+	editor.reset_button.pressed.emit()
+	check(editor.layout.demo_glow_max_ms == 286 and editor.layout.demo_glow_gap_percent == 75, "Game defaults restore both glow controls")
+	editor.queue_free()
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
 
 
 func check_authored_warning(maker: ChartMaker) -> void:

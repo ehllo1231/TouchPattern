@@ -500,15 +500,12 @@ func _advance_gameplay(audio_time: float) -> float:
 	var chart_time := _chart_time(audio_time)
 	# Select the phrase color before its very first demonstration flash.
 	_update_phase(chart_time)
+	_show_demo_at(chart_time)
 	var judge_time := chart_time if auto_mode else chart_time - offset_ms / 1000.0
 	if auto_mode:
 		session.auto_play(chart_time)
 	else:
 		session.advance(judge_time)
-	var demos := session.demos_between(_last_time, chart_time)
-	if not _showing_rest():
-		for cell in demos:
-			demo_pad.flash(cell)
 	if note_sounds.demo_mix != null:
 		# The synchronized track covers notes strictly before the audio ends.
 		# Charts extending into silence still need live feedback for later notes.
@@ -519,14 +516,26 @@ func _advance_gameplay(audio_time: float) -> float:
 		_last_sound_time = maxf(_last_sound_time, audio_time)
 	elif not preview_mode:
 		var sound_time := clock.demo_sound_time(audio_time)
-		if sound_time != chart_time or _last_sound_time != _last_time:
-			demos = session.demos_between(_last_sound_time, sound_time)
-		for _cell in demos:
+		for _cell in session.demos_between(_last_sound_time, sound_time):
 			note_sounds.play_demo()
 		_last_sound_time = maxf(_last_sound_time, sound_time)
-	_last_time = chart_time
 	_update_stats()
 	return judge_time
+
+
+func _show_demo_at(time: float) -> void:
+	_last_time = time
+	var times := session.demo_times
+	var next := times.bsearch(time, false)
+	if next == 0 or _showing_rest() or _visual_phase == "complete":
+		demo_pad.show_demo_glow([], 0.0)
+		return
+	# All cells on the same beat fade together until the next distinct onset.
+	var onset := times[next - 1]
+	var gap := times[next] - onset if next < times.size() else INF
+	var duration := gui_layout.demo_glow_seconds(gap)
+	var strength := 0.0 if time >= onset + duration else 1.0 - (time - onset) / duration
+	demo_pad.show_demo_glow(session.demo_cells_at[onset], strength)
 
 
 func _run_end_seconds() -> float:
