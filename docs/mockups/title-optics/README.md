@@ -4,6 +4,12 @@
 
 [성운](gas.png) · [별](stars.png) · [Bloom 전](before-bloom.png) · [Bloom 후](after-bloom.png) · [확대 비교](passes.jpg)
 
+## 첫 성운 셰이더 기록
+
+처음 절차적으로 그린 성운(커밋 `766df1c`)의 게임 화면이다. 비교샷은 왼쪽이 당시 레퍼런스, 오른쪽이 시작 후 8초의 게임 화면이다.
+
+[8초 스크린샷](first-nebula/title-at-8s.png) · [당시 비교샷](first-nebula/reference-comparison.jpg) · [원본 등장 GIF](first-nebula/reveal.gif)
+
 ## 화면 비교
 
 목표 이미지와 같은 941 × 1672에서 수정 전후의 시작 화면을 캡처했다. 왼쪽 위 성운에는 남보라와 연분홍 발광부가, 오른쪽에는 남청색 반사광과 청록색 가스가 함께 보인다. 중앙 여백의 최대 RGB 채널 중앙값은 전후 모두 30/255였다.
