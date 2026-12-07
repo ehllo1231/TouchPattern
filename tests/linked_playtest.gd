@@ -101,7 +101,7 @@ func run() -> void:
 	check(claps.is_empty(), "The linked game does not play a second copy of the editor's note sounds")
 	check_rest_pattern(maker)
 	check_authored_warning(maker)
-	check_repeat_seeks(maker)
+	await check_repeat_seeks(maker)
 	await check_demo_glow(maker)
 	maker.queue_free()
 	await process_frame
@@ -112,6 +112,9 @@ func run() -> void:
 
 
 func check_repeat_seeks(maker: ChartMaker) -> void:
+	var path := "user://tests/playtest_repeat_layout_%d.tres" % OS.get_process_id()
+	var game := maker.playtest
+	game.gui_layout_path = path
 	maker._new_chart()
 	maker.bpm_spin.value = 120
 	maker.show_spin.value = 0
@@ -121,24 +124,49 @@ func check_repeat_seeks(maker: ChartMaker) -> void:
 	maker._add_phrase(2)
 	maker._toggle_note(0, 1)
 	maker._select_phrase(0)
-	var lights := maker.playtest.repeat_indicators
+	var lights := game.repeat_indicators
 	maker._listen(true)
 	at_beat(maker, 0.625)
-	check(lights.capacities[1] == 3 and lights.remaining_counts[1] == 1, "Linked listening displays the current repeat count after skipping two demo onsets")
+	check(lights.capacities[1] == 4 and lights.remaining_counts[1] == 2, "Linked listening displays the current and last hit after skipping two demo onsets")
+	var session := game.session
+	var editor := GuiEditor.new()
+	editor.layout_path = path
+	root.add_child(editor)
+	editor.repeat_mode_select.select(1)
+	editor.repeat_mode_select.item_selected.emit(1)
+	check(game.gui_layout.repeat_orientation == HORIZONTAL, "Editing a layout previews it locally before saving")
+	editor.save_button.pressed.emit()
+	await create_timer(0.4).timeout
+	game.advance_to(TouchChart.beat_to_seconds(maker.chart, 0.625))
+	var tile := game.demo_pad.cell_rect(1)
+	var survivor := lights.slot_center(1, 4, 0)
+	check(game.session == session and maker.clock.running and game.gui_layout.repeat_orientation == VERTICAL, "The linked game receives the new axis during playback without restarting")
+	check(lights.remaining_counts[1] == 2 and survivor.x > tile.end.x and survivor.y > tile.get_center().y, "Tile 2 lights are on the right with the top stars extinguished first")
 	maker.tabs.current_tab = 1
 	maker.effects.track.seek_requested.emit(0.25)
 	at_beat(maker, 0.375)
-	check(maker.clock.running and lights.remaining_counts[1] == 2, "Seeking backward during listening starts the linked playtest within the earlier repeat")
+	check(maker.clock.running and lights.remaining_counts[1] == 3, "Seeking backward during listening starts the linked playtest within the earlier repeat")
 	at_beat(maker, 8.1)
 	check(maker.selected == 1 and lights.capacities.count(0) == 4, "Continuous listening clears repeat lights on the next unmarked phrase")
 	maker._stop_preview()
 	maker.effects.track.seek_requested.emit(0.5)
-	check(maker.playtest.state == "paused" and lights.remaining_counts[1] == 1 and lights.fade_levels[1] == 1.0, "Seeking from another phrase while paused restores the third flash at its exact onset")
+	check(game.state == "paused" and lights.remaining_counts[1] == 2 and lights.fade_levels[1] == 1.0, "Seeking from another phrase while paused restores the third flash at its exact onset")
+	session = game.session
+	var paused_time := game._last_time
+	editor.repeat_direction_selects[1].select(1)
+	editor.repeat_direction_selects[1].item_selected.emit(1)
+	editor.save_button.pressed.emit()
+	await create_timer(0.4).timeout
+	survivor = lights.slot_center(1, 4, 0)
+	check(game.session == session and game.state == "paused" and game._last_time == paused_time and lights.remaining_counts[1] == 2, "Changing tile direction keeps the paused playtest at the same note")
+	check(survivor.x > tile.end.x and survivor.y < tile.get_center().y, "The saved direction redraws the paused tile immediately with its bottom stars extinguished first")
 	maker.effects.track.seek_requested.emit(0.25)
-	check(not maker.clock.running and lights.capacities[1] == 3 and lights.remaining_counts[1] == 2, "Paused backward scrubbing restores the original fixed slots and the earlier count")
+	check(not maker.clock.running and lights.capacities[1] == 4 and lights.remaining_counts[1] == 3, "Paused backward scrubbing restores the original fixed slots and the earlier count")
 	maker.effects.track.seek_requested.emit(8.0)
 	check(maker.selected == 1 and lights.capacities.count(0) == 4, "A paused seek to the unmarked phrase leaves all repeat indicators dark")
 	maker.tabs.current_tab = 0
+	editor.queue_free()
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
 
 
 func check_demo_glow(maker: ChartMaker) -> void:

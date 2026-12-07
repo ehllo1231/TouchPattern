@@ -604,7 +604,7 @@ func _edit_repeat_group(apply: bool) -> void:
 	_stop_preview()
 	timeline.refresh_repeat_notes()
 	_mark_dirty()
-	_status("선택한 노트를 연타로 묶었어요. 노트의 숫자는 남은 별빛 수예요." if apply else "선택한 연타 묶음의 별빛을 해제했어요.")
+	_status("선택한 노트를 연타로 묶었어요. 별빛은 이번 타부터 세어 최대 4개까지 보여요." if apply else "선택한 연타 묶음의 별빛을 해제했어요.")
 
 
 func _set_rest(resting: bool) -> void:

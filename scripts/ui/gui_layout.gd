@@ -13,6 +13,7 @@ const MAX_TIMING_OFFSET_X := 270.0
 const MIN_TIMING_OFFSET_Y := -240.0
 const MAX_TIMING_OFFSET_Y := 800.0
 const WARNING_LEAD_BEATS := 2.0
+const TWO_BEAT_LIGHT := Color("ff9165")
 const MAX_DIAMOND_DISTANCE := 200.0
 const BEAT_COLORS := {4: &"four_beat_color", 2: &"two_beat_color", 1: &"one_beat_color"}
 
@@ -32,6 +33,11 @@ const BEAT_COLORS := {4: &"four_beat_color", 2: &"two_beat_color", 1: &"one_beat
 @export_color_no_alpha var four_beat_color := GameGrid.VIOLET
 @export_color_no_alpha var two_beat_color := GameGrid.CORAL
 @export_color_no_alpha var one_beat_color := Color("#d9698b")
+
+@export_enum("Horizontal", "Vertical") var repeat_orientation: int = HORIZONTAL
+# One flag per tile in reading order. Defaults extinguish stars from the outside in.
+@export_flags("1", "2", "3", "4") var repeat_right_first_tiles := 0b1010
+@export_flags("1", "2", "3", "4") var repeat_bottom_first_tiles := 0b1100
 
 @export_range(MIN_DEMO_GLOW_MS, MAX_DEMO_GLOW_MS, 1) var demo_glow_quarter_ms := 286.0:
 	set(value):
@@ -121,6 +127,24 @@ static func palette_beats(length: float) -> int:
 
 func demo_color(length: float) -> Color:
 	return get(BEAT_COLORS.get(palette_beats(length), &"four_beat_color"))
+
+
+func demo_light_color(length: float) -> Color:
+	var accent := demo_color(length)
+	return TWO_BEAT_LIGHT if palette_beats(length) == 2 and accent.is_equal_approx(GameGrid.CORAL) else accent
+
+
+func repeat_from_end(cell: int) -> bool:
+	var tiles := repeat_bottom_first_tiles if repeat_orientation == VERTICAL else repeat_right_first_tiles
+	return (tiles & (1 << cell)) != 0
+
+
+func set_repeat_from_end(cell: int, from_end: bool) -> void:
+	var flag := 1 << cell
+	if repeat_orientation == VERTICAL:
+		repeat_bottom_first_tiles = repeat_bottom_first_tiles | flag if from_end else repeat_bottom_first_tiles & ~flag
+	else:
+		repeat_right_first_tiles = repeat_right_first_tiles | flag if from_end else repeat_right_first_tiles & ~flag
 
 
 # X is the fraction of the approach completed.

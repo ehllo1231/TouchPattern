@@ -95,9 +95,9 @@ func _draw() -> void:
 		draw_line(Vector2(x, TOP - 6.0), Vector2(x, TOP + 4.0 * row), AppStyle.TEXT, 2.0)
 	var hint := "쉬기 · 총 %s박 대기" % str(2.0 * length).trim_suffix(".0") if phrase.get("rest", false) else "빈칸은 쉼표 · 같은 박자에 여러 칸을 찍으면 동시치기"
 	if repeat_editing and not phrase.get("rest", false):
-		hint = "같은 칸의 연속 노트를 클릭해 선택 · 숫자는 남은 별빛 수"
+		hint = "같은 칸의 연속 노트를 클릭해 선택 · 숫자는 이번 타를 포함한 남은 타수 (최대 4)"
 		if not repeat_selection.is_empty():
-			hint = "%d개 선택 · 빈칸을 클릭하면 선택 취소 · 숫자는 남은 별빛 수" % repeat_selection.size()
+			hint = "%d개 선택 · 빈칸을 클릭하면 선택 취소 · 숫자는 이번 타를 포함한 남은 타수 (최대 4)" % repeat_selection.size()
 	draw_string(font, Vector2(LEFT, TOP + 4.0 * row + 24.0), hint, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, AppStyle.MUTED)
 
 
@@ -122,7 +122,7 @@ func _get_tooltip(at_position: Vector2) -> String:
 	if repeat_counts.is_empty():
 		return ""
 	var index := _note_at(at_position)
-	return "연타 표시 · 남은 별빛 %d개" % repeat_counts[index] if repeat_counts.has(index) else ""
+	return "연타 표시 · 이번 타에 별빛 %d개" % repeat_counts[index] if repeat_counts.has(index) else ""
 
 
 func _select_repeat_at(point: Vector2) -> void:

@@ -1,6 +1,6 @@
 extends RefCounted
 
-const MAX_LIGHTS := 3
+const MAX_LIGHTS := 4
 
 
 # JSON stores just a phrase-local group number on each selected note, including
@@ -9,7 +9,7 @@ static func remaining_counts(notes: Array) -> Dictionary[int, int]:
 	var result: Dictionary[int, int] = {}
 	for run: Array in runs(notes):
 		for position in run.size():
-			result[run[position]] = mini(run.size() - 1 - position, MAX_LIGHTS)
+			result[run[position]] = mini(run.size() - position, MAX_LIGHTS)
 	return result
 
 

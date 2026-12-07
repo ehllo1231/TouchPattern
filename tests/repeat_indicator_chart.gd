@@ -30,7 +30,7 @@ func _initialize() -> void:
 	check(Groups.apply_group(notes, [2, 3, 0, 1, 4]), "Unsorted selections can form a five-note run")
 	check(Groups.apply_group(notes, [6, 5]), "A simultaneous run on another tile is independent")
 	var counts := Groups.remaining_counts(notes)
-	var expected := [1, 3, 0, 3, 2, 1, 0]
+	var expected := [2, 4, 1, 4, 3, 2, 1]
 	for i in notes.size():
 		check(counts[i] == expected[i], "Countdown at note %d" % i)
 	check(not Groups.apply_group(notes, [3, 1, 4, 0, 2]), "Re-applying the identical group is a no-op")
@@ -44,7 +44,7 @@ func _initialize() -> void:
 	Groups.repair(notes)
 	check(not notes.back().has("repeat_group") and notes[3].repeat_group != notes[4].repeat_group, "An inserted unmarked note splits a repeat without joining it")
 	counts = Groups.remaining_counts(notes)
-	check(counts[3] == 1 and counts[4] == 2, "Both valid fragments retain their markers")
+	check(counts[3] == 2 and counts[4] == 3, "Both valid fragments retain their markers")
 	notes.remove_at(1)
 	Groups.repair(notes)
 	check(not notes[2].has("repeat_group") and Groups.validate(notes).is_empty(), "Deleting a member removes an orphaned marker")

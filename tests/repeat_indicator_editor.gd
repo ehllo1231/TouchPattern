@@ -55,7 +55,7 @@ func _run() -> void:
 	for index in timeline.phrase.notes.size():
 		if timeline.repeat_counts.has(index):
 			counts.append(timeline.repeat_counts[index])
-	check(counts == [3, 2, 1, 0] and timeline.repeat_selection.is_empty(), "Timeline shows 3, 2, 1 and 0 on the selected four notes")
+	check(counts == [4, 3, 2, 1] and timeline.repeat_selection.is_empty(), "Timeline includes the current hit and displays 4, 3, 2, 1 on a four-hit group")
 	click(timeline, 0.25, 1)
 	click(timeline, 0.5, 1)
 	maker.repeat_apply.pressed.emit()
@@ -67,7 +67,7 @@ func _run() -> void:
 	check(timeline.repeat_counts.size() == 2 and not maker.repeat_clear.visible, "Marked notes stay legible during ordinary editing")
 	maker.repeat_mode.button_pressed = true
 	click(timeline, 0.5, 1)
-	check(not maker.repeat_clear.disabled, "The last member with zero remaining lights can clear its group")
+	check(not maker.repeat_clear.disabled, "The final one-star note can clear its group")
 	click(timeline, 1.5, 1)
 	check(maker.repeat_clear.disabled and timeline.repeat_selection.is_empty() and not maker.dirty, "Clicking a rest clears selection without changing the chart")
 	click(timeline, 0.5, 1)

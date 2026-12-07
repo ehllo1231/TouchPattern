@@ -44,6 +44,7 @@ var _judging_finished := false
 var _music_finished := false
 var demo_pad := GameGrid.new()
 var repeat_indicators := preload("res://scripts/ui/repeat_note_indicators.gd").new()
+var _demo_onsets := PackedFloat64Array([-INF, -INF, -INF, -INF])
 var input_pad := GameGrid.new()
 var hud := GameHUD.new()
 var progress: ProgressBar
@@ -321,6 +322,7 @@ func _build_settings() -> void:
 
 func apply_gui_layout(layout: GuiLayout) -> void:
 	gui_layout = layout
+	repeat_indicators.apply_layout(layout)
 	demo_pad.size = Vector2.ONE * layout.demo_grid_size
 	demo_pad.position = Vector2(270, 368) - demo_pad.size * 0.5
 	input_pad.size = Vector2.ONE * layout.play_grid_size
@@ -528,6 +530,7 @@ func _advance_gameplay(audio_time: float) -> float:
 
 func _show_demo_at(time: float) -> void:
 	_last_time = time
+	_demo_onsets.fill(-INF)
 	var strengths := PackedFloat32Array([0.0, 0.0, 0.0, 0.0])
 	if not _showing_rest() and _visual_phase != "complete":
 		var times := session.demo_times
@@ -542,9 +545,9 @@ func _show_demo_at(time: float) -> void:
 			# A newer hit replaces only its own tile's tail.
 			for cell in chord.cells:
 				strengths[cell] = strength
+				_demo_onsets[cell] = onset
 	demo_pad.show_demo_glow(strengths)
-	if _visual_phase == "demo":
-		repeat_indicators.show_at(_visual_phrase, time)
+	repeat_indicators.show_at(time, _demo_onsets, strengths)
 
 
 func _run_end_seconds() -> float:
@@ -581,14 +584,7 @@ func _update_phase(time: float) -> void:
 		return
 	var phrase: Dictionary = session.chart.phrases[next]
 	var start := float(phrase.show_beat) - TransitionWarning.LEAD_BEATS
-	transition_warning.show_at(beat - start, TransitionWarning.LEAD_BEATS - transition_warning.gap_beats, _demo_light_color(phrase.length_beats))
-
-
-func _demo_light_color(length: float) -> Color:
-	var accent := gui_layout.demo_color(length)
-	if GuiLayout.palette_beats(length) == 2 and accent.is_equal_approx(GameGrid.CORAL):
-		return TransitionWarning.ORANGE
-	return accent
+	transition_warning.show_at(beat - start, TransitionWarning.LEAD_BEATS - transition_warning.gap_beats, gui_layout.demo_light_color(phrase.length_beats))
 
 
 func _showing_rest() -> bool:
@@ -603,6 +599,7 @@ func _set_phase(kind: String, phrase_index: int = -1, refresh: bool = false) -> 
 	_visual_phase = kind
 	_visual_phrase = phrase_index
 	if kind == "complete" or _showing_rest():
+		repeat_indicators.clear()
 		decor.clear_beat()
 	if _showing_rest():
 		demo_pad.clear()
@@ -620,9 +617,6 @@ func _set_phase(kind: String, phrase_index: int = -1, refresh: bool = false) -> 
 
 func apply_phase_colors(kind: String, length: float) -> void:
 	var demo_accent := gui_layout.demo_color(length)
-	repeat_indicators.tint = _demo_light_color(length)
-	if kind != "demo":
-		repeat_indicators.clear()
 	demo_pad.set_accent(demo_accent)
 	demo_pad.set_active(kind == "demo")
 	input_pad.set_active(kind == "response")

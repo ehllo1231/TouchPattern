@@ -4,7 +4,7 @@ extends Control
 signal light_changed(light: Color)
 
 const LEAD_BEATS := GuiLayout.WARNING_LEAD_BEATS
-const ORANGE := Color("ff9165")
+const ORANGE := GuiLayout.TWO_BEAT_LIGHT
 const TUBE_MASK := preload("res://assets/ui/transition_warning.svg")
 const NEON_SHADER := preload("res://scripts/ui/transition_warning.gdshader")
 
