@@ -332,6 +332,8 @@ func apply_gui_layout(layout: GuiLayout) -> void:
 	decor.configure(layout, Vector2(demo_pad.position.y + demo_pad.size.y, input_pad.position.y))
 	if not preview_mode and not _visual_phase.is_empty():
 		_set_phase(_visual_phase, _visual_phrase, true)
+		if state in ["playing", "paused"]:
+			_show_demo_at(_last_time)
 
 
 func _position_timing_readout() -> void:

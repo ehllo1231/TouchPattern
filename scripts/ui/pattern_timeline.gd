@@ -13,6 +13,7 @@ var preview_highlights: Dictionary = {}
 var repeat_editing := false
 var repeat_selection: Array[int] = []
 var repeat_counts: Dictionary[int, int] = {}
+var _repeat_include_current := true
 const LEFT := 48.0
 const TOP := 34.0
 const MIN_ROW := 38.0
@@ -33,9 +34,19 @@ func set_phrase(data: Dictionary) -> void:
 
 
 func refresh_repeat_notes() -> void:
-	repeat_counts = RepeatIndicators.remaining_counts(TouchChart.playable_notes(phrase))
+	_update_repeat_counts()
 	repeat_selection.clear()
 	repeat_selection_changed.emit()
+
+
+func apply_gui_layout(layout: GuiLayout) -> void:
+	if _repeat_include_current != layout.repeat_include_current:
+		_repeat_include_current = layout.repeat_include_current
+		_update_repeat_counts()
+
+
+func _update_repeat_counts() -> void:
+	repeat_counts = RepeatIndicators.remaining_counts(TouchChart.playable_notes(phrase), _repeat_include_current)
 	queue_redraw()
 
 
@@ -95,9 +106,9 @@ func _draw() -> void:
 		draw_line(Vector2(x, TOP - 6.0), Vector2(x, TOP + 4.0 * row), AppStyle.TEXT, 2.0)
 	var hint := "쉬기 · 총 %s박 대기" % str(2.0 * length).trim_suffix(".0") if phrase.get("rest", false) else "빈칸은 쉼표 · 같은 박자에 여러 칸을 찍으면 동시치기"
 	if repeat_editing and not phrase.get("rest", false):
-		hint = "같은 칸의 연속 노트를 클릭해 선택 · 숫자는 이번 타를 포함한 남은 타수 (최대 4)"
+		hint = "한 타 또는 같은 칸의 연속 노트를 선택 · 숫자는 이 타에 표시할 별빛 수"
 		if not repeat_selection.is_empty():
-			hint = "%d개 선택 · 빈칸을 클릭하면 선택 취소 · 숫자는 이번 타를 포함한 남은 타수 (최대 4)" % repeat_selection.size()
+			hint = "%d개 선택 · 빈칸을 클릭하면 선택 취소 · 숫자는 이 타에 표시할 별빛 수" % repeat_selection.size()
 	draw_string(font, Vector2(LEFT, TOP + 4.0 * row + 24.0), hint, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, AppStyle.MUTED)
 
 

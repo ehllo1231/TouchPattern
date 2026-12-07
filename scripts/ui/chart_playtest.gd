@@ -1,5 +1,7 @@
 extends PlayerView
 
+signal gui_layout_applied(layout: GuiLayout)
+
 var _listen_end := 0.0
 var _layout_hash := ""
 
@@ -18,6 +20,11 @@ func _ready() -> void:
 	watcher.timeout.connect(_reload_saved_layout)
 	add_child(watcher)
 	watcher.start()
+
+
+func apply_gui_layout(layout: GuiLayout) -> void:
+	super.apply_gui_layout(layout)
+	gui_layout_applied.emit(layout)
 
 
 func _reload_saved_layout(starting: bool = false) -> void:

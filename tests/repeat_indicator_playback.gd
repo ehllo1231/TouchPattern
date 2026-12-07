@@ -29,6 +29,8 @@ func fixture() -> Dictionary:
 	# Another group on the same lane. The JSON may list notes in any order.
 	notes.append({"beat": 1.75, "cell": 1, "repeat_group": 5})
 	notes.append({"beat": 1.5, "cell": 1, "repeat_group": 5})
+	notes.append({"beat": 2.0, "cell": 3, "repeat_group": 6})
+	notes.append({"beat": 2.125, "cell": 3})
 	notes.reverse()
 	chart.phrases = [
 		{"show_beat": 4, "response_beat": 8, "length_beats": 4, "notes": notes},
@@ -54,6 +56,40 @@ func at_time(player: PlayerView, seconds: float) -> void:
 
 func at_beat(player: PlayerView, beat: float) -> void:
 	at_time(player, TouchChart.beat_to_seconds(player.chart, beat))
+
+
+func check_count_modes(player: PlayerView) -> void:
+	var lights := player.repeat_indicators
+	var original := player.gui_layout
+	var future_only := GuiLayout.new()
+	future_only.repeat_include_current = false
+	at_beat(player, 4.0)
+	player.apply_gui_layout(future_only)
+	check(lights.capacities == PackedInt32Array([1, 3, 2, 3]) and lights.capacities == lights.remaining_counts, "Switching at the onset centers only future hits in every group")
+	var surviving_slot := lights.slot_center(2, lights.capacities[2], 0)
+	at_beat(player, 4.25)
+	check(lights.remaining_counts == PackedInt32Array([0, 2, 1, 2]) and lights.fade_levels.count(1.0) == 4, "Future-only mode starts extinction on each new note")
+	check(lights.slot_center(2, lights.capacities[2], 0) == surviving_slot, "The remaining star of a future-only triple stays in its original slot")
+	at_beat(player, 4.5)
+	check(lights.remaining_counts[2] == 0 and lights.fade_levels[2] == 1.0, "The last onset of a triple starts fading its final future-star")
+	var end := TouchChart.beat_to_seconds(player.chart, 4.5)
+	at_time(player, end + 0.012)
+	check(lights.fade_levels[2] > 0.0 and lights.fade_levels[2] < 1.0, "Future-only extinction dims the outgoing star")
+	at_time(player, end + 0.04)
+	check(lights.capacities[2] == 0 and player.demo_pad._glow[2] > 0.0, "Future-only mode finishes extinction before the tile glow ends")
+	at_beat(player, 12.0)
+	check(lights.capacities[2] == 4 and lights.remaining_counts[2] == 4, "A five-hit sequence has four future hits on the first note")
+	at_beat(player, 12.25)
+	check(lights.remaining_counts[2] == 3 and lights.fade_levels[2] == 1.0, "At the second note of five there are three future hits")
+	at_beat(player, 6.0)
+	check(player.demo_pad._glow[3] == 1.0 and lights.capacities[3] == 0 and lights.fade_levels[3] == 0.0, "A marked single hit emits no star in future-only mode")
+	player.apply_gui_layout(original)
+	check(lights.capacities[3] == 1 and lights.remaining_counts[3] == 1 and lights.last_light_levels[3] == 1.0, "The same authored single hit displays a centered full star when the current hit is included")
+	at_beat(player, 6.04)
+	check(lights.remaining_counts[3] == 1 and lights.last_light_levels[3] == player.demo_pad._glow[3] and lights.last_light_levels[3] < 1.0, "A marked single star fades with its own tile")
+	at_beat(player, 6.125)
+	check(lights.capacities[3] == 0 and player.demo_pad._glow[3] == 1.0, "An ordinary single hit on the same tile cannot relight the indicator")
+	at_beat(player, 4.0)
 
 
 func check_geometry(player: PlayerView) -> void:
@@ -165,6 +201,7 @@ func _run() -> void:
 	check(player.demo_pad._glow.count(1.0) == 4 and lights.light_color(1) == GameGrid.VIOLET, "First four-beat flash and violet indicators start together")
 	player._press(1)
 	check(lights.remaining_counts == PackedInt32Array([2, 4, 3, 4]), "An early input cannot advance a repeat")
+	check_count_modes(player)
 	check_geometry(player)
 	var first_positions := PackedVector2Array()
 	for cell in 4:
@@ -183,6 +220,11 @@ func _run() -> void:
 	await create_timer(0.06).timeout
 	player._process(0.06)
 	check(lights.fade_levels == held, "Pause freezes even a partially faded light")
+	var future_only := GuiLayout.new()
+	future_only.repeat_include_current = false
+	player.apply_gui_layout(future_only)
+	check(player.state == "paused" and lights.remaining_counts == PackedInt32Array([0, 2, 1, 2]), "A paused player immediately reflects the alternate count at the same hit")
+	player.apply_gui_layout(GuiLayout.new())
 	player._toggle()
 	await pause_clock(player)
 	at_time(player, second + 0.045)

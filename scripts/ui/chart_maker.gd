@@ -97,6 +97,7 @@ func _build_playtest_window() -> void:
 	add_child(playtest_window)
 	playtest.clock = clock
 	playtest.preferences_path = preferences_path
+	playtest.gui_layout_applied.connect(timeline.apply_gui_layout)
 	playtest_window.add_child(playtest)
 	playtest.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	auto_mode_check.toggled.connect(playtest.set_auto)
@@ -341,11 +342,11 @@ func _build_ui() -> void:
 	repeat_mode.toggle_mode = true
 	repeat_mode.focus_mode = Control.FOCUS_NONE
 	repeat_mode.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	repeat_mode.tooltip_text = "타임라인에서 같은 칸의 연속 노트를 선택해 시범 별빛을 설정해요."
+	repeat_mode.tooltip_text = "타임라인에서 한 타 또는 같은 칸의 연속 노트를 선택해 시범 별빛을 설정해요."
 	repeat_mode.toggled.connect(timeline.set_repeat_editing)
 	repeat_tools.add_child(repeat_mode)
 	repeat_apply = AppStyle.button("적용", _edit_repeat_group.bind(true))
-	repeat_apply.tooltip_text = "같은 칸에서 이어지는 노트를 두 개 이상 선택해 한 연타로 묶어요."
+	repeat_apply.tooltip_text = "선택한 노트에 별빛을 설정해요. 같은 칸의 연속 노트는 한 묶음으로 표시해요."
 	repeat_tools.add_child(repeat_apply)
 	repeat_clear = AppStyle.button("해제", _edit_repeat_group.bind(false))
 	repeat_clear.tooltip_text = "선택한 노트가 속한 연타 묶음의 별빛을 모두 해제해요."
@@ -565,6 +566,7 @@ func _toggle_note(beat: float, cell: int) -> void:
 		return
 	_stop_preview()
 	var notes: Array = chart.phrases[selected].notes
+	var previous_groups := RepeatIndicators.group_sizes(notes)
 	var found := -1
 	for index in range(notes.size()):
 		if int(notes[index].cell) == cell and is_equal_approx(float(notes[index].beat), beat):
@@ -577,7 +579,7 @@ func _toggle_note(beat: float, cell: int) -> void:
 	notes.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
 		return float(a.beat) < float(b.beat) if not is_equal_approx(float(a.beat), float(b.beat)) else int(a.cell) < int(b.cell)
 	)
-	RepeatIndicators.repair(notes)
+	RepeatIndicators.repair(notes, previous_groups)
 	timeline.refresh_repeat_notes()
 	_refresh_strip()
 	_mark_dirty()
@@ -599,12 +601,12 @@ func _edit_repeat_group(apply: bool) -> void:
 	var changed := RepeatIndicators.apply_group(notes, timeline.repeat_selection) if apply else RepeatIndicators.clear_groups(notes, timeline.repeat_selection)
 	if not changed:
 		if apply and not repeat_apply.disabled:
-			_status("이미 같은 연타로 묶여 있어요.")
+			_status("이미 같은 별빛 설정이 적용돼 있어요.")
 		return
 	_stop_preview()
 	timeline.refresh_repeat_notes()
 	_mark_dirty()
-	_status("선택한 노트를 연타로 묶었어요. 별빛은 이번 타부터 세어 최대 4개까지 보여요." if apply else "선택한 연타 묶음의 별빛을 해제했어요.")
+	_status("선택한 노트에 별빛을 설정했어요. 각 타의 별빛 수는 타임라인에 표시돼요." if apply else "선택한 노트의 별빛 설정을 해제했어요.")
 
 
 func _set_rest(resting: bool) -> void:

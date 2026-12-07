@@ -5,12 +5,16 @@ const MAX_LIGHTS := 4
 
 # JSON stores just a phrase-local group number on each selected note, including
 # the last one. Compute the visible count for each selected note in beat order.
-static func remaining_counts(notes: Array) -> Dictionary[int, int]:
+static func remaining_counts(notes: Array, include_current: bool = true) -> Dictionary[int, int]:
 	var result: Dictionary[int, int] = {}
 	for run: Array in runs(notes):
 		for position in run.size():
-			result[run[position]] = mini(run.size() - position, MAX_LIGHTS)
+			result[run[position]] = display_count(run.size() - position, include_current)
 	return result
+
+
+static func display_count(remaining_hits: int, include_current: bool) -> int:
+	return clampi(remaining_hits if include_current else remaining_hits - 1, 0, MAX_LIGHTS)
 
 
 static func validate(notes: Array) -> String:
@@ -22,14 +26,14 @@ static func validate(notes: Array) -> String:
 	var seen := {}
 	for run: Array in runs(notes):
 		var id := int(notes[run[0]].repeat_group)
-		if run.size() < 2 or seen.has(id):
-			return "같은 연타 그룹에는 같은 칸의 연속된 노트가 두 개 이상 필요해요."
+		if seen.has(id):
+			return "같은 연타 그룹의 노트는 한 칸에서 연속되어야 해요."
 		seen[id] = true
 	return ""
 
 
 static func can_group(notes: Array, indices: Array) -> bool:
-	if indices.size() < 2:
+	if indices.is_empty():
 		return false
 	var cell := -1
 	var first := INF
@@ -55,14 +59,14 @@ static func can_group(notes: Array, indices: Array) -> bool:
 static func apply_group(notes: Array, indices: Array) -> bool:
 	if not can_group(notes, indices):
 		return false
+	var previous_sizes := group_sizes(notes)
 	var previous_id := int(notes[indices[0]].get("repeat_group", 0))
-	if previous_id > 0 and indices.all(func(i: int) -> bool: return notes[i].get("repeat_group") == previous_id):
-		if notes.filter(func(note: Dictionary) -> bool: return note.get("repeat_group") == previous_id).size() == indices.size():
-			return false
-	var id := _unused_id(notes)
+	if previous_sizes.get(previous_id, 0) == indices.size() and indices.all(func(i: int) -> bool: return notes[i].get("repeat_group") == previous_id):
+		return false
+	var id := _unused_id(previous_sizes)
 	for i: int in indices:
 		notes[i].repeat_group = id
-	repair(notes)
+	repair(notes, previous_sizes)
 	return true
 
 
@@ -79,27 +83,32 @@ static func clear_groups(notes: Array, indices: Array) -> bool:
 	return true
 
 
-# A new, unmarked note can split an existing group. Preserve each contiguous
-# fragment with at least two members, including when regrouping a selection.
-static func repair(notes: Array) -> void:
+static func group_sizes(notes: Array) -> Dictionary[int, int]:
+	var sizes: Dictionary[int, int] = {}
+	for note: Dictionary in notes:
+		if note.has("repeat_group"):
+			var id := int(note.repeat_group)
+			sizes[id] = sizes.get(id, 0) + 1
+	return sizes
+
+
+# A single note may be explicitly marked. Clear singleton fragments only
+# when editing a group that had multiple members before the edit.
+static func repair(notes: Array, previous_sizes: Dictionary[int, int]) -> void:
 	var seen := {}
 	for run: Array in runs(notes):
 		var id := int(notes[run[0]].repeat_group)
-		if run.size() == 1:
+		if run.size() == 1 and previous_sizes.get(id, 0) > 1:
 			notes[run[0]].erase("repeat_group")
 		elif seen.has(id):
-			var new_id := _unused_id(notes)
+			var new_id := _unused_id(group_sizes(notes))
 			for i: int in run:
 				notes[i].repeat_group = new_id
 		else:
 			seen[id] = true
 
 
-static func _unused_id(notes: Array) -> int:
-	var used := {}
-	for note: Dictionary in notes:
-		if note.has("repeat_group"):
-			used[int(note.repeat_group)] = true
+static func _unused_id(used: Dictionary[int, int]) -> int:
 	var id := 1
 	while used.has(id):
 		id += 1

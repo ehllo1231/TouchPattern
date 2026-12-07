@@ -35,6 +35,7 @@ const BEAT_COLORS := {4: &"four_beat_color", 2: &"two_beat_color", 1: &"one_beat
 @export_color_no_alpha var one_beat_color := Color("#d9698b")
 
 @export_enum("Horizontal", "Vertical") var repeat_orientation: int = HORIZONTAL
+@export var repeat_include_current := true
 # One flag per tile in reading order. Defaults extinguish stars from the outside in.
 @export_flags("1", "2", "3", "4") var repeat_right_first_tiles := 0b1010
 @export_flags("1", "2", "3", "4") var repeat_bottom_first_tiles := 0b1100

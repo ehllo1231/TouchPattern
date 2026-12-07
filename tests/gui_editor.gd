@@ -432,6 +432,8 @@ func check_repeat_settings(editor: GuiEditor) -> void:
 	editor._save()
 	var lights := editor.player_preview.repeat_indicators
 	check(editor.repeat_mode_select.selected == HORIZONTAL, "Horizontal repeats are the default")
+	check(editor.layout.repeat_include_current and editor.repeat_count_select.selected == 0, "Existing layouts count the current hit by default")
+	check(editor.repeat_length_select.get_selected_id() == 3, "The initial example is a three-hit group")
 	var alternate := [[1, 0, 1, 0], [1, 1, 0, 0]]
 	for mode in [HORIZONTAL, VERTICAL]:
 		pick(editor.repeat_mode_select, mode)
@@ -440,27 +442,40 @@ func check_repeat_settings(editor: GuiEditor) -> void:
 			var choices := ["왼쪽", "오른쪽"] if mode == HORIZONTAL else ["위", "아래"]
 			check(direction.item_count == 2 and direction.get_item_text(0) == choices[0] and direction.get_item_text(1) == choices[1], "Each tile offers only directions along the selected axis")
 			check(direction.selected != alternate[mode][cell], "Each tile initially extinguishes from the outside")
-			var before := lights.slot_center(cell, 4, 0)
+			var slots := lights.capacities[cell]
+			var before := lights.slot_center(cell, slots, 0)
 			pick(direction, alternate[mode][cell])
-			check(lights.slot_center(cell, 4, 0) != before, "Changing a tile direction immediately mirrors the held repeat preview")
-	for step in 4:
-		pick(editor.repeat_step_select, step)
-		check(lights.remaining_counts.count(4 - step) == 4, "GUI preview displays every step including the current hit")
+			check(lights.slot_center(cell, slots, 0) != before, "Changing a tile direction immediately mirrors the held repeat preview")
+	for mode in 2:
+		pick(editor.repeat_count_select, mode)
+		for hits in range(1, 5):
+			pick(editor.repeat_length_select, hits - 1)
+			check(editor.repeat_step_select.item_count == hits, "The held example offers exactly the authored hit count")
+			for step in hits:
+				pick(editor.repeat_step_select, step)
+				var expected := hits - step - mode
+				check(lights.remaining_counts.count(expected) == 4 and lights.capacities.count(hits - mode) == 4, "Stars use the selected count and capacity for %d hits, step %d, mode %d" % [hits, step, mode])
+				check(editor.cue_beat_label.text == "%d타 · 별 %d개" % [step + 1, expected], "The step caption matches the live preview")
+	pick(editor.repeat_length_select, 0)
+	check(editor.repeat_step_select.selected == 0 and lights.capacities.count(0) == 4, "Switching from the fourth hit to a single hit clamps the example to its first hit")
+	pick(editor.repeat_count_select, 0)
+	check(lights.remaining_counts.count(1) == 4 and lights.slot_center(1, 1, 0).y == editor.player_preview.demo_pad.cell_rect(1).get_center().y, "Inclusive singles have one centered star")
+	pick(editor.repeat_count_select, 1)
 	pick(editor.repeat_mode_select, HORIZONTAL)
 	for cell in 4:
 		check(editor.repeat_direction_selects[cell].selected == alternate[HORIZONTAL][cell], "Switching back recalls each horizontal choice")
 	check(GuiLayout.read(layout_path).repeat_right_first_tiles == 0b1010 and editor.unsaved, "Unsaved repeat edits remain in the GUI preview")
 	editor.save_button.pressed.emit()
 	var stored := GuiLayout.read(layout_path)
-	check(not editor.unsaved and stored.repeat_orientation == HORIZONTAL and stored.repeat_right_first_tiles == 0b0101 and stored.repeat_bottom_first_tiles == 0b0011, "Save/apply persists the axis and both independent direction sets")
+	check(not editor.unsaved and not stored.repeat_include_current and stored.repeat_orientation == HORIZONTAL and stored.repeat_right_first_tiles == 0b0101 and stored.repeat_bottom_first_tiles == 0b0011, "Save/apply persists the counting rule, axis and independent direction sets")
 	pick(editor.phase_select, 1)
 	check(lights.capacities.count(0) == 4, "Switching back to the player-input phase clears the repeat example")
 	pick(editor.screen_select, 2)
 	editor.reset_button.pressed.emit()
-	check(editor.layout.repeat_right_first_tiles == 0b0101 and editor.layout.repeat_bottom_first_tiles == 0b0011, "Transition reset preserves repeat settings")
+	check(not editor.layout.repeat_include_current and editor.layout.repeat_right_first_tiles == 0b0101 and editor.layout.repeat_bottom_first_tiles == 0b0011, "Transition reset preserves repeat settings")
 	pick(editor.screen_select, 0)
 	editor.reset_button.pressed.emit()
-	check(editor.layout.repeat_orientation == HORIZONTAL and editor.layout.repeat_right_first_tiles == 0b1010 and editor.layout.repeat_bottom_first_tiles == 0b1100, "Game-screen reset restores both outer-first layouts")
+	check(editor.layout.repeat_include_current and editor.repeat_count_select.selected == 0 and editor.layout.repeat_orientation == HORIZONTAL and editor.layout.repeat_right_first_tiles == 0b1010 and editor.layout.repeat_bottom_first_tiles == 0b1100, "Game-screen reset restores inclusive counting and both outer-first layouts")
 
 
 func check_rendered_reflection(editor: GuiEditor) -> void:

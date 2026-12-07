@@ -4,7 +4,7 @@ extends Control
 const PREVIEW_SIZES := [Vector2i(540, 960), Vector2i(390, 844), Vector2i(768, 1024), Vector2i(960, 540)]
 const TRANSITIONS := [Vector2i(4, 2), Vector2i(2, 4), Vector2i(4, 1), Vector2i(2, 1), Vector2i(1, 2), Vector2i(1, 4)]
 const REPEAT_PREVIEW_PHASE := 2
-const REPEAT_LAYOUT_KEYS := [&"repeat_orientation", &"repeat_right_first_tiles", &"repeat_bottom_first_tiles"]
+const REPEAT_LAYOUT_KEYS := [&"repeat_orientation", &"repeat_right_first_tiles", &"repeat_bottom_first_tiles", &"repeat_include_current"]
 
 var layout_path := GuiLayout.PATH
 var layout: GuiLayout
@@ -17,7 +17,9 @@ var screen_select := OptionButton.new()
 var size_select := OptionButton.new()
 var phase_select := OptionButton.new()
 var repeat_mode_select := OptionButton.new()
+var repeat_count_select := OptionButton.new()
 var repeat_direction_selects: Array[OptionButton] = []
+var repeat_length_select := OptionButton.new()
 var repeat_step_select := OptionButton.new()
 var beat_select := OptionButton.new()
 var color_button := ColorPickerButton.new()
@@ -174,7 +176,7 @@ func _build_ui() -> void:
 	toolbar.add_child(cue_beat_label)
 	phase_select.add_item("시범")
 	phase_select.add_item("플레이")
-	phase_select.add_item("4연타 시범")
+	phase_select.add_item("연타 시범")
 	phase_select.custom_minimum_size.y = 40
 	phase_select.item_selected.connect(_show_phase)
 	toolbar.add_child(phase_select)
@@ -248,6 +250,12 @@ func _build_repeat_settings() -> void:
 	var column := VBoxContainer.new()
 	game_settings.add_child(column)
 	column.add_child(AppStyle.label("연타 별빛", 16))
+	repeat_count_select.add_item("현재 타 포함 · 3연타에 별 3개")
+	repeat_count_select.add_item("다음 타부터 · 3연타에 별 2개")
+	repeat_count_select.allow_reselect = true
+	repeat_count_select.custom_minimum_size.y = 40
+	repeat_count_select.item_selected.connect(_change_repeat_count)
+	column.add_child(repeat_count_select)
 	repeat_mode_select.add_item("가로 · 타일 위아래", HORIZONTAL)
 	repeat_mode_select.add_item("세로 · 타일 좌우", VERTICAL)
 	repeat_mode_select.allow_reselect = true
@@ -278,10 +286,14 @@ func _build_repeat_settings() -> void:
 		repeat_direction_selects.append(direction)
 	var preview_row := HBoxContainer.new()
 	column.add_child(preview_row)
-	preview_row.add_child(AppStyle.label("4연타 미리보기", 13, AppStyle.MUTED))
-	for step in 4:
-		repeat_step_select.add_item("%d타 · 별 %d개" % [step + 1, 4 - step])
-	repeat_step_select.select(1)
+	preview_row.add_child(AppStyle.label("미리보기", 13, AppStyle.MUTED))
+	for hits in range(1, TouchChart.RepeatIndicators.MAX_LIGHTS + 1):
+		repeat_length_select.add_item("1타" if hits == 1 else "%d연타" % hits, hits)
+	repeat_length_select.select(2)
+	repeat_length_select.allow_reselect = true
+	repeat_length_select.custom_minimum_size.y = 36
+	repeat_length_select.item_selected.connect(_change_repeat_length)
+	preview_row.add_child(repeat_length_select)
 	repeat_step_select.allow_reselect = true
 	repeat_step_select.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	repeat_step_select.custom_minimum_size.y = 36
@@ -290,6 +302,7 @@ func _build_repeat_settings() -> void:
 
 
 func _sync_repeat_controls() -> void:
+	repeat_count_select.select(0 if layout.repeat_include_current else 1)
 	repeat_mode_select.select(repeat_mode_select.get_item_index(layout.repeat_orientation))
 	var horizontal := layout.repeat_orientation == HORIZONTAL
 	for cell in 4:
@@ -297,6 +310,29 @@ func _sync_repeat_controls() -> void:
 		direction.set_item_text(0, "왼쪽" if horizontal else "위")
 		direction.set_item_text(1, "오른쪽" if horizontal else "아래")
 		direction.select(int(layout.repeat_from_end(cell)))
+	_sync_repeat_steps()
+
+
+func _sync_repeat_steps() -> void:
+	var hits := repeat_length_select.get_selected_id()
+	var selected := clampi(repeat_step_select.selected, 0, hits - 1)
+	repeat_step_select.item_count = hits
+	for step in hits:
+		var stars := TouchChart.RepeatIndicators.display_count(hits - step, layout.repeat_include_current)
+		repeat_step_select.set_item_text(step, "%d타 · 별 %d개" % [step + 1, stars])
+	repeat_step_select.select(selected)
+
+
+func _change_repeat_count(index: int) -> void:
+	layout.repeat_include_current = index == 0
+	_sync_repeat_steps()
+	_preview_repeat()
+	_refresh_dirty()
+
+
+func _change_repeat_length(_index: int) -> void:
+	_sync_repeat_steps()
+	_preview_repeat()
 
 
 func _change_repeat_mode(index: int) -> void:
@@ -444,7 +480,8 @@ func _show_phase(index: int) -> void:
 		cue_beat_label.text = repeat_step_select.get_item_text(repeat_step_select.selected)
 		for cell in 4:
 			player_preview.demo_pad.hold_preview_note(cell)
-		player_preview.repeat_indicators.show_preview(4 - repeat_step_select.selected, length)
+		var hits := repeat_length_select.get_selected_id()
+		player_preview.repeat_indicators.show_preview(hits - repeat_step_select.selected, length, hits)
 
 
 func _prepare_transition_preview() -> void:
@@ -593,8 +630,9 @@ func _reset() -> void:
 		layout.diamond_fade_points = defaults.fade_points()
 		for key in GuiLayout.BEAT_COLORS.values():
 			layout.set(key, defaults.get(key))
-		_show_palette()
 	_sync_controls()
+	if game_settings.visible:
+		_show_palette()
 	if title_settings.visible:
 		title_preview.apply_title_layout(layout)
 	else:

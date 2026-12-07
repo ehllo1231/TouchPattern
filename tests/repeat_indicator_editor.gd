@@ -28,6 +28,7 @@ func _run() -> void:
 	root.size = Vector2i(960, 740)
 	var maker := ChartMaker.new()
 	maker.theme = AppStyle.make_theme()
+	maker.playtest.gui_layout_path = "user://tests/repeat_editor_layout_%d.tres" % OS.get_process_id()
 	root.add_child(maker)
 	maker.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	maker._new_chart()
@@ -90,6 +91,24 @@ func _run() -> void:
 	maker.repeat_mode.button_pressed = false
 	maker._toggle_note(0.125, 3)
 	check(timeline.repeat_counts.is_empty() and TouchChart.validate(maker.chart).is_empty(), "Ordinary deletion repairs the group and leaves a saveable chart")
+	maker.repeat_mode.button_pressed = true
+	click(timeline, 0.1875, 3)
+	check(not maker.repeat_apply.disabled, "A single selected note can be marked")
+	maker.repeat_apply.pressed.emit()
+	maker._save_to(path)
+	maker._load_chart(path)
+	maker._select_phrase(1)
+	check(timeline.repeat_counts == {0: 1} and not maker.dirty, "An explicitly marked single note reopens with one star")
+	click(timeline, 0.1875, 3)
+	var layout := GuiLayout.new()
+	layout.repeat_include_current = false
+	check(ResourceSaver.save(layout, maker.playtest.gui_layout_path) == OK, "Save future-only display settings")
+	await create_timer(0.4).timeout
+	check(timeline.repeat_counts == {0: 0} and not maker.dirty, "A layout change updates the idle chart timeline without editing its data")
+	check(timeline.repeat_selection == [0] and not maker.repeat_clear.disabled, "A zero-star single retains its selection and clear action")
+	maker.repeat_clear.pressed.emit()
+	check(timeline.repeat_counts.is_empty() and timeline.phrase.notes.size() == 1, "Clearing the zero-star annotation preserves its note")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(maker.playtest.gui_layout_path))
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
 	maker.queue_free()
 	await process_frame

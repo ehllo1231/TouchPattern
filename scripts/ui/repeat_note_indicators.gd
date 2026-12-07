@@ -4,10 +4,10 @@ const STAR_SHADER := preload("res://scripts/ui/repeat_indicator_star.gdshader")
 const Groups := preload("res://scripts/core/repeat_indicator_groups.gd")
 const FADE_SECONDS := 0.035
 
-# Slot zero follows the final tile glow. Every other slot goes dark at a note onset.
 class Group:
 	var phrase_length: float
-	var off_times := PackedFloat64Array()
+	# Latest first. One extra onset distinguishes four hits from four future hits.
+	var ending_onsets := PackedFloat64Array()
 
 class Lane:
 	var starts := PackedFloat64Array()
@@ -42,8 +42,6 @@ func configure(session: RhythmSession) -> void:
 		var phrase: Dictionary = session.chart.phrases[index]
 		var notes := TouchChart.playable_notes(phrase)
 		for run: Array in Groups.runs(notes):
-			if run.size() < 2:
-				continue
 			var cell := int(notes[run[0]].cell)
 			if not _lanes.has(cell):
 				_lanes[cell] = Lane.new()
@@ -52,9 +50,9 @@ func configure(session: RhythmSession) -> void:
 			var onset := TouchChart.beat_to_seconds(session.chart, start + float(notes[run[0]].beat))
 			var group := Group.new()
 			group.phrase_length = phrase.length_beats
-			for slot in mini(run.size(), Groups.MAX_LIGHTS) - 1:
+			for slot in mini(run.size(), Groups.MAX_LIGHTS + 1):
 				var beat := start + float(notes[run[-1 - slot]].beat)
-				group.off_times.append(TouchChart.beat_to_seconds(session.chart, beat))
+				group.ending_onsets.append(TouchChart.beat_to_seconds(session.chart, beat))
 			lane.groups[onset] = group
 			lane.starts.append(onset)
 	for lane: Lane in _lanes.values():
@@ -62,6 +60,7 @@ func configure(session: RhythmSession) -> void:
 
 
 func show_at(time: float, demo_onsets: PackedFloat64Array, tile_strengths: PackedFloat32Array) -> void:
+	var include_current := _layout.repeat_include_current
 	for cell: int in _lanes:
 		var lane := _lanes[cell]
 		var index := lane.starts.bsearch(time, false) - 1
@@ -69,31 +68,37 @@ func show_at(time: float, demo_onsets: PackedFloat64Array, tile_strengths: Packe
 			_set_cell(cell, 0, 0, 0.0)
 			continue
 		var group := lane.groups[lane.starts[index]]
-		var stops := group.off_times
-		var slots := stops.size() + 1
-		var remaining := 1
-		while remaining < slots and time < stops[remaining - 1]:
-			remaining += 1
+		var onsets := group.ending_onsets
+		var slots := Groups.display_count(onsets.size(), include_current)
+		var future := 0
+		while future < onsets.size() and time < onsets[future]:
+			future += 1
+		var remaining := Groups.display_count(future + 1, include_current)
 		var last_light := 1.0
-		if remaining == 1:
-			# A later, unmarked hit on this tile must not relight the last star.
-			if demo_onsets[cell] != stops[0] or tile_strengths[cell] <= 0.0:
-				_set_cell(cell, 0, 0, 0.0)
-				continue
+		# The last star belongs to this specific flash, including its tail across phases.
+		if slots == 0 or (future == 0 and demo_onsets[cell] != onsets[0]):
+			_set_cell(cell, 0, 0, 0.0)
+			continue
+		if include_current and future == 0:
 			last_light = tile_strengths[cell]
 		var fade := 0.0
 		if remaining < slots:
-			var onset := stops[remaining - 1]
+			var onset := onsets[future]
 			var duration := FADE_SECONDS
-			if remaining > 1:
-				duration = minf(duration, (stops[remaining - 2] - onset) * 0.5)
+			if future > 0:
+				duration = minf(duration, (onsets[future - 1] - onset) * 0.5)
 			fade = 1.0 - smoothstep(onset, onset + duration, time)
-		_set_cell(cell, slots, remaining, fade, last_light, group.phrase_length)
+		if last_light == 0.0 or (remaining == 0 and fade == 0.0):
+			_set_cell(cell, 0, 0, 0.0)
+		else:
+			_set_cell(cell, slots, remaining, fade, last_light, group.phrase_length)
 
 
-func show_preview(remaining: int, phrase_length: float = 4.0) -> void:
+func show_preview(remaining_hits: int, phrase_length: float = 4.0, total_hits: int = 4) -> void:
+	var slots := Groups.display_count(total_hits, _layout.repeat_include_current)
+	var remaining := Groups.display_count(remaining_hits, _layout.repeat_include_current)
 	for cell in 4:
-		_set_cell(cell, Groups.MAX_LIGHTS, clampi(remaining, 0, Groups.MAX_LIGHTS), 0.0, 1.0, phrase_length)
+		_set_cell(cell, slots, mini(remaining, slots), 0.0, 1.0, phrase_length)
 
 
 func _set_cell(cell: int, slots: int, remaining: int, fade: float, last_light: float = 1.0, phrase_length: float = 4.0) -> void:
