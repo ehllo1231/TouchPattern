@@ -1,0 +1,165 @@
+extends SceneTree
+
+var checks := 0
+var failures := 0
+
+
+func _initialize() -> void:
+	_run.call_deferred()
+
+
+func check(condition: bool, description: String) -> void:
+	checks += 1
+	if not condition:
+		failures += 1
+		push_error(description)
+
+
+func fixture() -> Dictionary:
+	var chart: Dictionary = TouchChart.read(TouchChart.SAMPLE).chart
+	chart.bpm = 240.0
+	chart.offset_seconds = 0.0
+	chart.bpm_changes = [{"beat": 4.25, "bpm": 300.0}]
+	var notes := []
+	var lengths := PackedInt32Array([2, 4, 3, 4])
+	for cell in 4:
+		for i in lengths[cell]:
+			notes.append({"beat": i * 0.25, "cell": cell, "repeat_group": cell + 1})
+	notes.append({"beat": 1.0, "cell": 1})
+	# Another group on the same lane. The JSON may list notes in any order.
+	notes.append({"beat": 1.75, "cell": 1, "repeat_group": 5})
+	notes.append({"beat": 1.5, "cell": 1, "repeat_group": 5})
+	notes.reverse()
+	chart.phrases = [
+		{"show_beat": 4, "response_beat": 8, "length_beats": 4, "notes": notes},
+		{"show_beat": 12, "response_beat": 14, "length_beats": 2, "notes": [
+			{"beat": 0, "cell": 0, "repeat_group": 1}, {"beat": 0.25, "cell": 0, "repeat_group": 1}
+		]}
+	]
+	for i in 5:
+		chart.phrases[1].notes.append({"beat": i * 0.25, "cell": 2, "repeat_group": 2})
+	return chart
+
+
+func at_time(player: PlayerView, seconds: float) -> void:
+	player.clock._paused_seconds = seconds + player.av_offset_ms / 1000.0
+	player._process(0.0)
+
+
+func at_beat(player: PlayerView, beat: float) -> void:
+	at_time(player, TouchChart.beat_to_seconds(player.chart, beat))
+
+
+func _run() -> void:
+	var chart := fixture()
+	var plain := chart.duplicate(true)
+	for phrase: Dictionary in plain.phrases:
+		for note: Dictionary in phrase.notes:
+			note.erase("repeat_group")
+	var marked_play := RhythmSession.new(chart)
+	var plain_play := RhythmSession.new(plain)
+	check(marked_play.demo_times == plain_play.demo_times and marked_play.notes == plain_play.notes, "Annotation preserves demo and response onsets and cells")
+	marked_play.auto_play(100.0)
+	plain_play.auto_play(100.0)
+	check(marked_play.score == plain_play.score and marked_play.counts == plain_play.counts, "Identical inputs yield identical judgments and score")
+	var path := "user://tests/repeat_playback_%d.json" % OS.get_process_id()
+	check(TouchChart.write(chart, TouchChart.SAMPLE, path).is_empty(), "Marked chart can be opened for gameplay")
+	var player := PlayerView.new()
+	player.initial_path = path
+	player.preferences_path = "user://tests/repeat_prefs_%d.cfg" % OS.get_process_id()
+	root.add_child(player)
+	player.apply_gui_layout(GuiLayout.new())
+	player.set_process(false)
+	player._start()
+	player.clock.pause()
+	# Input calibration and A/V calibration travel different paths in PlayerView.
+	player.av_offset_ms = 125
+	player.offset_ms = 110
+	var lights := player.repeat_indicators
+	check(lights.get_parent() == player.demo_pad and not player.input_pad.get_children().any(func(node: Node): return node.get_script() == lights.get_script()), "Only the demonstration grid owns indicator lights")
+	at_beat(player, 3.999)
+	check(lights.capacities.count(0) == 4, "Lead-in is dark")
+	at_beat(player, 4.0)
+	check(lights.remaining_counts == PackedInt32Array([1, 3, 2, 3]), "Concurrent two-, three- and four-note repeats light independently")
+	check(player.demo_pad._glow.count(1.0) == 4 and lights.tint == GameGrid.VIOLET, "First four-beat flash and violet indicators start together")
+	player._press(1)
+	check(lights.remaining_counts == PackedInt32Array([1, 3, 2, 3]), "An early input cannot advance a repeat")
+	var outward := [Vector2.LEFT, Vector2.UP, Vector2.DOWN, Vector2.RIGHT]
+	var directions := [Vector2.UP, Vector2.RIGHT, Vector2.LEFT, Vector2.DOWN]
+	for side in [180.0, 260.0, 320.0]:
+		player.demo_pad.size = Vector2.ONE * side
+		for cell in 4:
+			var tile := player.demo_pad.cell_rect(cell)
+			var slots := lights.capacities[cell]
+			var first := lights.slot_center(cell, slots, 0)
+			var last := lights.slot_center(cell, slots, slots - 1)
+			var middle: Vector2 = tile.get_center() + outward[cell] * tile.size.x * 0.65
+			check(((first + last) * 0.5).is_equal_approx(middle), "Lights center on the correct outer edge of tile %d" % cell)
+			var span: Vector2 = directions[cell] * tile.size.x * 0.20 * (slots - 1)
+			check((last - first).is_equal_approx(span), "Slot order and spacing follow the pinwheel on tile %d" % cell)
+	var first_positions := PackedVector2Array()
+	for cell in 4:
+		first_positions.append(lights.slot_center(cell, lights.capacities[cell], 0))
+	var second := TouchChart.beat_to_seconds(chart, 4.25)
+	at_time(player, second - 0.00001)
+	check(lights.remaining_counts[1] == 3 and lights.fade_levels[1] == 0, "No early extinction before the second flash")
+	at_time(player, second)
+	check(player.demo_pad._glow.count(1.0) == 4 and lights.remaining_counts == PackedInt32Array([0, 2, 1, 2]) and lights.fade_levels.count(1.0) == 4, "All outer slots start fading on the second flash")
+	at_time(player, second + 0.012)
+	check(lights.fade_levels[1] > 0.0 and lights.fade_levels[1] < 1.0, "Outgoing light dims between onsets")
+	for cell in 4:
+		check(lights.slot_center(cell, lights.capacities[cell], 0).is_equal_approx(first_positions[cell]), "Surviving slots stay anchored on tile %d" % cell)
+	player._pause()
+	var held := lights.fade_levels.duplicate()
+	await create_timer(0.06).timeout
+	player._process(0.06)
+	check(lights.fade_levels == held, "Pause freezes even a partially faded light")
+	player._toggle()
+	player.clock.pause()
+	at_time(player, second + 0.045)
+	check(lights.fade_levels.count(0.0) == 4, "Extinction finishes before the next sixteenth at 300 BPM")
+	at_beat(player, 4.5)
+	check(lights.remaining_counts == PackedInt32Array([0, 1, 0, 1]), "Third flash affects only its own tiles")
+	at_beat(player, 4.75)
+	check(lights.remaining_counts.count(0) == 4, "No future hits on the fourth flash")
+	at_beat(player, 5.0)
+	check(lights.fade_levels.count(0.0) == 4 and lights.remaining_counts.count(0) == 4, "An unmarked hit between groups has no light")
+	at_beat(player, 5.5)
+	check(lights.capacities[1] == 1 and lights.remaining_counts[1] == 1, "A new two-note group on the same lane is centered independently")
+	at_beat(player, 4.5)
+	check(lights.capacities[1] == 3 and lights.remaining_counts[1] == 1, "Seeking backwards rebuilds the earlier fixed positions and count")
+	at_beat(player, 8.1)
+	check(lights.capacities.count(0) == 4, "Response has no indicators")
+	at_beat(player, 12.00001)
+	check(lights.remaining_counts[0] == 1 and lights.tint == TransitionWarning.ORANGE and player.demo_pad.accent == GameGrid.CORAL, "Two-beat repeat uses the warm demo palette")
+	at_beat(player, 12.25)
+	check(lights.remaining_counts[2] == 3 and lights.fade_levels[2] == 0, "Five hits retain three fixed lights while three more hits are pending")
+	at_beat(player, 12.5)
+	check(lights.remaining_counts[2] == 2 and lights.fade_levels[2] == 1.0, "Long groups count down from the cap at the correct onset")
+	var custom := GuiLayout.new()
+	custom.two_beat_color = Color("#ffb17f")
+	player.apply_gui_layout(custom)
+	at_beat(player, 12.01)
+	check(lights.tint == custom.two_beat_color, "Indicators follow a custom two-beat palette")
+
+	player._start()
+	check(lights.capacities.count(0) == 4, "Restart clears all lanes")
+	player._load_chart(path, 1)
+	player._start()
+	player.clock.pause()
+	at_beat(player, 4.4)
+	check(lights.capacities.count(0) == 4, "A section start excludes earlier groups")
+	at_beat(player, 12.1)
+	check(lights.remaining_counts[0] == 1, "A section start restores the selected group")
+	player._load_chart(TouchChart.SAMPLE)
+	player._start()
+	player.clock.pause()
+	for onset in player.session.demo_times:
+		at_time(player, onset)
+		check(lights.capacities.count(0) == 4, "Original sample displays no repeat lights")
+	player.queue_free()
+	await process_frame
+	await create_timer(0.15).timeout
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+	print("Repeat indicator playback: %d checks, %d failures" % [checks, failures])
+	quit(0 if failures == 0 else 1)

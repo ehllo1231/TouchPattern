@@ -1,6 +1,7 @@
 class_name TouchChart
 extends RefCounted
 
+const RepeatIndicators := preload("res://scripts/core/repeat_indicator_groups.gd")
 const SAMPLE := "res://assets/charts/first_echo.json"
 const DEFAULT_SNOW_RATE := 7.5
 const MAX_SNOW_RATE := 300.0
@@ -117,6 +118,9 @@ static func validate(data: Dictionary, require_notes: bool = true) -> String:
 			if seen.has(identity):
 				return prefix + "같은 박자와 칸에 노트가 중복되어 있어요."
 			seen[identity] = true
+		var repeat_error := RepeatIndicators.validate(phrase.notes)
+		if not repeat_error.is_empty():
+			return prefix + repeat_error
 	if require_notes and not has_notes_or_rest:
 		return "노트를 배치하거나 패턴에 쉬기를 체크해 주세요."
 	if has_audio_end and not audio_end_matches_phrase:

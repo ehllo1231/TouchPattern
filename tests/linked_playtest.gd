@@ -101,6 +101,7 @@ func run() -> void:
 	check(claps.is_empty(), "The linked game does not play a second copy of the editor's note sounds")
 	check_rest_pattern(maker)
 	check_authored_warning(maker)
+	check_repeat_seeks(maker)
 	await check_demo_glow(maker)
 	maker.queue_free()
 	await process_frame
@@ -108,6 +109,36 @@ func run() -> void:
 	await create_timer(0.2).timeout
 	print("Linked playtest: %d checks, %d failures" % [checks, failures])
 	quit(0 if failures == 0 else 1)
+
+
+func check_repeat_seeks(maker: ChartMaker) -> void:
+	maker._new_chart()
+	maker.bpm_spin.value = 120
+	maker.show_spin.value = 0
+	maker.chart.phrases[0].notes = [
+		{"beat": 0, "cell": 1, "repeat_group": 1}, {"beat": 0.25, "cell": 1, "repeat_group": 1},
+		{"beat": 0.5, "cell": 1, "repeat_group": 1}, {"beat": 0.75, "cell": 1, "repeat_group": 1}]
+	maker._add_phrase(2)
+	maker._toggle_note(0, 1)
+	maker._select_phrase(0)
+	var lights := maker.playtest.repeat_indicators
+	maker._listen(true)
+	at_beat(maker, 0.625)
+	check(lights.capacities[1] == 3 and lights.remaining_counts[1] == 1, "Linked listening displays the current repeat count after skipping two demo onsets")
+	maker.tabs.current_tab = 1
+	maker.effects.track.seek_requested.emit(0.25)
+	at_beat(maker, 0.375)
+	check(maker.clock.running and lights.remaining_counts[1] == 2, "Seeking backward during listening starts the linked playtest within the earlier repeat")
+	at_beat(maker, 8.1)
+	check(maker.selected == 1 and lights.capacities.count(0) == 4, "Continuous listening clears repeat lights on the next unmarked phrase")
+	maker._stop_preview()
+	maker.effects.track.seek_requested.emit(0.5)
+	check(maker.playtest.state == "paused" and lights.remaining_counts[1] == 1 and lights.fade_levels[1] == 1.0, "Seeking from another phrase while paused restores the third flash at its exact onset")
+	maker.effects.track.seek_requested.emit(0.25)
+	check(not maker.clock.running and lights.capacities[1] == 3 and lights.remaining_counts[1] == 2, "Paused backward scrubbing restores the original fixed slots and the earlier count")
+	maker.effects.track.seek_requested.emit(8.0)
+	check(maker.selected == 1 and lights.capacities.count(0) == 4, "A paused seek to the unmarked phrase leaves all repeat indicators dark")
+	maker.tabs.current_tab = 0
 
 
 func check_demo_glow(maker: ChartMaker) -> void:

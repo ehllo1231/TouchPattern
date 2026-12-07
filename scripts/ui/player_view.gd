@@ -43,6 +43,7 @@ var _visual_phrase := -1
 var _judging_finished := false
 var _music_finished := false
 var demo_pad := GameGrid.new()
+var repeat_indicators := preload("res://scripts/ui/repeat_note_indicators.gd").new()
 var input_pad := GameGrid.new()
 var hud := GameHUD.new()
 var progress: ProgressBar
@@ -116,6 +117,7 @@ func _build_ui() -> void:
 	demo_pad.accent = GameGrid.VIOLET
 	demo_pad.mouse_default_cursor_shape = Control.CURSOR_ARROW
 	stage.add_child(demo_pad)
+	demo_pad.add_child(repeat_indicators)
 	input_pad.name = "PlayerGrid"
 	input_pad.position = Vector2(140, 582)
 	input_pad.size = demo_pad.size
@@ -392,6 +394,7 @@ func _reset_session(listening_session: RhythmSession = null) -> void:
 	_judging_finished = false
 	_music_finished = false
 	session = listening_session if listening_session != null else RhythmSession.new(chart, _session_start_beat)
+	repeat_indicators.configure(session)
 	session.judged.connect(_judged)
 	demo_pad.visuals_paused = false
 	input_pad.visuals_paused = false
@@ -540,6 +543,8 @@ func _show_demo_at(time: float) -> void:
 			for cell in chord.cells:
 				strengths[cell] = strength
 	demo_pad.show_demo_glow(strengths)
+	if _visual_phase == "demo":
+		repeat_indicators.show_at(_visual_phrase, time)
 
 
 func _run_end_seconds() -> float:
@@ -575,12 +580,15 @@ func _update_phase(time: float) -> void:
 		transition_warning.hide()
 		return
 	var phrase: Dictionary = session.chart.phrases[next]
-	var upcoming := GuiLayout.palette_beats(phrase.length_beats)
-	var accent := gui_layout.demo_color(upcoming)
-	if upcoming == 2 and accent.is_equal_approx(GameGrid.CORAL):
-		accent = TransitionWarning.ORANGE
 	var start := float(phrase.show_beat) - TransitionWarning.LEAD_BEATS
-	transition_warning.show_at(beat - start, TransitionWarning.LEAD_BEATS - transition_warning.gap_beats, accent)
+	transition_warning.show_at(beat - start, TransitionWarning.LEAD_BEATS - transition_warning.gap_beats, _demo_light_color(phrase.length_beats))
+
+
+func _demo_light_color(length: float) -> Color:
+	var accent := gui_layout.demo_color(length)
+	if GuiLayout.palette_beats(length) == 2 and accent.is_equal_approx(GameGrid.CORAL):
+		return TransitionWarning.ORANGE
+	return accent
 
 
 func _showing_rest() -> bool:
@@ -612,6 +620,9 @@ func _set_phase(kind: String, phrase_index: int = -1, refresh: bool = false) -> 
 
 func apply_phase_colors(kind: String, length: float) -> void:
 	var demo_accent := gui_layout.demo_color(length)
+	repeat_indicators.tint = _demo_light_color(length)
+	if kind != "demo":
+		repeat_indicators.clear()
 	demo_pad.set_accent(demo_accent)
 	demo_pad.set_active(kind == "demo")
 	input_pad.set_active(kind == "response")

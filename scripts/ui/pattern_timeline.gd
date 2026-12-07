@@ -2,11 +2,17 @@ class_name PatternTimeline
 extends Control
 
 signal note_toggled(beat: float, cell: int)
+signal repeat_selection_changed
+
+const RepeatIndicators = preload("res://scripts/core/repeat_indicator_groups.gd")
 
 var phrase: Dictionary = {"length_beats": 4.0, "notes": []}
 var snap := 4
 var playhead := -1.0
 var preview_highlights: Dictionary = {}
+var repeat_editing := false
+var repeat_selection: Array[int] = []
+var repeat_counts: Dictionary[int, int] = {}
 const LEFT := 48.0
 const TOP := 34.0
 const MIN_ROW := 38.0
@@ -21,7 +27,22 @@ func set_phrase(data: Dictionary) -> void:
 	phrase = data
 	mouse_default_cursor_shape = Control.CURSOR_ARROW if phrase.get("rest", false) else Control.CURSOR_POINTING_HAND
 	clear_preview()
+	refresh_repeat_notes()
 	custom_minimum_size.x = maxf(600.0, float(phrase.length_beats) * 120.0 + LEFT + 16.0)
+	queue_redraw()
+
+
+func refresh_repeat_notes() -> void:
+	repeat_counts = RepeatIndicators.remaining_counts(TouchChart.playable_notes(phrase))
+	repeat_selection.clear()
+	repeat_selection_changed.emit()
+	queue_redraw()
+
+
+func set_repeat_editing(enabled: bool) -> void:
+	repeat_editing = enabled
+	repeat_selection.clear()
+	repeat_selection_changed.emit()
 	queue_redraw()
 
 
@@ -52,10 +73,18 @@ func _draw() -> void:
 	var notes := TouchChart.playable_notes(phrase)
 	for index in range(notes.size()):
 		var note: Dictionary = notes[index]
-		var beat := float(note.beat)
 		var cell := int(note.cell)
-		var rect := Rect2(LEFT + beat * width + 3.0, TOP + cell * row + 6.0, maxf(8.0, width / float(snap) - 6.0), row - 16.0)
-		draw_style_box(AppStyle.box(AppStyle.CELLS[cell], 6), rect)
+		var rect := _note_rect(note, width, row)
+		var selected := index in repeat_selection
+		var fill := AppStyle.box(AppStyle.CELLS[cell], 6)
+		if selected:
+			fill.bg_color = AppStyle.CELLS[cell].darkened(0.55)
+			fill.border_color = AppStyle.CELLS[cell]
+			fill.set_border_width_all(2)
+		draw_style_box(fill, rect)
+		if repeat_counts.has(index):
+			var baseline := Vector2(rect.position.x, rect.get_center().y + 4.0)
+			draw_string(font, baseline, str(repeat_counts[index]), HORIZONTAL_ALIGNMENT_CENTER, rect.size.x, 12, AppStyle.TEXT if selected else AppStyle.BG)
 		var strength := float(preview_highlights.get(index, 0.0))
 		if strength > 0.0:
 			var outline := AppStyle.box(Color.TRANSPARENT, 8, Color(AppStyle.TEXT, strength))
@@ -65,7 +94,47 @@ func _draw() -> void:
 		var x := LEFT + playhead * width
 		draw_line(Vector2(x, TOP - 6.0), Vector2(x, TOP + 4.0 * row), AppStyle.TEXT, 2.0)
 	var hint := "쉬기 · 총 %s박 대기" % str(2.0 * length).trim_suffix(".0") if phrase.get("rest", false) else "빈칸은 쉼표 · 같은 박자에 여러 칸을 찍으면 동시치기"
+	if repeat_editing and not phrase.get("rest", false):
+		hint = "같은 칸의 연속 노트를 클릭해 선택 · 숫자는 남은 별빛 수"
+		if not repeat_selection.is_empty():
+			hint = "%d개 선택 · 빈칸을 클릭하면 선택 취소 · 숫자는 남은 별빛 수" % repeat_selection.size()
 	draw_string(font, Vector2(LEFT, TOP + 4.0 * row + 24.0), hint, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, AppStyle.MUTED)
+
+
+func _note_rect(note: Dictionary, width: float, row: float) -> Rect2:
+	return Rect2(LEFT + float(note.beat) * width + 3.0, TOP + int(note.cell) * row + 6.0, maxf(8.0, width / float(snap) - 6.0), row - 16.0)
+
+
+func _note_at(point: Vector2) -> int:
+	var width := (size.x - LEFT - 16.0) / float(phrase.length_beats)
+	var row := _row_height()
+	var hit := -1
+	var latest_beat := -INF
+	for index in phrase.notes.size():
+		var note: Dictionary = phrase.notes[index]
+		if float(note.beat) > latest_beat and _note_rect(note, width, row).has_point(point):
+			hit = index
+			latest_beat = float(note.beat)
+	return hit
+
+
+func _get_tooltip(at_position: Vector2) -> String:
+	if repeat_counts.is_empty():
+		return ""
+	var index := _note_at(at_position)
+	return "연타 표시 · 남은 별빛 %d개" % repeat_counts[index] if repeat_counts.has(index) else ""
+
+
+func _select_repeat_at(point: Vector2) -> void:
+	var hit := _note_at(point)
+	if hit < 0:
+		repeat_selection.clear()
+	elif hit in repeat_selection:
+		repeat_selection.erase(hit)
+	else:
+		repeat_selection.append(hit)
+	repeat_selection_changed.emit()
+	queue_redraw()
 
 
 func _row_height() -> float:
@@ -80,7 +149,14 @@ func _gui_input(event: InputEvent) -> void:
 	var point: Vector2 = event.position
 	var length := float(phrase.length_beats)
 	var row := _row_height()
-	if point.x < LEFT or point.x >= size.x - 16.0 or point.y < TOP or point.y >= TOP + row * 4.0:
+	if point.x < LEFT or point.y < TOP or point.y >= TOP + row * 4.0:
+		return
+	if repeat_editing:
+		if event.button_index == MOUSE_BUTTON_LEFT:
+			_select_repeat_at(point)
+		accept_event()
+		return
+	if point.x >= size.x - 16.0:
 		return
 	var cell := int((point.y - TOP) / row)
 	var beat := floorf((point.x - LEFT) / (size.x - LEFT - 16.0) * length * snap) / float(snap)

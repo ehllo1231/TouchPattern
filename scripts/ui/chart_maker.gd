@@ -4,6 +4,7 @@ extends Control
 const DEFAULT_BPM := 112.0
 const PREVIEW_FLASH_SECONDS := 0.18
 const PREVIEW_HINT := "입력 시점에 테두리가 빛나요."
+const RepeatIndicators = preload("res://scripts/core/repeat_indicator_groups.gd")
 
 var initial_path := TouchChart.SAMPLE
 var preferences_path := "user://settings.cfg"
@@ -29,6 +30,10 @@ var _effects_audio_length := 0.0
 var tabs := TabBar.new()
 var effects := preload("res://scripts/ui/effects_editor.gd").new()
 var timeline := PatternTimeline.new()
+var repeat_mode := Button.new()
+var repeat_apply: Button
+var repeat_clear: Button
+var note_edit_hint: Label
 var preview_pad := GridPad.new()
 var playtest_window := Window.new()
 var playtest := preload("res://scripts/ui/chart_playtest.gd").new()
@@ -236,7 +241,8 @@ func _build_ui() -> void:
 	phrase_fields.add_child(phrase_caption)
 	pattern_label = AppStyle.label("", 20, AppStyle.MINT)
 	phrase_caption.add_child(pattern_label)
-	phrase_caption.add_child(AppStyle.label("노트 편집 · 클릭해서 추가 / 제거", 11, AppStyle.MUTED))
+	note_edit_hint = AppStyle.label("", 11, AppStyle.MUTED)
+	phrase_caption.add_child(note_edit_hint)
 	_setup_spin(show_spin, 0, 10000, 0.25)
 	_setup_spin(length_spin, 0.25, 32, 0.25)
 	_field(phrase_fields, "시범 시작 (박)", show_spin)
@@ -326,6 +332,25 @@ func _build_ui() -> void:
 	auto_mode_check.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	auto_mode_check.tooltip_text = "PC가 정답 타이밍에 자동으로 입력하는 시범 플레이를 보여줘요."
 	transport.add_child(auto_mode_check)
+	var repeat_tools := HBoxContainer.new()
+	repeat_tools.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	repeat_tools.alignment = BoxContainer.ALIGNMENT_END
+	repeat_tools.add_theme_constant_override("separation", 6)
+	transport.add_child(repeat_tools)
+	repeat_mode.text = "연타 표시 편집"
+	repeat_mode.toggle_mode = true
+	repeat_mode.focus_mode = Control.FOCUS_NONE
+	repeat_mode.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	repeat_mode.tooltip_text = "타임라인에서 같은 칸의 연속 노트를 선택해 시범 별빛을 설정해요."
+	repeat_mode.toggled.connect(timeline.set_repeat_editing)
+	repeat_tools.add_child(repeat_mode)
+	repeat_apply = AppStyle.button("적용", _edit_repeat_group.bind(true))
+	repeat_apply.tooltip_text = "같은 칸에서 이어지는 노트를 두 개 이상 선택해 한 연타로 묶어요."
+	repeat_tools.add_child(repeat_apply)
+	repeat_clear = AppStyle.button("해제", _edit_repeat_group.bind(false))
+	repeat_clear.tooltip_text = "선택한 노트가 속한 연타 묶음의 별빛을 모두 해제해요."
+	repeat_tools.add_child(repeat_clear)
+	timeline.repeat_selection_changed.connect(_refresh_repeat_controls)
 	var strip_header := HBoxContainer.new()
 	editor.add_child(strip_header)
 	strip_header.add_child(AppStyle.label("패턴 미리보기", 15))
@@ -362,7 +387,7 @@ func _build_ui() -> void:
 	pattern_strip.phrase_selected.connect(_select_phrase)
 	strip_tracks.add_child(pattern_strip)
 	tabs.tab_changed.connect(func(index: int):
-		for control in [metadata, audio_row, editor, section_button, continuous_button, stop_button]:
+		for control in [metadata, audio_row, editor, section_button, continuous_button, stop_button, repeat_tools]:
 			control.visible = index == 0
 		if index == 1:
 			transport.reparent(effects, false)
@@ -552,9 +577,34 @@ func _toggle_note(beat: float, cell: int) -> void:
 	notes.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
 		return float(a.beat) < float(b.beat) if not is_equal_approx(float(a.beat), float(b.beat)) else int(a.cell) < int(b.cell)
 	)
-	timeline.queue_redraw()
+	RepeatIndicators.repair(notes)
+	timeline.refresh_repeat_notes()
 	_refresh_strip()
 	_mark_dirty()
+
+
+func _refresh_repeat_controls() -> void:
+	repeat_mode.disabled = timeline.phrase.get("rest", false)
+	repeat_apply.visible = timeline.repeat_editing and not repeat_mode.disabled
+	repeat_clear.visible = repeat_apply.visible
+	note_edit_hint.text = "연타 편집 · 클릭해서 선택 / 취소" if repeat_apply.visible else "노트 편집 · 클릭해서 추가 / 제거"
+	repeat_apply.disabled = not RepeatIndicators.can_group(timeline.phrase.notes, timeline.repeat_selection)
+	repeat_clear.disabled = not timeline.repeat_selection.any(func(index: int) -> bool: return timeline.repeat_counts.has(index))
+
+
+func _edit_repeat_group(apply: bool) -> void:
+	var notes: Array = timeline.phrase.notes
+	if not timeline.repeat_editing or timeline.phrase.get("rest", false):
+		return
+	var changed := RepeatIndicators.apply_group(notes, timeline.repeat_selection) if apply else RepeatIndicators.clear_groups(notes, timeline.repeat_selection)
+	if not changed:
+		if apply and not repeat_apply.disabled:
+			_status("이미 같은 연타로 묶여 있어요.")
+		return
+	_stop_preview()
+	timeline.refresh_repeat_notes()
+	_mark_dirty()
+	_status("선택한 노트를 연타로 묶었어요. 노트의 숫자는 남은 별빛 수예요." if apply else "선택한 연타 묶음의 별빛을 해제했어요.")
 
 
 func _set_rest(resting: bool) -> void:
