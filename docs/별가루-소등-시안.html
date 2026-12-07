@@ -74,6 +74,20 @@
   const namespace = "http://www.w3.org/2000/svg";
   const interval = 125;
   const centers = [66, 90];
+  const dustLifetime = 300;
+  const tileGlowDuration = 220;
+  const lastHit = centers.length * interval;
+  const playbackEnd = lastHit + Math.max(tileGlowDuration, dustLifetime);
+  const dustShape = [
+    {degrees: -106, travel: 13, radius: 1.55},
+    {degrees:  -68, travel: 10, radius: 1.20},
+    {degrees:  -27, travel: 15, radius: 1.45},
+    {degrees:   20, travel: 11, radius: 1.65},
+    {degrees:   62, travel: 14, radius: 1.30},
+    {degrees:  119, travel: 10, radius: 1.50},
+    {degrees:  157, travel: 15, radius: 1.15},
+    {degrees:  202, travel: 12, radius: 1.40}
+  ];
   function circle(layer, attributes) {
     const el = document.createElementNS(namespace, "circle");
     for (const [key, value] of Object.entries(attributes)) el.setAttribute(key, value);
@@ -86,31 +100,42 @@
     const svg = stage.querySelector("svg");
     const id = "rinner-disc-" + stage.dataset.effect;
     svg.querySelector("radialGradient").id = id;
-    svg.setAttribute("aria-label", dust ? "별이 꺼진 자리에서 작은 가루 세 점이 퍼지는 시안" : "단계마다 별 하나가 35밀리초 동안 어두워지는 현재 방식");
+    svg.setAttribute("aria-label", dust ? "별 하나마다 가루 여덟 점이 퍼지고, 다음 별이 꺼진 뒤에도 앞선 가루가 이어지는 시안" : "단계마다 별 하나가 35밀리초 동안 어두워지는 현재 방식");
     const stars = centers.map(cy => circle(svg.querySelector(".stars"), {cx:43, cy, r:12, fill:"url(#" + id + ")"}));
-    const grains = dust ? centers.map(() => [0, 1, 2].map(() => circle(svg.querySelector(".grains"), {}))) : [];
-    return {pulse:svg.querySelector(".pulse"), stars, grains};
+    const bursts = [];
+    if (dust) {
+      const layer = svg.querySelector(".grains");
+      centers.forEach((cy, slot) => {
+        const grains = dustShape.map(({degrees, travel, radius}) => {
+          const angle = degrees * Math.PI / 180 + slot * 0.64;
+          return {el: circle(layer, {}), dx: Math.cos(angle) * travel, dy: Math.sin(angle) * travel, radius};
+        });
+        bursts.push({start: (slot + 1) * interval, cy, grains});
+      });
+    }
+    return {pulse:svg.querySelector(".pulse"), stars, bursts};
   });
   const clamp = n => Math.max(0, Math.min(1, n));
   function draw(time) {
     const hit = Math.floor(time / interval);
-    const glowAge = time - Math.min(2, hit) * interval;
+    const glowAge = time - Math.min(lastHit, hit * interval);
     for (const view of views) {
-      view.pulse.setAttribute("opacity", clamp(1 - glowAge / 220) * .8);
+      view.pulse.setAttribute("opacity", clamp(1 - glowAge / tileGlowDuration) * .8);
       view.stars.forEach((star, slot) => {
         const age = time - (slot + 1) * interval;
         const t = clamp(age / 35);
         star.setAttribute("opacity", 1 - t * t * (3 - 2 * t));
-        if (!view.grains.length) return;
-        const u = clamp(age / 90);
-        const spread = 1 - (1 - u) * (1 - u);
-        view.grains[slot].forEach((grain, i) => {
-          const angle = [-1.94, .26, 2.39][i] + .64 * slot;
-          const radius = 1.6 + [4.2, 4.8, 3.7][i] * spread;
-          grain.setAttribute("cx", 43 + Math.cos(angle) * radius);
-          grain.setAttribute("cy", centers[slot] + Math.sin(angle) * radius);
-          grain.setAttribute("r", [.73, .63, .70][i] * (1 - .36 * u));
-          grain.setAttribute("opacity", age < 0 ? 0 : .75 * (1 - u));
+      });
+      view.bursts.forEach(burst => {
+        const age = time - burst.start;
+        const u = clamp(age / dustLifetime);
+        const spread = 0.12 + 0.88 * (1 - (1 - u) ** 2);
+        const opacity = age < 0 ? 0 : 0.86 * (1 - u * u * (3 - 2 * u));
+        burst.grains.forEach(({el, dx, dy, radius}) => {
+          el.setAttribute("cx", 43 + dx * spread);
+          el.setAttribute("cy", burst.cy + dy * spread);
+          el.setAttribute("r", radius * (1 - 0.38 * u));
+          el.setAttribute("opacity", opacity);
         });
       });
     }
@@ -122,11 +147,11 @@
     function tick(now) {
       const time = Math.max(0, (now - start) * speed - 220);
       draw(time);
-      if (time < 500 && root.isConnected) frame = requestAnimationFrame(tick);
+      if (time < playbackEnd && root.isConnected) frame = requestAnimationFrame(tick);
     }
     tick(start);
   }
-  draw(interval + 39);
+  draw(lastHit + 16);
   root.querySelectorAll("button[data-speed]").forEach(button => {
     button.addEventListener("click", () => play(Number(button.dataset.speed)));
   });
