@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>RINNER · 별가루 소등 시안</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --font-size-base: 1rem;
+      font-family: system-ui, "Malgun Gothic", sans-serif;
+      background: #17131e;
+      color: #f2eaf9;
+    }
+    body { margin: 0; }
+    main { max-width: 46rem; margin: 0 auto; padding: clamp(1rem, 4vw, 3rem); }
+    h1 { margin: 0 0 1.5rem; font-size: clamp(1.3rem, 3vw, 1.8rem); }
+    figcaption { font-weight: 600; }
+    .viz-row { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; }
+    .btn {
+      min-height: 2.75rem;
+      padding: .45rem .85rem;
+      border: 1px solid #665875;
+      border-radius: .45rem;
+      background: #302739;
+      color: inherit;
+      font: inherit;
+      cursor: pointer;
+    }
+    .btn:hover { background: #483954; }
+    .btn:focus-visible { outline: 2px solid #d7b2ff; outline-offset: 2px; }
+    .text-small { color: #c4b9cf; font-size: .875rem; }
+  </style>
+</head>
+<body>
+<main>
+  <h1>연타 인디케이터 소등 비교</h1>
+<div id="rinner-star-dust">
+  <div class="dust-comparison">
+    <figure><figcaption>현재 소등</figcaption><div class="dust-stage" data-effect="fade"></div></figure>
+    <figure><figcaption>별가루 소등</figcaption><div class="dust-stage" data-effect="dust"></div></figure>
+  </div>
+  <div class="viz-row">
+    <button class="btn" type="button" data-speed="1">원속도 재생</button>
+    <button class="btn" type="button" data-speed="0.25">4배 느리게 보기</button>
+    <span class="text-small">3연타 · 120 BPM · 16분음표</span>
+  </div>
+  <template>
+    <svg viewBox="0 0 210 156" role="img" width="210" height="156">
+      <defs>
+        <radialGradient><stop offset="0" stop-color="#f0e3ff"/><stop offset=".22" stop-color="#ead9ff"/>
+          <stop offset=".29" stop-color="#c5a3fa" stop-opacity=".49"/><stop offset=".65" stop-color="#bb92f5" stop-opacity=".08"/>
+          <stop offset="1" stop-color="#bb92f5" stop-opacity="0"/></radialGradient>
+      </defs>
+      <rect width="210" height="156" fill="#130e1e"/>
+      <rect x="61" y="18" width="120" height="120" rx="7" fill="#261e33" stroke="#745d8d"/>
+      <rect class="pulse" x="61" y="18" width="120" height="120" rx="7" fill="#493758" stroke="#b996e0"/>
+      <g class="stars"></g><g class="grains" fill="#d3acef"></g>
+    </svg>
+  </template>
+</div>
+<style>
+  #rinner-star-dust {display:grid;gap:calc(var(--font-size-base) * .75)}
+  #rinner-star-dust .dust-comparison {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:calc(var(--font-size-base) * .55)}
+  #rinner-star-dust figure {margin:0;min-width:0}
+  #rinner-star-dust figcaption {margin-bottom:calc(var(--font-size-base) * .35)}
+  #rinner-star-dust .dust-stage {background:#130e1e}
+  #rinner-star-dust svg {display:block;width:min(100%,260px);height:auto;margin:auto}
+</style>
+<script>
+(() => {
+  const root = document.getElementById("rinner-star-dust");
+  const template = root.querySelector("template");
+  const namespace = "http://www.w3.org/2000/svg";
+  const interval = 125;
+  const centers = [66, 90];
+  function circle(layer, attributes) {
+    const el = document.createElementNS(namespace, "circle");
+    for (const [key, value] of Object.entries(attributes)) el.setAttribute(key, value);
+    layer.appendChild(el);
+    return el;
+  }
+  const views = Array.from(root.querySelectorAll(".dust-stage"), stage => {
+    stage.appendChild(template.content.cloneNode(true));
+    const dust = stage.dataset.effect === "dust";
+    const svg = stage.querySelector("svg");
+    const id = "rinner-disc-" + stage.dataset.effect;
+    svg.querySelector("radialGradient").id = id;
+    svg.setAttribute("aria-label", dust ? "별이 꺼진 자리에서 작은 가루 세 점이 퍼지는 시안" : "단계마다 별 하나가 35밀리초 동안 어두워지는 현재 방식");
+    const stars = centers.map(cy => circle(svg.querySelector(".stars"), {cx:43, cy, r:12, fill:"url(#" + id + ")"}));
+    const grains = dust ? centers.map(() => [0, 1, 2].map(() => circle(svg.querySelector(".grains"), {}))) : [];
+    return {pulse:svg.querySelector(".pulse"), stars, grains};
+  });
+  const clamp = n => Math.max(0, Math.min(1, n));
+  function draw(time) {
+    const hit = Math.floor(time / interval);
+    const glowAge = time - Math.min(2, hit) * interval;
+    for (const view of views) {
+      view.pulse.setAttribute("opacity", clamp(1 - glowAge / 220) * .8);
+      view.stars.forEach((star, slot) => {
+        const age = time - (slot + 1) * interval;
+        const t = clamp(age / 35);
+        star.setAttribute("opacity", 1 - t * t * (3 - 2 * t));
+        if (!view.grains.length) return;
+        const u = clamp(age / 90);
+        const spread = 1 - (1 - u) * (1 - u);
+        view.grains[slot].forEach((grain, i) => {
+          const angle = [-1.94, .26, 2.39][i] + .64 * slot;
+          const radius = 1.6 + [4.2, 4.8, 3.7][i] * spread;
+          grain.setAttribute("cx", 43 + Math.cos(angle) * radius);
+          grain.setAttribute("cy", centers[slot] + Math.sin(angle) * radius);
+          grain.setAttribute("r", [.73, .63, .70][i] * (1 - .36 * u));
+          grain.setAttribute("opacity", age < 0 ? 0 : .75 * (1 - u));
+        });
+      });
+    }
+  }
+  let frame = 0;
+  function play(speed) {
+    cancelAnimationFrame(frame);
+    const start = performance.now();
+    function tick(now) {
+      const time = Math.max(0, (now - start) * speed - 220);
+      draw(time);
+      if (time < 500 && root.isConnected) frame = requestAnimationFrame(tick);
+    }
+    tick(start);
+  }
+  draw(interval + 39);
+  root.querySelectorAll("button[data-speed]").forEach(button => {
+    button.addEventListener("click", () => play(Number(button.dataset.speed)));
+  });
+})();
+</script>
+</main>
+</body>
+</html>
