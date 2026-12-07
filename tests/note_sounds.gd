@@ -355,13 +355,14 @@ func _test_preview() -> void:
 	maker.clock.player.volume_db = -70.0
 	var cues: Array[StringName] = []
 	maker.note_sounds.played.connect(func(source: StringName) -> void: cues.append(source))
+	maker.auto_mode_check.button_pressed = true
 	maker._listen()
 	check(maker.clock.player.stream == maker.note_sounds.demo_mix and maker.note_sounds.demo_mix != null, "Editor music and claps share the mixer timeline")
-	var track := maker.note_sounds.demo_mix.get_sync_stream(1) as AudioStreamWAV
 	var clap := maker.note_sounds.config.sound as AudioStreamWAV
-	var samples := track.data
 	var original := clap.data
 	for beat in [4.0, 5.0, 8.0, 9.0]:
+		var track := maker.note_sounds.demo_mix.get_sync_stream(1 if beat < 8.0 else 2) as AudioStreamWAV
+		var samples := track.data
 		var sample := roundi(TouchChart.beat_to_seconds(maker.chart, beat) * track.mix_rate)
 		var voices := 2 if beat == 4.0 or beat == 8.0 else 1
 		var exact := true
@@ -379,7 +380,7 @@ func _test_preview() -> void:
 	var response := TouchChart.beat_to_seconds(maker.chart, 8.0)
 	maker._update_preview(response)
 	maker._update_preview(response + 0.01)
-	check(cues == [&"preview", &"preview"], "Editor response notes also receive sound feedback exactly once")
+	check(cues == [&"preview", &"preview"], "AUTO response notes receive sound feedback exactly once")
 	maker.note_volume.slider.value = 35.0
 	check(maker.note_sounds.volume_percent == 35.0 and maker.note_volume.value_label.text == "35%" and maker.clock.running and maker.clock.player.volume_db == -70.0 and not maker.dirty, "Editor volume changes during listening preserve music playback and chart contents")
 	maker._stop_preview()
@@ -387,6 +388,7 @@ func _test_preview() -> void:
 	maker.note_sound_check.button_pressed = false
 	check(not maker.note_sounds.enabled and not maker.dirty, "The editor sound checkbox does not modify the chart")
 	maker.note_sound_check.button_pressed = true
+	_check_manual_preview(maker, cues)
 	maker._new_chart()
 	cues.clear()
 	maker._listen()
@@ -395,6 +397,58 @@ func _test_preview() -> void:
 	check(cues.is_empty(), "Empty drafts and note-editing clicks do not generate playback sounds")
 	maker.queue_free()
 	await process_frame
+
+
+func _preview_at(maker: ChartMaker, beat: float) -> void:
+	maker.clock._begin_silent_tail(TouchChart.beat_to_seconds(maker.chart, beat))
+	maker._process(0.0)
+
+
+func _check_manual_preview(maker: ChartMaker, cues: Array[StringName]) -> void:
+	maker.auto_mode_check.button_pressed = false
+	maker.playtest.offset_ms = 0.0
+	cues.clear()
+	maker._listen()
+	_preview_at(maker, 5.0)
+	maker.playtest._press(2)
+	check(cues.size() == 3, "Manual listening plays all demo claps and ignores unrelated demonstration taps")
+	cues.clear()
+	_preview_at(maker, 8.4)
+	check(cues.is_empty() and maker.playtest.session.counts.MISS == 2, "Passing a manual response chord in silence records both misses")
+	maker.playtest._press(2)
+	check(cues == [&"preview"] and maker.note_sounds.player.playing and maker.playtest.session.counts.MISS == 3, "An off-beat response tap claps at input time even when judged MISS")
+	_preview_at(maker, 8.9)
+	maker.playtest._press(1)
+	check(cues.size() == 2 and maker.playtest.session.score > 0, "A successful early response tap plays one clap immediately")
+	maker.auto_mode_check.button_pressed = true
+	_preview_at(maker, 9.0)
+	maker.playtest._press(1)
+	check(cues.size() == 2, "Turning on AUTO after an early hit never replays the consumed response")
+
+	# Seeking in AUTO rearms the chord. Switch back to manual before it is due.
+	maker._seek_effects(7.5)
+	cues.clear()
+	maker.auto_mode_check.button_pressed = false
+	_preview_at(maker, 7.9)
+	check(cues.is_empty() and maker.playtest.session.resolved == 0, "Turning AUTO off during playback leaves upcoming responses for the player")
+	maker.playtest._press(3)
+	maker.auto_mode_check.button_pressed = true
+	_preview_at(maker, 8.1)
+	_preview_at(maker, 9.0)
+	check(cues.size() == 3 and maker.playtest.session.resolved == 3, "AUTO resumed mid-chord plays only outstanding notes and the next beat")
+	maker.auto_mode_check.button_pressed = false
+	maker._stop_preview()
+	maker.playtest._press(0)
+	check(cues.size() == 3 and not maker.note_sounds.player.playing, "Stopping a manual preview cuts the clap tail and silences further taps")
+	# A frame may cross a demo onset while a response tap is already in its early window.
+	maker.note_sounds.config.combine_simultaneous = true
+	maker.chart.phrases[0].notes = [{"beat": 0.0, "cell": 0}, {"beat": 3.9, "cell": 1}]
+	maker._listen(true, 6.0)
+	cues.clear()
+	_preview_at(maker, 7.91)
+	maker.playtest._press(0)
+	check(cues.size() == 2 and maker.note_sounds.player.playing, "A synchronized demo and a real tap in its frame both reach their audio paths (cues %s, time %.3f)" % [cues, maker.clock.seconds()])
+	maker._stop_preview()
 
 
 func _test_preview_boundaries() -> void:
@@ -418,6 +472,7 @@ func _test_preview_boundaries() -> void:
 	maker._select_phrase(1)
 	var cues: Array[StringName] = []
 	maker.note_sounds.played.connect(func(source: StringName) -> void: cues.append(source))
+	maker.auto_mode_check.button_pressed = true
 	maker._listen(true)
 	maker._update_preview(2.7)
 	check(cues.size() == 1, "Editor sounds follow song order independently of pattern list order")
@@ -471,7 +526,7 @@ func _test_editor_live() -> void:
 	var capture := AudioEffectCapture.new()
 	capture.buffer_length = 8.0
 	AudioServer.add_bus_effect(bus, capture)
-	# A silent song isolates the editor's synchronized clap channel on this bus.
+	# Isolate both scheduled and live editor claps from the music waveform.
 	var silence := AudioStreamWAV.new()
 	silence.mix_rate = 8000
 	silence.format = AudioStreamWAV.FORMAT_16_BITS
@@ -483,26 +538,50 @@ func _test_editor_live() -> void:
 	check(silence.save_to_wav(silent_path) == OK, "Create silent music for the live editor mixer test")
 	maker._set_audio(silent_path)
 	maker.clock.player.bus = &"EditorLiveSoundTest"
+	maker.note_sounds.player.bus = &"EditorLiveSoundTest"
 	maker.clock.player.volume_db = 0.0
 	var cues: Array[float] = []
 	maker.note_sounds.played.connect(func(_source: StringName) -> void: cues.append(maker.clock.seconds()))
+	maker.auto_mode_check.button_pressed = true
 	maker._listen()
 	var deadline := Time.get_ticks_msec() + 10000
 	while maker.clock.running and Time.get_ticks_msec() < deadline:
 		await process_frame
-	check(not maker.clock.running and cues.size() == 4, "Actual editor audio playback produces one clap per demo and response beat")
+	check(not maker.clock.running and cues.size() == 4, "AUTO editor playback produces one clap per demo and response beat")
 	var expected := [2.2, 2.7, 4.2, 4.7]
 	var aligned := cues.size() == expected.size()
 	for index in range(mini(cues.size(), expected.size())):
 		aligned = aligned and absf(cues[index] - float(expected[index])) < 0.08
 	check(aligned, "Live editor claps follow the song clock's authored note times")
+	check(_read_peak(capture) > 0.001, "Editor listening reaches the real audio mixer with an audible waveform")
+	# Start just before the response. The manual bus must stay silent even
+	# when we began in AUTO and disabled its synchronized response track.
+	for start_in_auto in [false, true]:
+		maker.auto_mode_check.button_pressed = start_in_auto
+		maker._listen(true, 7.0)
+		maker.auto_mode_check.button_pressed = false
+		cues.clear()
+		capture.clear_buffer()
+		var after_chord := TouchChart.beat_to_seconds(maker.chart, 8.4)
+		deadline = Time.get_ticks_msec() + 4000
+		while maker.clock.seconds() < after_chord and Time.get_ticks_msec() < deadline:
+			await process_frame
+		check(cues.is_empty() and capture.get_frames_available() > 0 and _read_peak(capture) < 0.00001,
+			"The mixer stays silent through an untouched manual response (started in AUTO: %s)" % start_in_auto)
+		maker.playtest._press(2)
+		await create_timer(0.2).timeout
+		check(cues.size() == 1 and _read_peak(capture) > 0.001, "An off-beat manual tap reaches the mixer immediately (started in AUTO: %s)" % start_in_auto)
+		maker._stop_preview()
+	maker.queue_free()
+	await process_frame
+	AudioServer.remove_bus(bus)
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(silent_path))
+
+
+func _read_peak(capture: AudioEffectCapture) -> float:
 	var peak := 0.0
 	var frames := capture.get_frames_available()
 	if frames > 0:
 		for sample in capture.get_buffer(frames):
 			peak = maxf(peak, maxf(absf(sample.x), absf(sample.y)))
-	check(frames > 0 and peak > 0.001, "Editor listening reaches the real audio mixer with an audible waveform")
-	maker.queue_free()
-	await process_frame
-	AudioServer.remove_bus(bus)
-	DirAccess.remove_absolute(ProjectSettings.globalize_path(silent_path))
+	return peak

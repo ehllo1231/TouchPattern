@@ -294,12 +294,12 @@ func check_rest_pattern(maker: ChartMaker) -> void:
 	check(SongLibrary.track(path).notes == 2, "The song library counts only playable notes")
 	maker._select_phrase(1)
 	maker._listen()
-	check(maker.rest_check.button_pressed and maker._preview_sound_times.is_empty() and maker._preview_session.notes.is_empty(), "A selected rest plays music without scheduling claps or judgments")
+	check(maker.rest_check.button_pressed and maker.note_sounds.demo_mix == null and maker._preview_session.notes.is_empty(), "A selected rest plays music without scheduling claps or judgments")
 	check(is_equal_approx(maker._preview_end, TouchChart.beat_to_seconds(maker.chart, 16)), "Rest preview uses both halves, including a tempo change")
 	maker._select_phrase(0)
 	maker.auto_mode_check.button_pressed = true
 	maker._listen(true)
-	check(maker._preview_sound_times.size() == 4, "Continuous preview schedules both halves of the two playable patterns")
+	check(maker._demo_claps.times.size() == 2 and maker._auto_claps.times.size() == 2, "Continuous preview schedules claps for both halves of the two playable patterns")
 	var game := maker.playtest
 	at_beat(maker, 4.0)
 	for beat in [8.0, 10.0, 12.0, 15.99]:
@@ -314,7 +314,7 @@ func check_rest_pattern(maker: ChartMaker) -> void:
 	maker._select_phrase(1)
 	maker.rest_check.button_pressed = false
 	maker._listen()
-	check(maker._preview_sound_times.size() == 2 and maker._preview_session.notes.size() == 1, "Unchecking rest restores the original pattern")
+	check(maker._demo_claps.times.size() == 1 and maker._auto_claps.times.size() == 1 and maker._preview_session.notes.size() == 1, "Unchecking rest restores the original pattern")
 	maker._stop_preview()
 
 	var player := PlayerView.new()

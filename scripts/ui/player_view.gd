@@ -2,6 +2,7 @@ class_name PlayerView
 extends Control
 
 signal song_select_requested
+signal manual_note_pressed
 signal manual_hit_confirmed(event: InputEvent)
 
 const KEY_CELLS := {KEY_U: 0, KEY_I: 1, KEY_J: 2, KEY_K: 3}
@@ -90,6 +91,7 @@ func _ready() -> void:
 		set_process_unhandled_key_input(false)
 		hud.pause_button.disabled = true
 		return
+	manual_note_pressed.connect(note_sounds.play_input)
 	_load_chart(initial_path, initial_phrase)
 	if autoplay and not chart.is_empty():
 		_start()
@@ -636,8 +638,8 @@ func _press(cell: int, event: InputEvent = null) -> void:
 		if phase.kind == "wait" and phase.index >= 0:
 			return
 	var result := session.hit(cell, time - offset_ms / 1000.0)
-	if result != "IGNORED" and not preview_mode:
-		note_sounds.play_input()
+	if result != "IGNORED":
+		manual_note_pressed.emit()
 	if result in ["PERFECT", "GOOD", "OK"]:
 		manual_hit_confirmed.emit(event)
 	_update_stats()

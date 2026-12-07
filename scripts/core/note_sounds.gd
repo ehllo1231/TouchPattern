@@ -11,7 +11,9 @@ var enabled := true
 var volume_percent := 100.0
 var player := AudioStreamPlayer.new()
 var demo_mix: AudioStreamSynchronized
-var _last_frame := -1
+var _last_live_frame := -1
+var _last_mixed_frame := -1
+var _auto_track_enabled := true
 
 
 func _ready() -> void:
@@ -58,31 +60,50 @@ func _apply_volume() -> void:
 
 # Put each authored clap in the same mixer callback as its music sample.
 # Output buffering then delays both sounds together, including after a seek.
-func prepare_demo_mix(music: AudioStream, times: PackedFloat64Array, end: float, preview: bool = false) -> void:
+func prepare_demo_mix(music: AudioStream, times: PackedFloat64Array, end: float, preview: bool = false, auto_times: PackedFloat64Array = PackedFloat64Array()) -> void:
 	demo_mix = null
+	_auto_track_enabled = true
 	var allowed := config.preview_enabled if preview else config.demo_enabled
-	if not allowed or config.sound == null or times.is_empty():
+	if not allowed or (times.is_empty() and auto_times.is_empty()):
 		return
 	var sound := config.sound as AudioStreamWAV
 	if sound == null or sound.format != AudioStreamWAV.FORMAT_16_BITS:
 		return
 	var rate := _music_rate(music, sound.mix_rate)
 	var last_frame := floori(end * rate)
+	var clap := _clap_pcm(sound, rate)
+	if clap.is_empty():
+		return
+	var mix := AudioStreamSynchronized.new()
+	mix.stream_count = 2 if auto_times.is_empty() else 3
+	mix.set_sync_stream(0, music)
+	var groups: Array[PackedFloat64Array] = [times, auto_times]
+	for index in groups.size():
+		if groups[index].is_empty():
+			continue
+		var track := _clap_track(groups[index], last_frame, rate, sound.stereo, clap)
+		if track == null:
+			return
+		mix.set_sync_stream(index + 1, track)
+	demo_mix = mix
+	_update_demo_volume()
+
+
+func _clap_track(times: PackedFloat64Array, last_frame: int, rate: int, stereo: bool, clap: PackedByteArray) -> AudioStreamWAV:
 	var starts := PackedInt64Array()
 	for time in times:
 		var frame := roundi(time * rate)
 		if frame >= 0 and frame < last_frame:
 			starts.append(frame)
 	if starts.is_empty():
-		return
+		return null
 	starts.sort()
-	var clap := _clap_pcm(sound, rate)
-	var stride := 4 if sound.stereo else 2
+	var stride := 4 if stereo else 2
 	var clap_frames := floori(float(clap.size()) / stride)
 	var frames := mini(last_frame, starts[-1] + clap_frames)
 	var pcm := PackedByteArray()
 	if pcm.resize(frames * stride) != OK:
-		return
+		return null
 	pcm.fill(0)
 	var previous := -1
 	for start in starts:
@@ -97,12 +118,13 @@ func prepare_demo_mix(music: AudioStream, times: PackedFloat64Array, end: float,
 	var track := AudioStreamWAV.new()
 	track.format = AudioStreamWAV.FORMAT_16_BITS
 	track.mix_rate = rate
-	track.stereo = sound.stereo
+	track.stereo = stereo
 	track.data = pcm
-	demo_mix = AudioStreamSynchronized.new()
-	demo_mix.stream_count = 2
-	demo_mix.set_sync_stream(0, music)
-	demo_mix.set_sync_stream(1, track)
+	return track
+
+
+func disable_auto_track() -> void:
+	_auto_track_enabled = false
 	_update_demo_volume()
 
 
@@ -156,6 +178,8 @@ func _update_demo_volume() -> void:
 	if demo_mix != null:
 		var gain := volume_percent / 100.0 if enabled else 0.0
 		demo_mix.set_sync_stream_volume(1, linear_to_db(gain))
+		if demo_mix.stream_count > 2:
+			demo_mix.set_sync_stream_volume(2, linear_to_db(gain if _auto_track_enabled else 0.0))
 
 
 func _save_preference(key: String, value: Variant) -> void:
@@ -186,12 +210,15 @@ func _play(source: StringName, allowed: bool, already_mixed: bool = false) -> vo
 	if not enabled or volume_percent <= 0.0 or not allowed or config.sound == null:
 		return
 	var frame := Engine.get_process_frames()
-	if config.combine_simultaneous and frame == _last_frame:
+	var previous_frame := _last_mixed_frame if already_mixed else _last_live_frame
+	if config.combine_simultaneous and frame == previous_frame:
 		return
-	_last_frame = frame
 	if already_mixed:
+		# A notification from the music track must not swallow a live tap.
+		_last_mixed_frame = frame
 		played.emit(source)
 		return
+	_last_live_frame = frame
 	if player.stream != config.sound:
 		player.stream = config.sound
 	_apply_volume()
@@ -202,7 +229,8 @@ func _play(source: StringName, allowed: bool, already_mixed: bool = false) -> vo
 
 func stop() -> void:
 	player.stop()
-	_last_frame = -1
+	_last_live_frame = -1
+	_last_mixed_frame = -1
 
 
 func _exit_tree() -> void:

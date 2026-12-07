@@ -6,6 +6,23 @@ const PREVIEW_FLASH_SECONDS := 0.18
 const PREVIEW_HINT := "입력 시점에 테두리가 빛나요."
 const RepeatIndicators = preload("res://scripts/core/repeat_indicator_groups.gd")
 
+class PreviewClaps:
+	var times: PackedFloat64Array
+	var cursor := 0
+	var mixed_count: int
+
+	func _init(onsets: PackedFloat64Array, start: float, end: float, mix_until: float = -INF) -> void:
+		times = onsets.slice(onsets.bsearch(start), onsets.bsearch(end, false))
+		mixed_count = times.bsearch(mix_until, false)
+
+	func mixed_times() -> PackedFloat64Array:
+		return times.slice(0, mixed_count)
+
+	func play_until(time: float, sounds: NoteSounds) -> void:
+		while cursor < times.size() and times[cursor] <= time:
+			sounds.play_preview(cursor < mixed_count and sounds.demo_mix != null)
+			cursor += 1
+
 var initial_path := TouchChart.SAMPLE
 var preferences_path := "user://settings.cfg"
 var remember_recent_chart := false
@@ -18,9 +35,8 @@ var _updating := false
 var _preview_end := 0.0
 var _preview_continuous := false
 var _preview_follow_from := 0.0
-var _preview_sound_times: Array[float] = []
-var _preview_sound_cursor := 0
-var _preview_mixed_count := 0
+var _demo_claps: PreviewClaps
+var _auto_claps: PreviewClaps
 var clock := SongClock.new()
 var note_sounds := NoteSounds.new()
 var note_sound_check := CheckBox.new()
@@ -98,9 +114,10 @@ func _build_playtest_window() -> void:
 	playtest.clock = clock
 	playtest.preferences_path = preferences_path
 	playtest.gui_layout_applied.connect(timeline.apply_gui_layout)
+	playtest.manual_note_pressed.connect(note_sounds.play_preview)
 	playtest_window.add_child(playtest)
 	playtest.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	auto_mode_check.toggled.connect(playtest.set_auto)
+	auto_mode_check.toggled.connect(_set_preview_auto)
 	playtest_window.close_requested.connect(playtest_window.hide)
 	if playtest_window.force_native:
 		_place_playtest_beside_editor()
@@ -322,7 +339,7 @@ func _build_ui() -> void:
 	note_sound_check.button_pressed = note_sounds.enabled
 	note_sound_check.focus_mode = Control.FOCUS_NONE
 	note_sound_check.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	note_sound_check.tooltip_text = "구간 듣기·연속 듣기의 시범과 재현 노트에 박수를 내요. 플레이 테스트에도 적용돼요."
+	note_sound_check.tooltip_text = "시범에서는 노트에 맞춰, 재현에서는 직접 누를 때 박수가 나요. AUTO를 켜면 정답 타이밍에 박수가 나요."
 	note_sound_check.toggled.connect(note_sounds.set_enabled)
 	note_sounds.enabled_changed.connect(note_sound_check.set_pressed_no_signal)
 	transport.add_child(note_sound_check)
@@ -1087,36 +1104,45 @@ func _listen(continuous: bool = false, cursor_beat: float = -INF) -> void:
 
 
 func _prepare_preview_sounds(audio: AudioStream, audio_end: float) -> void:
-	_preview_sound_times.clear()
-	_preview_sound_cursor = 0
-	var first_time := maxf(0.0, _preview_follow_from)
-	for index in _preview_session.phrase_indices:
-		var phrase: Dictionary = chart.phrases[index]
-		for start_beat in [float(phrase.show_beat), float(phrase.response_beat)]:
-			for note in TouchChart.playable_notes(phrase):
-				var time := TouchChart.beat_to_seconds(chart, start_beat + float(note.beat))
-				if time >= first_time and time <= _preview_end:
-					_preview_sound_times.append(time)
-	_preview_sound_times.sort()
 	# Keep a live tail only for claps that outlast the music or preview.
+	var start := maxf(0.0, _preview_follow_from)
 	var end := minf(audio_end, _preview_end)
 	var sound := note_sounds.config.sound
-	_preview_mixed_count = 0
-	if sound != null:
-		_preview_mixed_count = _preview_sound_times.bsearch(end - sound.get_length(), false)
-	var times := PackedFloat64Array(_preview_sound_times.slice(0, _preview_mixed_count))
-	note_sounds.prepare_demo_mix(audio, times, end, true)
-	if note_sounds.demo_mix == null:
-		_preview_mixed_count = 0
+	var mix_until := end - sound.get_length() if sound != null else -INF
+	_demo_claps = PreviewClaps.new(_preview_session.demo_times, start, _preview_end, mix_until)
+	var auto_times := PackedFloat64Array()
+	if playtest.auto_mode:
+		_auto_claps = _remaining_auto_claps(start, mix_until)
+		auto_times = _auto_claps.mixed_times()
+	note_sounds.prepare_demo_mix(audio, _demo_claps.mixed_times(), end, true, auto_times)
+
+
+func _remaining_auto_claps(start: float, mix_until: float = -INF) -> PreviewClaps:
+	var times := PackedFloat64Array()
+	for note in _preview_session.notes:
+		if not note.done:
+			times.append(note.time)
+	return PreviewClaps.new(times, start, _preview_end, mix_until)
+
+
+func _set_preview_auto(enabled: bool) -> void:
+	if clock.running and _preview_session != null:
+		var time := minf(clock.seconds(), _preview_end)
+		playtest.advance_to(time)
+		_play_preview_sounds(time)
+		# After manual play, only schedule remaining answers. An early hit
+		# may already have resolved a note whose authored onset is ahead.
+		_auto_claps = _remaining_auto_claps(maxf(time, _preview_follow_from)) if enabled else null
+		note_sounds.disable_auto_track()
+	playtest.set_auto(enabled)
 
 
 func _play_preview_sounds(time: float) -> void:
 	if not clock.running:
 		return
-	while _preview_sound_cursor < _preview_sound_times.size() and _preview_sound_times[_preview_sound_cursor] <= time:
-		var mixed := _preview_sound_cursor < _preview_mixed_count
-		_preview_sound_cursor += 1
-		note_sounds.play_preview(mixed)
+	_demo_claps.play_until(time, note_sounds)
+	if _auto_claps != null:
+		_auto_claps.play_until(time, note_sounds)
 
 
 func _stop_preview(stop_feedback: bool = true) -> void:
@@ -1130,8 +1156,8 @@ func _stop_preview(stop_feedback: bool = true) -> void:
 	note_sounds.demo_mix = null
 	if stop_feedback:
 		note_sounds.stop()
-	_preview_sound_times.clear()
-	_preview_sound_cursor = 0
+	_demo_claps = null
+	_auto_claps = null
 	_preview_continuous = false
 	_preview_follow_from = 0.0
 	_preview_session = null
