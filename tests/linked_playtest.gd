@@ -115,6 +115,10 @@ func check_repeat_seeks(maker: ChartMaker) -> void:
 	var path := "user://tests/playtest_repeat_layout_%d.tres" % OS.get_process_id()
 	var game := maker.playtest
 	game.gui_layout_path = path
+	var legacy := GuiLayout.new()
+	legacy.repeat_absorb_enabled = false
+	check(ResourceSaver.save(legacy, path) == OK, "Start with the inclusive fade layout")
+	game.apply_gui_layout(legacy)
 	maker._new_chart()
 	maker.bpm_spin.value = 120
 	maker.show_spin.value = 0
@@ -169,6 +173,19 @@ func check_repeat_seeks(maker: ChartMaker) -> void:
 	check(survivor.x > tile.end.x and survivor.y < tile.get_center().y, "The saved direction redraws the paused tile immediately with its bottom stars extinguished first")
 	maker.effects.track.seek_requested.emit(0.25)
 	check(not maker.clock.running and lights.capacities[1] == 4 and lights.remaining_counts[1] == 3, "Paused backward scrubbing restores the original fixed slots and the earlier count")
+	editor.repeat_count_select.select(2)
+	editor.repeat_count_select.item_selected.emit(2)
+	editor.size_spins["repeat_travel_ms"].value = 65.0
+	editor.save_button.pressed.emit()
+	await create_timer(0.4).timeout
+	check(game.state == "paused" and game.gui_layout.repeat_absorb_enabled and game.gui_layout.repeat_travel_ms == 65.0, "A paused playtest picks up the saved absorption timing")
+	check(lights.remaining_counts[1] == 2 and is_zero_approx(lights.travel_progress[1]), "The selected hit immediately launches one star and leaves two fixed")
+	maker.effects.track.seek_requested.emit(0.30)
+	var travel := lights.travel_progress[1]
+	check(travel > 0 and travel < 1, "Scrubbing into the hit shows the star between its slot and the rim")
+	maker.effects.track.seek_requested.emit(0.4)
+	maker.effects.track.seek_requested.emit(0.30)
+	check(is_equal_approx(lights.travel_progress[1], travel), "Backward scrubbing reconstructs the same flight")
 	maker.effects.track.seek_requested.emit(8.0)
 	check(maker.selected == 1 and lights.capacities.count(0) == 4, "A paused seek to the unmarked phrase leaves all repeat indicators dark")
 	maker.tabs.current_tab = 0

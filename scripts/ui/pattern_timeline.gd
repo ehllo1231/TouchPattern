@@ -40,8 +40,9 @@ func refresh_repeat_notes() -> void:
 
 
 func apply_gui_layout(layout: GuiLayout) -> void:
-	if _repeat_include_current != layout.repeat_include_current:
-		_repeat_include_current = layout.repeat_include_current
+	var include_current := layout.repeat_counts_include_current()
+	if _repeat_include_current != include_current:
+		_repeat_include_current = include_current
 		_update_repeat_counts()
 
 

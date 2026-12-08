@@ -7,6 +7,8 @@ const MIN_GRID_SIZE := 180.0
 const MAX_GRID_SIZE := 320.0
 const MIN_DEMO_GLOW_MS := 20.0
 const MAX_DEMO_GLOW_MS := 600.0
+const MIN_REPEAT_TRAVEL_MS := 20.0
+const MAX_REPEAT_TRAVEL_MS := 240.0
 const MIN_TIMING_SCALE := 50.0
 const MAX_TIMING_SCALE := 160.0
 const MAX_TIMING_OFFSET_X := 270.0
@@ -35,7 +37,17 @@ const BEAT_COLORS := {4: &"four_beat_color", 2: &"two_beat_color", 1: &"one_beat
 @export_color_no_alpha var one_beat_color := Color("#d9698b")
 
 @export_enum("Horizontal", "Vertical") var repeat_orientation: int = HORIZONTAL
+@export var repeat_absorb_enabled := true
 @export var repeat_include_current := true
+@export_range(MIN_REPEAT_TRAVEL_MS, MAX_REPEAT_TRAVEL_MS, 1) var repeat_travel_ms := 100.0:
+	set(value):
+		repeat_travel_ms = clampf(value, MIN_REPEAT_TRAVEL_MS, MAX_REPEAT_TRAVEL_MS) if is_finite(value) else 100.0
+@export_range(0, 200, 1) var repeat_trail_percent := 100.0:
+	set(value):
+		repeat_trail_percent = clampf(value, 0, 200) if is_finite(value) else 100.0
+@export_range(0, 200, 1) var repeat_rim_percent := 100.0:
+	set(value):
+		repeat_rim_percent = clampf(value, 0, 200) if is_finite(value) else 100.0
 # One flag per tile in reading order. Defaults extinguish stars from the outside in.
 @export_flags("1", "2", "3", "4") var repeat_right_first_tiles := 0b1010
 @export_flags("1", "2", "3", "4") var repeat_bottom_first_tiles := 0b1100
@@ -133,6 +145,10 @@ func demo_color(length: float) -> Color:
 func demo_light_color(length: float) -> Color:
 	var accent := demo_color(length)
 	return TWO_BEAT_LIGHT if palette_beats(length) == 2 and accent.is_equal_approx(GameGrid.CORAL) else accent
+
+
+func repeat_counts_include_current() -> bool:
+	return repeat_absorb_enabled or repeat_include_current
 
 
 func repeat_from_end(cell: int) -> bool:

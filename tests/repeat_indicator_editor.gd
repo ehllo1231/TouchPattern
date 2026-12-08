@@ -101,13 +101,18 @@ func _run() -> void:
 	check(timeline.repeat_counts == {0: 1} and not maker.dirty, "An explicitly marked single note reopens with one star")
 	click(timeline, 0.1875, 3)
 	var layout := GuiLayout.new()
+	layout.repeat_absorb_enabled = false
 	layout.repeat_include_current = false
 	check(ResourceSaver.save(layout, maker.playtest.gui_layout_path) == OK, "Save future-only display settings")
 	await create_timer(0.4).timeout
 	check(timeline.repeat_counts == {0: 0} and not maker.dirty, "A layout change updates the idle chart timeline without editing its data")
 	check(timeline.repeat_selection == [0] and not maker.repeat_clear.disabled, "A zero-star single retains its selection and clear action")
+	layout.repeat_absorb_enabled = true
+	check(ResourceSaver.save(layout, maker.playtest.gui_layout_path) == OK, "Save absorption with the previous future-only preference")
+	await create_timer(0.4).timeout
+	check(timeline.repeat_counts == {0: 1} and timeline.repeat_selection == [0], "Absorption counts the departing star at the onset and preserves the selection")
 	maker.repeat_clear.pressed.emit()
-	check(timeline.repeat_counts.is_empty() and timeline.phrase.notes.size() == 1, "Clearing the zero-star annotation preserves its note")
+	check(timeline.repeat_counts.is_empty() and timeline.phrase.notes.size() == 1, "Clearing the annotation preserves its note")
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(maker.playtest.gui_layout_path))
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
 	maker.queue_free()

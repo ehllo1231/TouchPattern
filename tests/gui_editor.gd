@@ -432,8 +432,10 @@ func check_repeat_settings(editor: GuiEditor) -> void:
 	editor._save()
 	var lights := editor.player_preview.repeat_indicators
 	check(editor.repeat_mode_select.selected == HORIZONTAL, "Horizontal repeats are the default")
-	check(editor.layout.repeat_include_current and editor.repeat_count_select.selected == 0, "Existing layouts count the current hit by default")
+	check(editor.layout.repeat_absorb_enabled and editor.repeat_count_select.selected == 2 and editor.repeat_effect_settings.visible, "The default presents the star absorption controls")
 	check(editor.repeat_length_select.get_selected_id() == 3, "The initial example is a three-hit group")
+	check_repeat_motion(editor)
+	pick(editor.repeat_count_select, 0)
 	var alternate := [[1, 0, 1, 0], [1, 1, 0, 0]]
 	for mode in [HORIZONTAL, VERTICAL]:
 		pick(editor.repeat_mode_select, mode)
@@ -467,7 +469,7 @@ func check_repeat_settings(editor: GuiEditor) -> void:
 	check(GuiLayout.read(layout_path).repeat_right_first_tiles == 0b1010 and editor.unsaved, "Unsaved repeat edits remain in the GUI preview")
 	editor.save_button.pressed.emit()
 	var stored := GuiLayout.read(layout_path)
-	check(not editor.unsaved and not stored.repeat_include_current and stored.repeat_orientation == HORIZONTAL and stored.repeat_right_first_tiles == 0b0101 and stored.repeat_bottom_first_tiles == 0b0011, "Save/apply persists the counting rule, axis and independent direction sets")
+	check(not editor.unsaved and not stored.repeat_absorb_enabled and not stored.repeat_include_current and stored.repeat_orientation == HORIZONTAL and stored.repeat_right_first_tiles == 0b0101 and stored.repeat_bottom_first_tiles == 0b0011, "Save/apply persists the counting rule, axis and independent direction sets")
 	pick(editor.phase_select, 1)
 	check(lights.capacities.count(0) == 4, "Switching back to the player-input phase clears the repeat example")
 	pick(editor.screen_select, 2)
@@ -475,7 +477,64 @@ func check_repeat_settings(editor: GuiEditor) -> void:
 	check(not editor.layout.repeat_include_current and editor.layout.repeat_right_first_tiles == 0b0101 and editor.layout.repeat_bottom_first_tiles == 0b0011, "Transition reset preserves repeat settings")
 	pick(editor.screen_select, 0)
 	editor.reset_button.pressed.emit()
-	check(editor.layout.repeat_include_current and editor.repeat_count_select.selected == 0 and editor.layout.repeat_orientation == HORIZONTAL and editor.layout.repeat_right_first_tiles == 0b1010 and editor.layout.repeat_bottom_first_tiles == 0b1100, "Game-screen reset restores inclusive counting and both outer-first layouts")
+	check(editor.layout.repeat_absorb_enabled and editor.repeat_count_select.selected == 2 and editor.layout.repeat_orientation == HORIZONTAL and editor.layout.repeat_right_first_tiles == 0b1010 and editor.layout.repeat_bottom_first_tiles == 0b1100, "Game-screen reset restores absorption and both outer-first layouts")
+
+
+func check_repeat_motion(editor: GuiEditor) -> void:
+	var lights := editor.player_preview.repeat_indicators
+	editor.preview_bpm.value = 120.0
+	pick(editor.phase_select, GuiEditor.REPEAT_PREVIEW_PHASE)
+	check(editor.repeat_transport.visible and editor.repeat_playing and lights.capacities[1] == 3 and lights.remaining_counts[1] == 2 and lights.travel_progress[1] == 0.0, "Entering the repeat demo starts the actual first flight alongside two anchored stars")
+	editor.repeat_speed.value = 0.37
+	editor._process(0.10)
+	check(is_equal_approx(editor.repeat_time, 0.037) and lights.travel_progress[1] > 0.0, "Fractional playback speed advances the real animation clock precisely")
+	editor.repeat_play_button.pressed.emit()
+	editor._process(1.0)
+	check(not editor.repeat_playing and is_equal_approx(editor.repeat_time, 0.037), "Pausing holds the same instant")
+	pick(editor.repeat_interval_select, 1)
+	editor.repeat_scrub.value = 125
+	check(not editor.repeat_playing and editor.repeat_step_select.selected == 1 and lights.remaining_counts[1] == 1 and lights.travel_progress[1] == 0.0, "Scrubbing to a fast group's second onset shows its new flight")
+	editor.repeat_scrub.value = 40
+	var original_progress: float = lights.travel_progress[1]
+	check(not editor.unsaved, "Playing, seeking, pace and subdivision do not edit the game layout")
+	var original_scale := editor.preview_frame.scale
+	editor.repeat_zoom.button_pressed = true
+	var pad := editor.player_preview.demo_pad
+	var star_bounds := Rect2(Vector2.ZERO, pad.size).grow(pad.cell_rect(0).size.x * 0.28)
+	var shown := editor.preview_frame.get_transform() * (pad.get_global_transform_with_canvas() * star_bounds)
+	check(editor.preview_frame.scale.x > original_scale.x and Rect2(Vector2.ZERO, editor.preview_area.size).encloses(shown) and not editor.unsaved, "Tile zoom fits the pad and outer star halos without editing the game layout")
+	var initial_size := pad.size.x
+	editor.size_spins.demo_grid_size.value = GuiLayout.MAX_GRID_SIZE
+	star_bounds = Rect2(Vector2.ZERO, pad.size).grow(pad.cell_rect(0).size.x * 0.28)
+	shown = editor.preview_frame.get_transform() * (pad.get_global_transform_with_canvas() * star_bounds)
+	check(Rect2(Vector2.ZERO, editor.preview_area.size).encloses(shown), "Changing the live grid size keeps the outer stars inside the zoomed view")
+	editor.size_spins.demo_grid_size.value = initial_size
+	pick(editor.phase_select, 0)
+	check(not editor.repeat_zoom.button_pressed and editor.preview_frame.scale.is_equal_approx(original_scale), "Leaving the repeat sample restores the full device frame")
+	pick(editor.phase_select, GuiEditor.REPEAT_PREVIEW_PHASE)
+	editor.repeat_scrub.value = 40
+	editor.size_spins.repeat_travel_ms.value = 40
+	editor.size_sliders.repeat_trail_percent.value = 64
+	editor.size_spins.repeat_rim_percent.value = 82
+	check(editor.unsaved and not editor.repeat_playing and is_equal_approx(editor.repeat_time, 0.04) and lights.travel_progress[1] > original_progress, "Editing a frozen frame immediately renders the new travel timing")
+	editor._save()
+	var stored := GuiLayout.read(layout_path)
+	check(stored.repeat_absorb_enabled and stored.repeat_travel_ms == 40 and stored.repeat_trail_percent == 64 and stored.repeat_rim_percent == 82, "Save applies the motion settings independently of preview speed")
+	for speed: float in [0.05, 1.0, 4.0]:
+		editor.repeat_speed.value = speed
+		editor.repeat_restart_button.pressed.emit()
+		var cycle := editor.repeat_scrub.max_value / 1000.0
+		editor._process((cycle + 0.02) / speed)
+		check(is_equal_approx(editor.repeat_time, 0.02) and lights.remaining_counts[1] == 2, "The preview loops from the first hit at %s×" % speed)
+	pick(editor.repeat_step_select, 2)
+	check(not editor.repeat_playing and is_equal_approx(editor.repeat_time, 0.25) and lights.remaining_counts[1] == 0 and lights.travel_progress[1] == 0.0, "Choosing the last hit freezes the final star at departure")
+	pick(editor.repeat_count_select, 0)
+	check(not editor.repeat_effect_settings.visible, "Static counting modes hide settings that only affect absorption")
+	pick(editor.screen_select, 2)
+	pick(editor.direction_select, 4)
+	editor.preview_play_button.pressed.emit()
+	check(lights.capacities.count(0) == 4, "Opening a one-beat transition after the repeat demo clears the earlier example's star tracks")
+	pick(editor.screen_select, 0)
 
 
 func check_rendered_reflection(editor: GuiEditor) -> void:

@@ -4,7 +4,7 @@ extends Control
 const PREVIEW_SIZES := [Vector2i(540, 960), Vector2i(390, 844), Vector2i(768, 1024), Vector2i(960, 540)]
 const TRANSITIONS := [Vector2i(4, 2), Vector2i(2, 4), Vector2i(4, 1), Vector2i(2, 1), Vector2i(1, 2), Vector2i(1, 4)]
 const REPEAT_PREVIEW_PHASE := 2
-const REPEAT_LAYOUT_KEYS := [&"repeat_orientation", &"repeat_right_first_tiles", &"repeat_bottom_first_tiles", &"repeat_include_current"]
+const REPEAT_LAYOUT_KEYS := [&"repeat_orientation", &"repeat_right_first_tiles", &"repeat_bottom_first_tiles", &"repeat_include_current", &"repeat_absorb_enabled"]
 
 var layout_path := GuiLayout.PATH
 var layout: GuiLayout
@@ -21,6 +21,19 @@ var repeat_count_select := OptionButton.new()
 var repeat_direction_selects: Array[OptionButton] = []
 var repeat_length_select := OptionButton.new()
 var repeat_step_select := OptionButton.new()
+var repeat_effect_settings := VBoxContainer.new()
+var repeat_transport := VBoxContainer.new()
+var repeat_interval_select := OptionButton.new()
+var repeat_speed := SpinBox.new()
+var repeat_scrub := HSlider.new()
+var repeat_zoom := Button.new()
+var repeat_time_label := AppStyle.label("", 13, AppStyle.MUTED)
+var repeat_play_button: Button
+var repeat_restart_button: Button
+var repeat_playing := false
+var repeat_time := 0.0
+var _repeat_motion := false
+var _repeat_cell := 1
 var beat_select := OptionButton.new()
 var color_button := ColorPickerButton.new()
 var color_hex := AppStyle.label("", 14)
@@ -178,7 +191,7 @@ func _build_ui() -> void:
 	phase_select.add_item("플레이")
 	phase_select.add_item("연타 시범")
 	phase_select.custom_minimum_size.y = 40
-	phase_select.item_selected.connect(_show_phase)
+	phase_select.item_selected.connect(_select_phase)
 	toolbar.add_child(phase_select)
 	for pair: Vector2i in TRANSITIONS:
 		direction_select.add_item("%d박 → %d박" % [pair.x, pair.y])
@@ -198,6 +211,7 @@ func _build_ui() -> void:
 	preview_area.clip_contents = true
 	preview_panel.add_child(preview_area)
 	preview_area.resized.connect(_layout_preview)
+	_build_repeat_transport(preview_column)
 	status.custom_minimum_size.y = 24
 	status.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	column.add_child(status)
@@ -252,6 +266,7 @@ func _build_repeat_settings() -> void:
 	column.add_child(AppStyle.label("연타 별빛", 16))
 	repeat_count_select.add_item("현재 타 포함 · 3연타에 별 3개")
 	repeat_count_select.add_item("다음 타부터 · 3연타에 별 2개")
+	repeat_count_select.add_item("타격에 맞춰 테두리로 흡수")
 	repeat_count_select.allow_reselect = true
 	repeat_count_select.custom_minimum_size.y = 40
 	repeat_count_select.item_selected.connect(_change_repeat_count)
@@ -262,7 +277,7 @@ func _build_repeat_settings() -> void:
 	repeat_mode_select.custom_minimum_size.y = 40
 	repeat_mode_select.item_selected.connect(_change_repeat_mode)
 	column.add_child(repeat_mode_select)
-	column.add_child(AppStyle.label("타일마다 먼저 꺼질 쪽", 13, AppStyle.MUTED))
+	column.add_child(AppStyle.label("타일별 시작 방향", 13, AppStyle.MUTED))
 	var cells := GridContainer.new()
 	cells.columns = 2
 	cells.add_theme_constant_override("h_separation", 12)
@@ -297,12 +312,67 @@ func _build_repeat_settings() -> void:
 	repeat_step_select.allow_reselect = true
 	repeat_step_select.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	repeat_step_select.custom_minimum_size.y = 36
-	repeat_step_select.item_selected.connect(func(_index: int) -> void: _preview_repeat())
+	repeat_step_select.item_selected.connect(_choose_repeat_step)
 	preview_row.add_child(repeat_step_select)
+	column.add_child(repeat_effect_settings)
+	_add_control(repeat_effect_settings, "repeat_travel_ms", "별 이동 시간", AppStyle.TEXT, GuiLayout.MIN_REPEAT_TRAVEL_MS, GuiLayout.MAX_REPEAT_TRAVEL_MS, 1, "ms")
+	_add_control(repeat_effect_settings, "repeat_trail_percent", "별 꼬리 강도", AppStyle.TEXT, 0, 200, 1, "%")
+	_add_control(repeat_effect_settings, "repeat_rim_percent", "테두리 반짝임", AppStyle.TEXT, 0, 200, 1, "%")
+	repeat_effect_settings.add_child(_hint("빠른 연타에서는 다음 타가 보이도록 이동 시간이 짧아집니다."))
+
+
+func _build_repeat_transport(parent: VBoxContainer) -> void:
+	parent.add_child(repeat_transport)
+	var row := HBoxContainer.new()
+	repeat_transport.add_child(row)
+	repeat_play_button = AppStyle.button("반복 재생", _toggle_repeat_playback)
+	repeat_restart_button = AppStyle.button("처음부터", _restart_repeat)
+	for button: Button in [repeat_play_button, repeat_restart_button]:
+		button.custom_minimum_size.y = 36
+		row.add_child(button)
+	repeat_interval_select.add_item("8분음표", 8)
+	repeat_interval_select.add_item("16분음표", 16)
+	repeat_interval_select.tooltip_text = "미리보기 BPM에서의 타격 간격"
+	repeat_interval_select.item_selected.connect(func(_index: int) -> void: _repeat_tempo_changed())
+	row.add_child(repeat_interval_select)
+	row.add_child(AppStyle.label("속도", 14))
+	var speed_slider := HSlider.new()
+	speed_slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	speed_slider.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	speed_slider.custom_minimum_size.x = 50
+	for control: Range in [repeat_speed, speed_slider]:
+		control.min_value = 0.05
+		control.max_value = 4.0
+		control.step = 0.01
+		control.value = 1.0
+	row.add_child(speed_slider)
+	repeat_speed.suffix = "×"
+	repeat_speed.custom_minimum_size.x = 92
+	repeat_speed.tooltip_text = "미리보기 배속 · 0.05–4.00×"
+	row.add_child(repeat_speed)
+	repeat_speed.share(speed_slider)
+	var timeline := HBoxContainer.new()
+	repeat_transport.add_child(timeline)
+	timeline.add_child(AppStyle.label("재생 위치", 13, AppStyle.MUTED))
+	repeat_scrub.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	repeat_scrub.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	repeat_scrub.step = 1
+	repeat_scrub.tooltip_text = "원하는 시점에서 일시정지 · 밀리초"
+	repeat_scrub.value_changed.connect(_seek_repeat)
+	timeline.add_child(repeat_scrub)
+	repeat_time_label.custom_minimum_size.x = 75
+	repeat_time_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	timeline.add_child(repeat_time_label)
+	repeat_zoom.text = "타일 확대"
+	repeat_zoom.toggle_mode = true
+	repeat_zoom.toggled.connect(func(_pressed: bool) -> void: _layout_preview())
+	timeline.add_child(repeat_zoom)
+	preview_bpm.value_changed.connect(func(_value: float) -> void: _repeat_tempo_changed())
 
 
 func _sync_repeat_controls() -> void:
-	repeat_count_select.select(0 if layout.repeat_include_current else 1)
+	repeat_count_select.select(2 if layout.repeat_absorb_enabled else int(not layout.repeat_include_current))
+	repeat_effect_settings.visible = layout.repeat_absorb_enabled
 	repeat_mode_select.select(repeat_mode_select.get_item_index(layout.repeat_orientation))
 	var horizontal := layout.repeat_orientation == HORIZONTAL
 	for cell in 4:
@@ -318,20 +388,27 @@ func _sync_repeat_steps() -> void:
 	var selected := clampi(repeat_step_select.selected, 0, hits - 1)
 	repeat_step_select.item_count = hits
 	for step in hits:
-		var stars := TouchChart.RepeatIndicators.display_count(hits - step, layout.repeat_include_current)
-		repeat_step_select.set_item_text(step, "%d타 · 별 %d개" % [step + 1, stars])
+		var stars := TouchChart.RepeatIndicators.display_count(hits - step, layout.repeat_counts_include_current())
+		var format := "%d타 시작 · 별 %d개" if layout.repeat_absorb_enabled else "%d타 · 별 %d개"
+		repeat_step_select.set_item_text(step, format % [step + 1, stars])
 	repeat_step_select.select(selected)
 
 
 func _change_repeat_count(index: int) -> void:
-	layout.repeat_include_current = index == 0
-	_sync_repeat_steps()
+	layout.repeat_absorb_enabled = index == 2
+	if not layout.repeat_absorb_enabled:
+		layout.repeat_include_current = index == 0
+	_sync_repeat_controls()
+	repeat_playing = layout.repeat_absorb_enabled
+	_repeat_motion = repeat_playing
+	repeat_time = _repeat_selected_time()
 	_preview_repeat()
 	_refresh_dirty()
 
 
 func _change_repeat_length(_index: int) -> void:
 	_sync_repeat_steps()
+	repeat_time = 0.0 if repeat_playing else _repeat_selected_time()
 	_preview_repeat()
 
 
@@ -344,6 +421,7 @@ func _change_repeat_mode(index: int) -> void:
 
 func _change_repeat_direction(index: int, cell: int) -> void:
 	layout.set_repeat_from_end(cell, index == 1)
+	_repeat_cell = cell
 	_preview_repeat()
 	_refresh_dirty()
 
@@ -352,6 +430,102 @@ func _preview_repeat() -> void:
 	player_preview.apply_gui_layout(layout)
 	phase_select.select(REPEAT_PREVIEW_PHASE)
 	_show_phase(REPEAT_PREVIEW_PHASE)
+
+
+func _choose_repeat_step(_index: int) -> void:
+	repeat_playing = false
+	_repeat_motion = layout.repeat_absorb_enabled
+	repeat_time = _repeat_selected_time()
+	_preview_repeat()
+
+
+func _repeat_spacing_beats() -> float:
+	return 4.0 / repeat_interval_select.get_selected_id()
+
+
+func _repeat_selected_time() -> float:
+	return repeat_step_select.selected * _repeat_spacing_beats() * (60.0 / preview_bpm.value)
+
+
+func _repeat_tempo_changed() -> void:
+	if not repeat_transport.visible:
+		return
+	repeat_time = 0.0 if repeat_playing else _repeat_selected_time()
+	_preview_repeat()
+
+
+func _toggle_repeat_playback() -> void:
+	_apply_repeat_speed()
+	repeat_playing = not repeat_playing
+	_repeat_motion = true
+	_preview_repeat()
+
+
+func _restart_repeat() -> void:
+	_apply_repeat_speed()
+	repeat_time = 0.0
+	repeat_playing = true
+	_repeat_motion = true
+	_preview_repeat()
+
+
+func _apply_repeat_speed() -> void:
+	if repeat_speed.get_line_edit().has_focus():
+		repeat_speed.apply()
+
+
+func _seek_repeat(milliseconds: float) -> void:
+	repeat_time = milliseconds / 1000.0
+	repeat_playing = false
+	if not _repeat_motion:
+		_repeat_motion = true
+		_preview_repeat()
+	else:
+		set_process(false)
+		_render_repeat()
+
+
+func _prepare_repeat_sample(length: int) -> void:
+	var hits := repeat_length_select.get_selected_id()
+	var notes := []
+	for step in hits:
+		notes.append({"cell": _repeat_cell, "beat": step * _repeat_spacing_beats(), "repeat_group": 1})
+	var chart := {"bpm": preview_bpm.value, "offset_seconds": 0.0, "phrases": [
+		{"show_beat": 0.0, "response_beat": length, "length_beats": length, "notes": notes}
+	]}
+	var session := RhythmSession.new(chart)
+	player_preview.session = session
+	player_preview.repeat_indicators.configure(session)
+	var tail := maxf(0.45, layout.demo_glow_quarter_ms / 1000.0 + 0.15)
+	repeat_scrub.set_block_signals(true)
+	repeat_scrub.max_value = ceilf((session.demo_times[-1] + tail) * 1000.0)
+	repeat_scrub.set_block_signals(false)
+	repeat_time = minf(repeat_time, repeat_scrub.max_value / 1000.0)
+	if _repeat_motion or layout.repeat_absorb_enabled:
+		_repeat_motion = true
+		_render_repeat()
+	else:
+		for cell in 4:
+			player_preview.demo_pad.hold_preview_note(cell)
+		player_preview.repeat_indicators.show_preview(hits - repeat_step_select.selected, length, hits)
+		_update_repeat_transport()
+
+
+func _render_repeat() -> void:
+	player_preview._show_demo_at(repeat_time)
+	var times := player_preview.session.demo_times
+	repeat_step_select.select(maxi(0, times.bsearch(repeat_time, false) - 1))
+	_update_repeat_transport()
+
+
+func _update_repeat_transport() -> void:
+	repeat_play_button.text = "일시정지" if repeat_playing else "반복 재생"
+	repeat_scrub.set_value_no_signal(repeat_time * 1000.0)
+	repeat_time_label.text = "%d ms" % roundi(repeat_time * 1000.0)
+	if _repeat_motion:
+		cue_beat_label.text = "%d번 타일 · %d / %d타" % [_repeat_cell + 1, repeat_step_select.selected + 1, repeat_length_select.get_selected_id()]
+	else:
+		cue_beat_label.text = repeat_step_select.get_item_text(repeat_step_select.selected)
 
 
 func _build_transition_settings() -> void:
@@ -414,6 +588,7 @@ func _build_preview() -> void:
 	preview_viewport.add_child(player_preview)
 	player_preview.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	player_preview.apply_gui_layout(layout)
+	player_preview.demo_pad.item_rect_changed.connect(_layout_preview)
 	player_preview.hud.score_label.text = "024000"
 	player_preview.hud.combo_label.text = "24"
 	player_preview.progress.value = 42
@@ -432,12 +607,20 @@ func _layout_preview() -> void:
 	var dimensions: Vector2i = PREVIEW_SIZES[size_select.selected]
 	preview_viewport.size = dimensions
 	preview_frame.size = Vector2(dimensions)
-	var factor := maxf(0.01, minf(preview_area.size.x / dimensions.x, preview_area.size.y / dimensions.y))
+	var bounds := Rect2(Vector2.ZERO, Vector2(dimensions))
+	if repeat_zoom.button_pressed:
+		var pad := player_preview.demo_pad
+		var margin := pad.cell_rect(0).size.x * 0.4
+		bounds = pad.get_global_transform_with_canvas() * Rect2(Vector2.ZERO, pad.size).grow(margin)
+	var factor := maxf(0.01, minf(preview_area.size.x / bounds.size.x, preview_area.size.y / bounds.size.y))
 	preview_frame.scale = Vector2.ONE * factor
-	preview_frame.position = (preview_area.size - Vector2(dimensions) * factor) * 0.5
+	preview_frame.position = preview_area.size * 0.5 - bounds.get_center() * factor
 
 
 func _show_screen(index: int) -> void:
+	repeat_playing = false
+	repeat_transport.hide()
+	repeat_zoom.button_pressed = false
 	cue_beat_label.visible = index == 0
 	game_settings.visible = index == 0
 	tempo_row.visible = index != 1
@@ -462,10 +645,20 @@ func _show_screen(index: int) -> void:
 		_show_palette()
 
 
+func _select_phase(index: int) -> void:
+	repeat_playing = index == REPEAT_PREVIEW_PHASE
+	_repeat_motion = repeat_playing
+	repeat_time = 0.0
+	_show_phase(index)
+
+
 func _show_phase(index: int) -> void:
 	var length := beat_select.get_selected_id()
+	repeat_transport.visible = game_settings.visible and index == REPEAT_PREVIEW_PHASE
+	if not repeat_transport.visible:
+		repeat_zoom.button_pressed = false
 	if game_settings.visible:
-		set_process(index != REPEAT_PREVIEW_PHASE)
+		set_process(index != REPEAT_PREVIEW_PHASE or repeat_playing)
 	cue_preview = RhythmSession.new({"phrases": [
 		{"show_beat": 0, "response_beat": length, "length_beats": length, "notes": []},
 		{"show_beat": length * 2, "response_beat": length * 3, "length_beats": length, "notes": []}
@@ -477,11 +670,7 @@ func _show_phase(index: int) -> void:
 		player_preview.demo_pad.hold_preview_note(1)
 	elif index == REPEAT_PREVIEW_PHASE and game_settings.visible:
 		player_preview.decor.clear_beat()
-		cue_beat_label.text = repeat_step_select.get_item_text(repeat_step_select.selected)
-		for cell in 4:
-			player_preview.demo_pad.hold_preview_note(cell)
-		var hits := repeat_length_select.get_selected_id()
-		player_preview.repeat_indicators.show_preview(hits - repeat_step_select.selected, length, hits)
+		_prepare_repeat_sample(length)
 
 
 func _prepare_transition_preview() -> void:
@@ -515,6 +704,7 @@ func _start_transition_preview() -> void:
 		{"show_beat": boundary, "response_beat": boundary + upcoming, "length_beats": upcoming, "notes": [{"beat": 0, "cell": 0}]}
 	]}
 	player_preview.session = RhythmSession.new(example)
+	player_preview.repeat_indicators.configure(player_preview.session)
 	player_preview._set_phase("wait")
 	preview_start_beat = boundary - TransitionWarning.LEAD_BEATS
 	preview_beat = 0.0
@@ -526,6 +716,11 @@ func _start_transition_preview() -> void:
 
 func _process(delta: float) -> void:
 	if game_settings.visible:
+		if phase_select.selected == REPEAT_PREVIEW_PHASE:
+			if repeat_playing:
+				repeat_time = fposmod(repeat_time + delta * repeat_speed.value, repeat_scrub.max_value / 1000.0)
+				_render_repeat()
+			return
 		preview_beat += delta * preview_bpm.value / 60.0
 		var length := beat_select.get_selected_id()
 		var elapsed := fposmod(preview_beat, length)
@@ -557,7 +752,13 @@ func _render_transition() -> void:
 func _change_setting(value: Variant, key: String) -> void:
 	layout.set(key, value)
 	_sync_controls()
-	if title_settings.visible:
+	if key.begins_with("repeat_"):
+		if not repeat_transport.visible:
+			repeat_playing = true
+			_repeat_motion = true
+			repeat_time = 0.0
+		_preview_repeat()
+	elif title_settings.visible:
 		title_preview.apply_title_layout(layout)
 	else:
 		player_preview.apply_gui_layout(layout)

@@ -58,10 +58,64 @@ func at_beat(player: PlayerView, beat: float) -> void:
 	at_time(player, TouchChart.beat_to_seconds(player.chart, beat))
 
 
+func legacy_layout() -> GuiLayout:
+	var layout := GuiLayout.new()
+	layout.repeat_absorb_enabled = false
+	return layout
+
+
+func check_absorption(player: PlayerView) -> void:
+	var layout := GuiLayout.new()
+	layout.repeat_include_current = false
+	player.apply_gui_layout(layout)
+	var lights := player.repeat_indicators
+	var start := TouchChart.beat_to_seconds(player.chart, 4.0)
+	var second := TouchChart.beat_to_seconds(player.chart, 4.25)
+	var third := TouchChart.beat_to_seconds(player.chart, 4.5)
+	at_time(player, start - 0.001)
+	check(lights.travel_progress.count(-1.0) == 4 and lights.capacities.count(0) == 4, "No stars preannounce the group")
+	at_time(player, start)
+	check(lights.capacities == PackedInt32Array([2, 4, 3, 4]) and lights.travel_progress.count(0.0) == 4, "All lanes launch the current star at the first onset")
+	check(lights.remaining_counts == PackedInt32Array([1, 3, 2, 3]), "The triple starts with two anchored stars and one flying star")
+	var survivor := lights.slot_center(2, lights.capacities[2], 0)
+	at_time(player, start + 0.015)
+	var flight := lights.travel_progress[2]
+	check(flight > 0.0 and flight < 1.0, "The departing star advances between samples")
+	at_time(player, second - 0.001)
+	check(lights.travel_progress.count(-1.0) == 4 and lights.remaining_counts[2] == 2, "Travel and rim glints finish before the next fast chord")
+	at_time(player, second)
+	check(lights.remaining_counts[2] == 1 and lights.travel_progress[2] == 0.0, "The second hit launches immediately after the tempo change")
+	check(lights.slot_center(2, lights.capacities[2], 0).is_equal_approx(survivor), "The same slot survives across both flights")
+	at_time(player, third)
+	check(lights.remaining_counts[2] == 0 and lights.travel_progress[2] == 0.0, "The third hit launches the last visible star")
+	at_time(player, third + 0.047)
+	check(lights.capacities[2] == 0 and lights.travel_progress[2] < 0.0, "The last star and contact light respect the preceding fast interval")
+	at_time(player, start + 0.015)
+	check(is_equal_approx(lights.travel_progress[2], flight), "Seeking backwards restores the precise flight phase")
+	layout.repeat_travel_ms = 20.0
+	player.apply_gui_layout(layout)
+	check(lights.travel_progress[2] > flight and lights.remaining_counts[2] == 2, "Updating flight time immediately resamples the same instant")
+	at_time(player, start + 0.023)
+	check(lights.travel_progress[2] == 1.0, "A localized contact glint remains after the core reaches the edge")
+	layout.repeat_rim_percent = 0.0
+	player.apply_gui_layout(layout)
+	check(lights.travel_progress[2] < 0.0, "Disabling the glint ends the effect at contact")
+	at_beat(player, 6.0)
+	check(lights.capacities[3] == 1 and lights.remaining_counts[3] == 0 and lights.travel_progress[3] == 0.0, "An explicitly marked singleton launches with either saved counting rule")
+	at_beat(player, 6.125)
+	check(lights.capacities[3] == 0 and lights.travel_progress[3] < 0.0, "An ordinary note never launches an indicator")
+	at_beat(player, 12.0)
+	check(lights.capacities[2] == 4 and lights.remaining_counts[2] == 4 and lights.travel_progress[2] == 0.0, "An overflow hit launches from the last slot at the four-light cap")
+	at_beat(player, 12.25)
+	check(lights.capacities[2] == 4 and lights.remaining_counts[2] == 3 and lights.travel_progress[2] == 0.0, "The capped group counts down as soon as the fourth-to-last hit lands")
+	player.apply_gui_layout(legacy_layout())
+	at_time(player, start)
+
+
 func check_count_modes(player: PlayerView) -> void:
 	var lights := player.repeat_indicators
 	var original := player.gui_layout
-	var future_only := GuiLayout.new()
+	var future_only := legacy_layout()
 	future_only.repeat_include_current = false
 	at_beat(player, 4.0)
 	player.apply_gui_layout(future_only)
@@ -96,7 +150,7 @@ func check_geometry(player: PlayerView) -> void:
 	var lights := player.repeat_indicators
 	var original := player.gui_layout
 	for orientation in [HORIZONTAL, VERTICAL]:
-		var layout := GuiLayout.new()
+		var layout := legacy_layout()
 		layout.repeat_orientation = orientation
 		player.apply_gui_layout(layout)
 		for side in [180.0, 260.0, 320.0]:
@@ -146,7 +200,7 @@ func check_boundary_tails(player: PlayerView, path: String) -> void:
 	]
 	check(TouchChart.write(chart, TouchChart.SAMPLE, path).is_empty(), "Chart supports response, wait, and consecutive demonstration boundaries")
 	player._load_chart(path)
-	player.apply_gui_layout(GuiLayout.new())
+	player.apply_gui_layout(legacy_layout())
 	player._start()
 	await pause_clock(player)
 	var lights := player.repeat_indicators
@@ -185,7 +239,7 @@ func _run() -> void:
 	player.initial_path = path
 	player.preferences_path = "user://tests/repeat_prefs_%d.cfg" % OS.get_process_id()
 	root.add_child(player)
-	player.apply_gui_layout(GuiLayout.new())
+	player.apply_gui_layout(legacy_layout())
 	player.set_process(false)
 	player._start()
 	await pause_clock(player)
@@ -201,6 +255,7 @@ func _run() -> void:
 	check(player.demo_pad._glow.count(1.0) == 4 and lights.light_color(1) == GameGrid.VIOLET, "First four-beat flash and violet indicators start together")
 	player._press(1)
 	check(lights.remaining_counts == PackedInt32Array([2, 4, 3, 4]), "An early input cannot advance a repeat")
+	check_absorption(player)
 	check_count_modes(player)
 	check_geometry(player)
 	var first_positions := PackedVector2Array()
@@ -220,11 +275,11 @@ func _run() -> void:
 	await create_timer(0.06).timeout
 	player._process(0.06)
 	check(lights.fade_levels == held, "Pause freezes even a partially faded light")
-	var future_only := GuiLayout.new()
+	var future_only := legacy_layout()
 	future_only.repeat_include_current = false
 	player.apply_gui_layout(future_only)
 	check(player.state == "paused" and lights.remaining_counts == PackedInt32Array([0, 2, 1, 2]), "A paused player immediately reflects the alternate count at the same hit")
-	player.apply_gui_layout(GuiLayout.new())
+	player.apply_gui_layout(legacy_layout())
 	player._toggle()
 	await pause_clock(player)
 	at_time(player, second + 0.045)
@@ -236,12 +291,12 @@ func _run() -> void:
 	var final_onset := TouchChart.beat_to_seconds(chart, 4.75)
 	at_time(player, final_onset + 0.04)
 	check(lights.fade_levels[1] == 0 and lights.remaining_counts[1] == 1 and lights.last_light_levels[1] == player.demo_pad._glow[1] and lights.last_light_levels[1] < 1, "The last star fades with the actual tile after the previous slot extinguishes")
-	var short_glow := GuiLayout.new()
+	var short_glow := legacy_layout()
 	short_glow.demo_glow_sixteenth_ms = 25
 	player.apply_gui_layout(short_glow)
 	at_time(player, final_onset + 0.04)
 	check(lights.remaining_counts[1] == 0 and player.demo_pad._glow[1] == 0, "Updating tile glow duration also changes the final star lifetime")
-	player.apply_gui_layout(GuiLayout.new())
+	player.apply_gui_layout(legacy_layout())
 	at_beat(player, 5.0)
 	check(player.demo_pad._glow[1] == 1.0 and lights.remaining_counts[1] == 0 and lights.last_light_levels[3] == player.demo_pad._glow[3] and lights.remaining_counts[3] == 1, "An unmarked hit cannot relight the last star, while another lane completes its own fade")
 	at_time(player, final_onset + 0.121)
@@ -258,7 +313,7 @@ func _run() -> void:
 	check(lights.remaining_counts[2] == 4 and lights.fade_levels[2] == 0, "Five hits retain four fixed lights while four hits including this one remain")
 	at_beat(player, 12.5)
 	check(lights.remaining_counts[2] == 3 and lights.fade_levels[2] == 1.0, "Long groups count down from the cap at the correct onset")
-	var custom := GuiLayout.new()
+	var custom := legacy_layout()
 	custom.two_beat_color = Color("#ffb17f")
 	player.apply_gui_layout(custom)
 	at_beat(player, 12.01)
