@@ -2,6 +2,28 @@ class_name SongLibrary
 extends RefCounted
 
 const ROOT := "res://Songs"
+const DEFAULT_COVER := "res://assets/ui/song_cover_default.svg"
+
+
+static func cover_path(directory: String) -> String:
+	for filename in ["cover.png", "cover.webp", "cover.jpg", "cover.jpeg"]:
+		var path := directory.path_join(filename)
+		if FileAccess.file_exists(path) or (path.begins_with("res://") and ResourceLoader.exists(path, "Texture2D")):
+			return path
+	return DEFAULT_COVER
+
+
+static func load_cover(path: String) -> Texture2D:
+	if path.begins_with("res://") and ResourceLoader.exists(path, "Texture2D"):
+		var texture := load(path) as Texture2D
+		if texture != null:
+			return texture
+	elif FileAccess.file_exists(path):
+		# Charts opened from disk can have artwork outside the project's import cache.
+		var image := Image.load_from_file(path)
+		if image != null and not image.is_empty():
+			return ImageTexture.create_from_image(image)
+	return load(DEFAULT_COVER) as Texture2D
 
 
 static func chart_paths(directory: String = ROOT) -> PackedStringArray:
@@ -62,16 +84,24 @@ static func tracks(directory: String = ROOT) -> Array[Dictionary]:
 static func track(path: String, audio_lengths: Dictionary = {}) -> Dictionary:
 	var result := TouchChart.read(path)
 	var name := path.get_file().get_basename()
+	var info := {"path": path, "title": name, "name": name, "cover_path": cover_path(path.get_base_dir()), "error": str(result.error)}
 	if not str(result.error).is_empty():
-		return {"path": path, "title": name, "name": name, "error": str(result.error)}
+		return info
 	var chart: Dictionary = result.chart
+	info.title = str(chart.title)
 	var audio_path := TouchChart.audio_path(chart, path)
 	if not audio_lengths.has(audio_path):
 		var audio := TouchChart.load_audio(audio_path)
 		audio_lengths[audio_path] = audio.get_length() if audio != null else -1.0
 	if float(audio_lengths[audio_path]) < 0.0:
-		return {"path": path, "title": str(chart.title), "name": name, "error": "곡의 음원을 찾을 수 없어요."}
+		info.error = "곡의 음원을 찾을 수 없어요."
+		return info
 	var notes := 0
 	for phrase: Dictionary in chart.phrases:
 		notes += TouchChart.playable_notes(phrase).size()
-	return {"path": path, "title": str(chart.title), "name": name, "artist": str(chart.get("artist", "")), "bpm": float(chart.bpm), "duration": TouchChart.audio_end_seconds(chart, float(audio_lengths[audio_path])), "phrases": chart.phrases.size(), "notes": notes, "error": ""}
+	info.artist = str(chart.get("artist", ""))
+	info.bpm = float(chart.bpm)
+	info.duration = TouchChart.audio_end_seconds(chart, float(audio_lengths[audio_path]))
+	info.phrases = chart.phrases.size()
+	info.notes = notes
+	return info

@@ -3,6 +3,7 @@ extends Control
 # Diagnostics and explicit chart launches can still enter the player directly.
 var skip_frontend := false
 var current_view: Control
+var _last_song_directory := ""
 
 
 func _ready() -> void:
@@ -47,11 +48,13 @@ func _show_front(songs: bool = false) -> void:
 	DisplayServer.window_set_title("RINNER")
 	var front := FrontMenu.new()
 	front.start_in_library = songs
+	front.return_song_directory = _last_song_directory
 	front.play_requested.connect(_play_song)
 	_replace_view(front)
 
 
 func _play_song(path: String) -> void:
+	_last_song_directory = path.get_base_dir()
 	var player := PlayerView.new()
 	player.initial_path = path
 	player.autoplay = true

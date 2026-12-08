@@ -61,12 +61,18 @@ func _run() -> void:
 	add_chart(".hidden", "hidden.json")
 	write(fixture.path_join("Audio only/music.mp3"), "not a chart")
 	write(fixture.path_join("Shared/readme.txt"), "not a chart")
+	var shared_cover := fixture.path_join("Shared/cover.png")
+	var photo := Image.create_empty(12, 20, false, Image.FORMAT_RGB8)
+	photo.fill(Color.TEAL)
+	check(photo.save_png(shared_cover) == OK, "A song can have one cover file alongside its charts")
 	var paths := SongLibrary.chart_paths(fixture)
 	check(paths.size() == 8 and paths.has(standard_path) and paths.has(hard_path), "Discovery finds all JSON charts including uppercase extensions and nested Unicode folders")
 	var songs := SongLibrary.tracks(fixture)
 	check(songs.size() == 6 and find_song(songs, "Audio only").is_empty() and find_song(songs, ".hidden").is_empty(), "One entry is created per chart folder, ignoring audio-only and hidden folders")
 	var shared := find_song(songs, "Shared")
 	check(shared.title == "Shared" and shared.charts.size() == 2, "Two charts in one folder create one song even when the chart titles are identical")
+	check(shared.cover_path == shared_cover and shared.charts[1].cover_path == shared_cover and SongLibrary.load_cover(shared.cover_path).get_size() == Vector2(12, 20), "The song and its alternate charts share the on-disk portrait cover")
+	check(find_song(songs, "Other").cover_path == SongLibrary.DEFAULT_COVER and SongLibrary.load_cover(fixture.path_join("missing.png")).get_size() == Vector2(1080, 1920), "Songs without artwork use the shared portrait RINNER logo")
 	check(shared.charts[0].path == standard_path and shared.charts[1].path == hard_path, "The folder-named default chart sorts before a difficulty variant")
 	check(shared.charts[0].name != shared.charts[1].name and is_equal_approx(float(shared.charts[1].bpm), 113.125), "Distinct filenames and each chart's own precise BPM are preserved")
 	check(not find_song(songs, "Other").is_empty(), "Another folder remains another song even when its chart title is the same")
@@ -87,8 +93,10 @@ func _run() -> void:
 	for candidate in range(front.tracks.size()):
 		if front.tracks[candidate].directory.get_file() == "Mixed":
 			index = candidate
-	check(index >= 0 and not front.track_buttons[index].disabled, "The mixed-validity song remains selectable in the UI")
-	front.show_charts(index, false)
+	front.dial.select_index(index, false)
+	front.dial.activated.emit(index)
+	await create_timer(0.45).timeout
+	check(index >= 0 and front.screen == "charts" and front.active_track == index, "The dial opens the chart picker for songs with a playable alternate")
 	check(front.chart_buttons[0].disabled and not front.chart_buttons[1].disabled, "Only the broken chart is disabled in the chart picker")
 	var launched: Array[String] = []
 	front.play_requested.connect(func(path: String) -> void: launched.append(path))
