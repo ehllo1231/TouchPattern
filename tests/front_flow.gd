@@ -105,7 +105,7 @@ func _run() -> void:
 		front.size = dimensions
 		await process_frame
 		var bounds := Rect2(Vector2.ZERO, dimensions).grow(0.1)
-		check(bounds.encloses(front.stage.get_global_rect()) and bounds.encloses(front.title_art.get_global_rect()) and bounds.encloses(front.dial.get_global_rect()) and bounds.encloses(front.chart_scroller.get_global_rect()), "The song dial and chart picker fit %dx%d" % [dimensions.x, dimensions.y])
+		check(bounds.encloses(front.stage.get_global_rect()) and bounds.encloses(front.title_art.get_global_rect()) and bounds.encloses(front.dial.get_global_rect()), "The song dial fits %dx%d" % [dimensions.x, dimensions.y])
 		var cover_rect := front.cover.get_global_rect()
 		check(cover_rect.position.is_equal_approx(Vector2.ZERO) and cover_rect.size.is_equal_approx(dimensions), "Song art fills %dx%d" % [dimensions.x, dimensions.y])
 		var sky_rect := front.title_art.get_global_rect()
@@ -120,10 +120,15 @@ func _run() -> void:
 	check(not front.title_music.playing, "Leaving the title stops its music")
 	var first: Dictionary = front.tracks[front.selected_track]
 	front._set_title_text(front.song_title_label, "해가 지는 게 아쉬웠는데")
-	check(front.song_title_label.get_line_count() == 1, "A slightly long Korean title fits a single line without an orphaned syllable")
+	check(front.song_title_label.get_line_count() <= 2, "The Korean song title fits the two-line song information area")
 	front._set_title_text(front.song_title_label, str(first.title))
 	check(front.song_meta_label.text.contains("%d BPM" % roundi(first.bpm)) and front.song_meta_label.text.contains(":"), "The dial's info shows a whole BPM and a minutes:seconds duration")
 	check(front.cover.texture != null and front.cover.texture.resource_path == first.cover_path, "Opening the dial loads the initial selection's background")
+	var record_labels := PackedStringArray()
+	for label: Label in front.best_record.get_children():
+		if label.is_visible_in_tree():
+			record_labels.append(label.text.replace("　", " ").strip_edges())
+	check(record_labels == PackedStringArray(["최고 기록", "랭크 —", "클리어 —", "정확도 —"]), "The empty best record shows rank, clear status and accuracy without assigning a result")
 	var visible_bars := 0
 	for index in front.tracks.size():
 		if front.dial.bar_rect(index).has_area():
@@ -135,6 +140,10 @@ func _run() -> void:
 	check(front.cover.texture != null and front.cover.texture.resource_path == front.tracks[1].cover_path, "Settling on another song updates its background")
 	await swipe_songs(front)
 	check(app.current_view == front and front.selected_track > 1 and front.screen == "songs", "Dragging a song bar rotates the dial without launching on release")
+	app._notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)
+	await create_timer(0.42).timeout
+	check(front.screen == "title", "Android Back returns from the song dial to the title")
+	await key(KEY_ENTER)
 	await select_song(front, "The Descent Loop")
 	check(app.current_view is PlayerView, "Tapping the selected bar opens a real player")
 	var player := app.current_view as PlayerView
@@ -209,43 +218,49 @@ func _run() -> void:
 	await process_frame
 	await process_frame
 	front = app.current_view as FrontMenu
-	await select_song(front, "夜明けごっこ")
-	check(app.current_view == front and front.screen == "charts" and front.chart_view.visible and not front.library_view.visible and front.chart_buttons.size() == 2, "Touching the song with two charts opens a chart picker without starting gameplay")
-	var song: Dictionary = front.tracks[front.active_track]
-	check(song.charts[0].name == "夜明けごっこ" and song.charts[1].name == "夜明けごっこ(hard)", "The default chart appears first and both file names distinguish the choices")
+	var yoake := song_index(front, "夜明けごっこ")
+	front.dial.select_index(yoake, false)
+	var song := front.tracks[yoake]
+	var standard: Dictionary = song.charts[0]
+	var hard: Dictionary = song.charts[1]
+	check(standard.name == "夜明けごっこ" and hard.name == "夜明けごっこ(hard)" and front.selected_chart == 0, "The default chart is initially selected before the alternate chart")
+	for index in front.tracks.size():
+		if not front.dial.bar_rect(index).has_area():
+			continue
+		for chart in front.tracks[index].charts.size():
+			check(front.dial.diamond_rect(index, chart).has_area(), "Each available chart has a diamond on its visible song row")
+		check(not front.dial.diamond_rect(index, front.tracks[index].charts.size()).has_area(), "The row only displays real chart slots")
 	for dimensions in [Vector2(320, 568), Vector2(390, 844), Vector2(960, 540)]:
 		front.size = dimensions
 		await process_frame
-		check(Rect2(Vector2.ZERO, dimensions).grow(0.1).encloses(front.chart_scroller.get_global_rect()), "Chart selection fits %dx%d" % [dimensions.x, dimensions.y])
+		check(not front.song_title_label.get_global_rect().intersects(front.best_record.get_global_rect()) and not front.song_meta_label.get_global_rect().intersects(front.best_record.get_global_rect()), "Song information and best records have separate reading areas at %dx%d" % [dimensions.x, dimensions.y])
+		var first_badge := front.dial.diamond_rect(yoake, 0)
+		var second_badge := front.dial.diamond_rect(yoake, 1)
+		check(first_badge.has_area() and second_badge.position.x > first_badge.position.x and Rect2(Vector2.ZERO, front.dial.size).encloses(second_badge), "Both chart diamonds fit beside the song at %dx%d" % [dimensions.x, dimensions.y])
 	front.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	await process_frame
-	await touch(front.chart_back_button, front.chart_back_button.size * 0.5)
-	await create_timer(0.42).timeout
-	check(front.screen == "songs" and front.dial.selected == song_index(front, "夜明けごっこ"), "The chart picker returns to its song at the same dial position")
-	await select_song(front, "夜明けごっこ")
-	await key(KEY_ESCAPE)
-	check(front.screen == "songs", "Escape returns from charts to songs")
-	await select_song(front, "夜明けごっこ")
-	app._notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)
-	await create_timer(0.42).timeout
-	check(front.screen == "songs", "Android Back returns from charts to songs")
-	await select_song(front, "夜明けごっこ")
-	var standard: Dictionary = front.tracks[front.active_track].charts[0]
-	await touch(front.chart_buttons[0], front.chart_buttons[0].size * 0.5)
+	await touch(front.dial, front.dial.diamond_rect(yoake, 1).get_center())
+	check(app.current_view == front and front.screen == "songs" and front.selected_track == yoake and front.selected_chart == 1, "Touching the second diamond selects its chart without launching")
+	await key(KEY_DOWN)
+	await key(KEY_UP)
+	check(front.selected_track == yoake and front.selected_chart == 1, "Returning to a song on the dial restores its chosen diamond")
+	await touch(front.dial, front.dial.bar_rect(yoake).get_center())
 	await process_frame
 	player = app.current_view as PlayerView
-	check(player != null and player.initial_path == standard.path and player.session.notes.size() == int(standard.notes) and player.clock.running, "Touching the default chart starts its exact file, note data, and audio")
+	check(player != null and player.initial_path == hard.path and player.session.notes.size() == int(hard.notes) and player.clock.running, "Touching the song name starts the chosen hard chart and its audio directly")
 	app._show_front(true)
 	await process_frame
 	await process_frame
 	front = app.current_view as FrontMenu
-	await select_song(front, "夜明けごっこ")
-	var hard: Dictionary = front.tracks[front.active_track].charts[1]
-	await key(KEY_DOWN)
-	check(front.selected_chart == 1 and front.chart_buttons[1].has_focus(), "Keyboard navigation selects the other chart")
+	check(front.selected_track == yoake and front.selected_chart == 1, "Returning from gameplay restores both the song and its last played chart")
+	await key(KEY_LEFT)
+	check(front.selected_track == yoake and front.selected_chart == 0, "Left selects the first chart without moving to another song")
+	await key(KEY_RIGHT)
+	check(front.selected_track == yoake and front.selected_chart == 1, "Right selects the alternate chart without launching")
+	await key(KEY_LEFT)
 	await key(KEY_ENTER)
 	player = app.current_view as PlayerView
-	check(player != null and player.initial_path == hard.path and player.session.notes.size() == int(hard.notes) and hard.notes != standard.notes and player.clock.running, "Keyboard confirmation starts the hard chart instead of the default chart")
+	check(player != null and player.initial_path == standard.path and player.session.notes.size() == int(standard.notes) and standard.notes != hard.notes and player.clock.running, "Keyboard confirmation starts the exact chart selected with the arrow keys")
 	app.queue_free()
 	await process_frame
 	var invalid := FrontMenu.new()
@@ -254,6 +269,7 @@ func _run() -> void:
 	root.add_child(invalid)
 	invalid.size = Vector2(540, 960)
 	invalid.show_library(false)
+	check(not invalid.best_record.is_visible_in_tree(), "An unavailable song has no record panel")
 	var launches: Array[String] = []
 	invalid.play_requested.connect(func(path: String) -> void: launches.append(path))
 	await touch(invalid.dial, invalid.dial.bar_rect(0).get_center())
@@ -268,6 +284,7 @@ func _run() -> void:
 	empty.show_library(false)
 	await key(KEY_DOWN)
 	await key(KEY_ENTER)
+	check(not empty.best_record.is_visible_in_tree(), "An empty library shows no song record panel")
 	check(empty.tracks.is_empty() and empty.dial.selected == -1 and empty.screen == "songs", "An empty song library remains usable without an invalid selection or division by zero")
 	empty.queue_free()
 	await process_frame

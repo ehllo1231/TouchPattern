@@ -11,22 +11,18 @@ var initial_chart := ""
 var songs_root := SongLibrary.ROOT
 var screen := "title"
 var tracks: Array[Dictionary] = []
-var chart_buttons: Array[Button] = []
 var dial := preload("res://scripts/ui/song_dial.gd").new()
 var song_title_label: Label
 var song_meta_label: Label
+var best_record := VBoxContainer.new()
 var cover_layer := Control.new()
 var cover := TextureRect.new()
 var previous_cover := TextureRect.new()
 var stage := Control.new()
 var title_view := Control.new()
 var library_view := Control.new()
-var chart_view := Control.new()
-var chart_scroller := ScrollContainer.new()
-var chart_list := VBoxContainer.new()
 var title_touch := Button.new()
 var back_button := Button.new()
-var chart_back_button := Button.new()
 var gui_layout_path := GuiLayout.PATH
 var title_material := ShaderMaterial.new()
 var title_art := TextureRect.new()
@@ -35,12 +31,9 @@ var title_music_enabled := true
 var _sky_intro: Tween
 var _sky_intro_seconds := 9.0
 var start_in_library := false
-var return_song_directory := ""
-var chart_song_title: Label
-var chart_count: Label
+var return_chart_path := ""
 var selected_track := -1
-var selected_chart := 0
-var active_track := -1
+var selected_chart := -1
 var _switching := false
 var _transition: Tween
 var _cover_fade: Tween
@@ -61,7 +54,7 @@ func _ready() -> void:
 	stage.name = "FrontStage"
 	stage.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(stage)
-	for view in [title_view, library_view, chart_view]:
+	for view in [title_view, library_view]:
 		view.size = DESIGN_SIZE
 		view.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		stage.add_child(view)
@@ -74,9 +67,7 @@ func _ready() -> void:
 		tracks.append(entry)
 	_build_title()
 	_build_library()
-	_build_chart_picker()
 	library_view.hide()
-	chart_view.hide()
 	# The title's entire viewport is a touch target, including tall/wide margins.
 	_flat_button(title_touch)
 	add_child(title_touch)
@@ -148,22 +139,52 @@ func _build_library() -> void:
 	back_button.accessibility_name = "타이틀로 돌아가기"
 	song_title_label = _build_song_title(library_view)
 	song_meta_label = _build_song_caption(library_view)
+	_build_best_record()
 	library_view.add_child(dial)
 	dial.position = Vector2(26, 548)
 	dial.size = Vector2(488, 350)
 	var titles := PackedStringArray()
 	var restore_index := 0
+	var restore_chart := -1
 	for index in tracks.size():
 		titles.append(str(tracks[index].title))
-		if not return_song_directory.is_empty() and tracks[index].get("directory") == return_song_directory:
+		if not return_chart_path.is_empty() and tracks[index].get("directory") == return_chart_path.get_base_dir():
 			restore_index = index
-	dial.set_titles(titles)
-	if not titles.is_empty():
+			var charts: Array = tracks[index].charts
+			for chart in charts.size():
+				if charts[chart].path == return_chart_path and str(charts[chart].error).is_empty():
+					restore_chart = chart
+					break
+	dial.set_titles(titles, tracks)
+	if restore_chart >= 0:
+		dial.select_chart(restore_index, restore_chart, false)
+	elif not titles.is_empty():
 		dial.select_index(restore_index, false)
 	dial.selection_changed.connect(_show_song_details)
+	dial.chart_changed.connect(_show_song_details)
 	dial.settled.connect(_on_dial_settled)
 	dial.activated.connect(_play_track)
 	_show_song_details(dial.selected)
+
+
+func _build_best_record() -> void:
+	best_record.position = Vector2(352, 370)
+	best_record.size = Vector2(148, 133)
+	best_record.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	best_record.alignment = BoxContainer.ALIGNMENT_END
+	best_record.add_theme_constant_override("separation", 1)
+	library_view.add_child(best_record)
+	_add_record_line("최고 기록", 20, Color("f8f5fa"), 600)
+	_add_record_line("랭크　—", 18, Color("e7e3e9"), 500).accessibility_name = "랭크 미등록"
+	_add_record_line("클리어　—", 18, Color("e7e3e9"), 500).accessibility_name = "풀 콤보·퍼펙트 기록 미등록"
+	_add_record_line("정확도　—", 18, Color("e7e3e9"), 500).accessibility_name = "정확도 미등록"
+
+
+func _add_record_line(caption: String, font_size: int, color: Color, weight: int) -> Label:
+	var label := _label(best_record, caption, Rect2(), font_size, color, 0, weight)
+	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_shadow_caption(label)
+	return label
 
 
 func _build_cover_layer() -> void:
@@ -182,19 +203,22 @@ func _build_cover_layer() -> void:
 	cover_layer.hide()
 
 
-func _show_song_details(index: int) -> void:
+func _show_song_details(index: int, _chart: int = -1) -> void:
 	selected_track = index
+	selected_chart = dial.chart_index(index)
+	best_record.visible = selected_chart >= 0
 	if index < 0 or tracks.is_empty():
 		song_title_label.text = "등록된 곡이 없어요"
 		song_meta_label.text = ""
 		return
 	var song := tracks[index]
 	_set_title_text(song_title_label, str(song.title))
-	if not str(song.error).is_empty():
+	if selected_chart < 0:
 		song_meta_label.text = str(song.error)
 		return
-	var seconds := ceili(song.duration)
-	song_meta_label.text = "%d BPM  ·  %d:%02d" % [roundi(song.bpm), seconds / 60, seconds % 60]
+	var chart: Dictionary = song.charts[selected_chart]
+	var seconds := ceili(chart.duration)
+	song_meta_label.text = "%d BPM  ·  %d:%02d" % [roundi(chart.bpm), seconds / 60, seconds % 60]
 
 
 func _on_dial_settled(index: int) -> void:
@@ -250,7 +274,7 @@ func _build_back(view: Control, back: Button) -> void:
 
 
 func _build_song_title(view: Control) -> Label:
-	var label := _label(view, "", Rect2(42, 360, 382, 107), 36, Color("faf8fb"), 0, 560)
+	var label := _label(view, "", Rect2(42, 360, 292, 107), 36, Color("faf8fb"), 0, 560)
 	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	label.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
 	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -268,7 +292,7 @@ func _set_title_text(label: Label, title: String) -> void:
 
 
 func _build_song_caption(view: Control) -> Label:
-	var label := _label(view, "", Rect2(44, 474, 350, 34), 18, Color("e7e3e9"), 0, 450)
+	var label := _label(view, "", Rect2(44, 474, 290, 34), 18, Color("e7e3e9"), 0, 450)
 	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	_shadow_caption(label)
 	return label
@@ -278,95 +302,6 @@ func _shadow_caption(label: Label) -> void:
 	label.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.9))
 	label.add_theme_constant_override("shadow_offset_y", 1)
 	label.add_theme_constant_override("shadow_outline_size", 3)
-
-
-func _setup_list(view: Control, scroller: ScrollContainer, content: VBoxContainer) -> void:
-	scroller.position = Vector2(44, 546)
-	scroller.size = Vector2(452, 346)
-	scroller.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	scroller.follow_focus = true
-	scroller.scroll_deadzone = 16
-	var scrollbar := scroller.get_v_scroll_bar()
-	var rail := StyleBoxFlat.new()
-	rail.bg_color = Color("211a2a")
-	rail.set_corner_radius_all(3)
-	rail.content_margin_left = 2
-	rail.content_margin_right = 2
-	scrollbar.add_theme_stylebox_override("scroll", rail)
-	for state in ["grabber", "grabber_highlight", "grabber_pressed"]:
-		var grip := rail.duplicate() as StyleBoxFlat
-		grip.bg_color = Color("79618e") if state != "grabber" else Color("51405f")
-		scrollbar.add_theme_stylebox_override(state, grip)
-	view.add_child(scroller)
-	content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	content.mouse_filter = Control.MOUSE_FILTER_PASS
-	content.add_theme_constant_override("separation", 10)
-	scroller.add_child(content)
-
-
-func _chart_button() -> Button:
-	var button := Button.new()
-	button.custom_minimum_size = Vector2(0, 84)
-	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	button.focus_mode = Control.FOCUS_ALL
-	# Let the parent ScrollContainer receive touch drags over a chart choice.
-	button.mouse_filter = Control.MOUSE_FILTER_PASS
-	button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	for button_state in ["normal", "hover", "pressed", "disabled"]:
-		var border := Color("655f6c")
-		var fill := Color("16151cdd")
-		if button_state == "hover":
-			border = Color("d9d4df")
-			fill = Color("211b30")
-		elif button_state == "pressed":
-			border = Color.WHITE
-		button.add_theme_stylebox_override(button_state, AppStyle.box(fill, 5, border))
-	button.add_theme_stylebox_override("focus", AppStyle.box(Color.TRANSPARENT, 5, Color("e3daeb")))
-	return button
-
-
-func _build_chart_picker() -> void:
-	_build_back(chart_view, chart_back_button)
-	chart_back_button.tooltip_text = "곡 선택으로"
-	chart_back_button.accessibility_name = "곡 선택으로 돌아가기"
-	chart_song_title = _build_song_title(chart_view)
-	chart_count = _build_song_caption(chart_view)
-	_setup_list(chart_view, chart_scroller, chart_list)
-
-
-func show_charts(index: int, animated: bool = true) -> void:
-	if _switching or index < 0 or index >= tracks.size():
-		return
-	dial.select_index(index, false)
-	_request_cover(index, animated)
-	active_track = index
-	selected_chart = 0
-	_set_title_text(chart_song_title, str(tracks[index].title))
-	var charts: Array = tracks[index].charts
-	chart_count.text = "채보 선택  ·  %d개" % charts.size()
-	for child in chart_list.get_children():
-		chart_list.remove_child(child)
-		child.queue_free()
-	chart_buttons.clear()
-	for chart_index in range(charts.size()):
-		var entry: Dictionary = charts[chart_index]
-		var button := _chart_button()
-		button.tooltip_text = str(entry.name)
-		button.accessibility_name = str(entry.name)
-		button.pressed.connect(_play_chart.bind(chart_index))
-		button.focus_entered.connect(func() -> void: selected_chart = chart_index)
-		chart_list.add_child(button)
-		chart_buttons.append(button)
-		var name_label := _label(button, str(entry.name), Rect2(20, 6, 390, 43), 22, Color("f5f1fb"))
-		name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
-		var detail := str(entry.error)
-		if detail.is_empty():
-			detail = "%d BPM  ·  %d 패턴  ·  %d 노트" % [roundi(entry.bpm), int(entry.phrases), int(entry.notes)]
-		else:
-			button.disabled = true
-		_label(button, detail, Rect2(21, 49, 394, 28), 14, Color("d2cdda")).horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
-	chart_scroller.scroll_vertical = 0
-	_switch_screen("charts", animated)
 
 
 func _label(parent: Control, text: String, rect: Rect2, font_size: int, color: Color, spacing: int = 0, weight: int = 400) -> Label:
@@ -398,8 +333,7 @@ func _layout_ui() -> void:
 	stage.size = DESIGN_SIZE
 	stage.scale = Vector2.ONE * factor
 	stage.position = (size - DESIGN_SIZE * factor) * 0.5
-	for back: Button in [back_button, chart_back_button]:
-		back.position = -stage.position / factor + Vector2(12, 16)
+	back_button.position = -stage.position / factor + Vector2(12, 16)
 	# Fill the letterbox with the sky while keeping the illustration at design scale.
 	title_art.position = -stage.position / factor
 	title_art.size = size / factor
@@ -420,17 +354,8 @@ func show_title(animated: bool = true) -> void:
 
 
 func go_back() -> void:
-	if screen == "charts":
-		show_library()
-	elif screen == "songs":
+	if screen == "songs":
 		show_title()
-
-
-func _view_for(target: String) -> Control:
-	match target:
-		"songs": return library_view
-		"charts": return chart_view
-	return title_view
 
 
 func _switch_screen(target: String, animated: bool) -> void:
@@ -442,10 +367,8 @@ func _switch_screen(target: String, animated: bool) -> void:
 	title_touch.disabled = true
 	dial.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	dial.focus_mode = Control.FOCUS_NONE
-	for button in chart_buttons:
-		button.disabled = true
-	var previous := _view_for(screen)
-	var next := _view_for(target)
+	var previous := title_view if screen == "title" else library_view
+	var next := title_view if target == "title" else library_view
 	var leaving_title := screen == "title"
 	var swap := func() -> void:
 		previous.hide()
@@ -467,8 +390,6 @@ func _switch_screen(target: String, animated: bool) -> void:
 			dial.focus_mode = Control.FOCUS_ALL
 			if not tracks.is_empty():
 				dial.grab_focus()
-		for index in range(chart_buttons.size()):
-			chart_buttons[index].disabled = not str(tracks[active_track].charts[index].error).is_empty()
 	if not animated:
 		swap.call()
 		previous.modulate.a = 1.0
@@ -488,58 +409,33 @@ func _switch_screen(target: String, animated: bool) -> void:
 
 
 func _play_track(index: int) -> void:
-	if _switching or screen != "songs" or index < 0 or index >= tracks.size() or not str(tracks[index].error).is_empty():
+	if _switching or screen != "songs" or index < 0 or index >= tracks.size():
 		return
-	if tracks[index].charts.size() > 1:
-		show_charts(index)
-	else:
-		_launch_chart(str(tracks[index].charts[0].path))
-
-
-func _play_chart(index: int) -> void:
-	if _switching or screen != "charts" or active_track < 0:
+	var chart := dial.chart_index(index)
+	if chart < 0:
 		return
-	var charts: Array = tracks[active_track].charts
-	if index < 0 or index >= charts.size() or not str(charts[index].error).is_empty():
-		return
-	_launch_chart(str(charts[index].path))
-
-
-func _launch_chart(path: String) -> void:
 	_switching = true
-	for button in chart_buttons:
-		button.disabled = true
-	play_requested.emit(path)
+	play_requested.emit(str(tracks[index].charts[chart].path))
 
 
 func _unhandled_key_input(event: InputEvent) -> void:
 	if not event is InputEventKey or not event.pressed or event.echo or _switching:
 		return
-	var viewport := get_viewport()
 	var key: int = event.physical_keycode if event.physical_keycode != 0 else event.keycode
 	if key in [KEY_SPACE, KEY_ENTER, KEY_KP_ENTER]:
-		viewport.set_input_as_handled()
+		get_viewport().set_input_as_handled()
 		if screen == "title":
 			show_library()
-		elif screen == "charts":
-			var focused := chart_buttons.find(viewport.gui_get_focus_owner())
-			_play_chart(focused if focused >= 0 else selected_chart)
 		else:
 			_play_track(selected_track)
-	elif key in [KEY_UP, KEY_DOWN] and screen in ["songs", "charts"]:
-		viewport.set_input_as_handled()
-		var direction := 1 if key == KEY_DOWN else -1
-		if screen == "songs":
-			dial.move_selection(direction)
-		else:
-			var selected := selected_chart
-			for attempt in range(chart_buttons.size()):
-				selected = posmod(selected + direction, chart_buttons.size())
-				if not chart_buttons[selected].disabled:
-					chart_buttons[selected].grab_focus()
-					break
-	elif key == KEY_ESCAPE and screen in ["songs", "charts"]:
-		viewport.set_input_as_handled()
-		go_back()
-	else:
-		return
+	elif screen == "songs":
+		match key:
+			KEY_UP, KEY_DOWN:
+				dial.move_selection(1 if key == KEY_DOWN else -1)
+			KEY_LEFT, KEY_RIGHT:
+				dial.step_chart(1 if key == KEY_RIGHT else -1)
+			KEY_ESCAPE:
+				go_back()
+			_:
+				return
+		get_viewport().set_input_as_handled()

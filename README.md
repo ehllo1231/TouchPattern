@@ -85,7 +85,7 @@ godot --path . -- --chart /absolute/path/song.json
 - 첫 빌드에 내보내기 템플릿이 없으면 공식 Godot 4.7.2 템플릿을 내려받아 SHA512를 검증하고, Android 템플릿만 `.tools/export_templates`에 보관합니다.
 - APK는 휴대폰 설치용 **디버그 서명 빌드**이며 ARM 32/64비트, Android 7.0 이상을 지원합니다. 곡·채보·폰트를 포함하므로 PC의 Downloads 폴더나 외부 음원 없이 플레이할 수 있습니다.
 - 휴대폰으로 APK를 복사한 뒤 파일을 열어 설치합니다. 설치 앱에서 요청하면 해당 앱의 **알 수 없는 앱 설치 허용**을 켭니다.
-- Android 뒤로가기는 플레이 중 일시정지/재개, 채보 선택에서는 곡 선택, 곡 선택에서는 타이틀 복귀로 동작합니다. PC 전용 채보 파일 열기·메이커 실행 메뉴는 모바일에서 숨깁니다.
+- Android 뒤로가기는 플레이 중 일시정지/재개, 곡 선택에서는 타이틀 복귀로 동작합니다. PC 전용 채보 파일 열기·메이커 실행 메뉴는 모바일에서 숨깁니다.
 - 에뮬레이터 검증용 x86_64 빌드는 별도 `Android Emulator` 프리셋을 사용합니다. 휴대폰에는 `RINNER-debug.apk`를 설치하세요.
 
 현재 APK의 빌드·서명(v2/v3)·포함 리소스를 검증했고, APK에서 추출한 실제 게임 콘텐츠도 데스크톱에서 정상 로드했습니다. 이 PC의 Android 에뮬레이터에서는 SwiftShader의 `GL_MAX_FRAGMENT_UNIFORM_VECTORS` 오류로 화면 렌더링 검증을 완료하지 못했습니다([Godot 관련 이슈](https://github.com/godotengine/godot/issues/109550)). 실제 휴대폰에서의 플레이·입력·오디오 지연 검증은 별도로 필요합니다.
@@ -97,8 +97,9 @@ godot --headless --path . --export-debug Android builds/android/RINNER-debug.apk
 ## 플레이
 
 1. **RINNER 타이틀**에서는 시작 음악이 반복 재생됩니다. 화면 어디든 터치하거나 클릭하면 음악이 멈추고 곡 선택으로 넘어갑니다. 별도의 Start 버튼은 없습니다. PC에서는 Enter 또는 Space도 사용할 수 있습니다.
-2. **곡 선택**에는 곡명 바가 원호를 따라 최대 다섯 개 표시됩니다. 바를 잡아 위아래로 돌리거나 주변 곡을 눌러 선택하세요. 다이얼이 멈추면 그 곡의 사진이 전체 화면에 나타납니다. 중앙 왼쪽에는 곡명, 정수로 반올림한 BPM과 분·초 단위의 곡 길이가 표시됩니다. PC에서는 휠이나 방향키로도 이동할 수 있습니다.
-3. 선택된 바를 짧게 누르거나 Enter를 누르면 플레이를 시작합니다. 채보가 여러 개인 곡은 **채보 선택**에서 파일 이름·BPM·패턴 수·노트 수를 확인하고 고르세요. 뒤로가기 또는 Esc는 채보 선택 → 곡 선택 → 타이틀 순으로 돌아갑니다. 일시정지·결과 메뉴의 **곡 선택으로**를 누르면 곡 목록을 다시 읽고 방금 플레이한 곡에 다이얼을 맞춥니다.
+2. **곡 선택**에는 곡명 바가 원호를 따라 최대 다섯 개 표시됩니다. 바를 잡아 위아래로 돌리거나 주변 곡을 눌러 선택하세요. PC에서는 휠과 위·아래 방향키로 이동합니다. 다이얼이 멈추면 그 곡의 사진이 전체 화면에 나타납니다. 중앙 왼쪽에는 곡명, 반올림한 BPM과 분·초 단위의 길이가 표시됩니다.
+3. **채보 선택**은 곡명 바 오른쪽 끝의 다이아몬드를 누르거나 좌·우 방향키로 합니다. 다이아몬드는 곡에 있는 채보 수만큼 표시하며 기본 채보부터 청록·보라·주황·빨강 순으로 배치합니다. 다섯 번째 채보부터는 바 끝의 페이지 버튼으로 볼 수 있습니다. 난이도 레벨이 아직 정해지지 않은 채보에는 `—`가 표시됩니다. 중앙 오른쪽의 **최고 기록**에도 랭크, 클리어 성과(풀 콤보·퍼펙트), 정확도가 등록되기 전까지 `—`가 표시됩니다.
+4. 선택된 곡명 바를 짧게 누르거나 Enter를 누르면 선택한 채보로 시작합니다. 뒤로가기 또는 Esc는 타이틀로 돌아갑니다. 일시정지·결과 메뉴의 **곡 선택으로**를 누르면 곡 목록을 다시 읽고 방금 플레이한 곡과 채보를 선택합니다.
 
 곡 사진은 해당 곡 폴더에 `cover.png`, `cover.webp`, `cover.jpg`, `cover.jpeg` 중 하나로 넣습니다. 9:16 세로 사진을 권장하며, 사진이 없는 곡은 차콜 배경의 무채색 RINNER 로고를 공유합니다.
 
@@ -198,7 +199,7 @@ WAV·OGG·MP3 분석에는 8초 이상의 음원이 필요하며, 인터넷 연�
 - `scripts/core/note_sounds.gd`, `note_sound_config.gd`: 교체 가능한 노트 효과음과 설정
 - `scripts/ui/player_view.gd`: 플레이어
 - `scripts/ui/gui_editor.gd`, `gui_layout.gd`, `assets/ui/gui_layout.tres`: 실제 화면 미리보기, 그리드 크기 편집·저장과 게임 적용
-- `scripts/app.gd`, `scripts/ui/front_menu.gd`: 타이틀 → 곡 선택 다이얼 → 채보 선택 → 플레이 → 곡 선택 화면 전환
+- `scripts/app.gd`, `scripts/ui/front_menu.gd`: 타이틀 → 곡·채보 선택 다이얼 → 플레이 → 곡 선택 화면 전환
 - `scripts/ui/song_dial.gd`, `song_cover.gdshader`: 곡명 바의 회전·선택과 전체 화면 곡 사진 표시
 - `scripts/ui/song_library.gd`: `Songs/` 자동 탐색, 폴더별 곡·채보 묶기, 실제 곡 정보·음원 검증
 - `tools/sync_songs.gd`: APK 빌드 전 모든 채보·음원 연결 확인 및 외부 음원의 곡 폴더 복사
@@ -250,7 +251,7 @@ godot --headless --max-fps 120 --path . --script tests/playthrough.gd -- --auto-
 
 `song_outro.gd`는 마지막 판정의 유예 시간, 후주의 입력 차단과 점수 고정, 일시정지·재개·재시작, 실제 오디오의 자연 종료 후 결과 표시, 지정한 페이드 종료와 무음 시범·AUTO 재현을 확인합니다.
 
-`front_flow.gd`는 7개 화면 크기의 타이틀·다이얼 배치, 곡명 바 터치와 드래그, 곡 사진과 BPM·길이 표시, 일시정지·결과 메뉴에서 선택한 곡으로 복귀, 키보드 선택, 누락된 곡의 오류 처리를 확인합니다. 실제 Electric Dreams MP3의 마지막 3초를 재생하고 원본 채보의 모든 노트를 AUTO 판정하여 후주와 결과 화면 연결도 검증합니다.
+`front_flow.gd`는 7개 화면 크기의 타이틀·다이얼 배치, 곡명 바 터치와 드래그, 채보 다이아몬드 선택, 곡 사진과 BPM·길이·최고 기록 표시, 일시정지·결과 메뉴에서 선택한 곡과 채보로 복귀, 키보드 선택, 누락된 곡의 오류 처리를 확인합니다. 실제 Electric Dreams MP3의 마지막 3초를 재생하고 원본 채보의 모든 노트를 AUTO 판정하여 후주와 결과 화면 연결도 검증합니다.
 
 `bpm_precision.gd`는 BPM `116.123`의 실제 입력 확정, `0.001` 단위 조절, JSON 저장·재로딩, 긴 구간의 박자/시간 변환, 미리듣기, 판정 경계와 AUTO 점수를 확인합니다. 자릿수 확장은 기존 실수형 BPM 계산과 오디오 시계를 그대로 사용하며 프레임당 계산 횟수를 늘리지 않습니다.
 
@@ -260,11 +261,12 @@ godot --headless --max-fps 120 --path . --script tests/playthrough.gd -- --auto-
 
 `detailed_judgment.gd`는 실제 터치로 옵션 켜기, 설정 저장·복원, 보정 후 실제 입력의 부호·수치와 점수, 표시 위치, 재입력·페이드·일시정지·재시작, MISS 처리, 작은 화면에서의 메뉴 스크롤을 확인합니다. `scripts/ui/timing_readout.gd`는 판정 신호가 전달한 오차만 표시하는 독립 UI이며 입력이나 판정 시계를 계산하지 않습니다.
 
-실제 렌더러로 UI를 캡처하려면 아래 명령을 사용합니다. `--phase`는 `title`(기본), `songs`, `ready`, `demo`, `response`, `judgments`, `timing`, `timing-settings`, `paused`, `finished`를 지원합니다. 출력 폴더는 자동으로 만듭니다.
+실제 렌더러로 UI를 캡처하려면 아래 명령을 사용합니다. `--phase`는 `title`(기본), `songs`, `charts`(두 번째 채보 선택), `ready`, `demo`, `response`, `judgments`, `timing`, `timing-settings`, `paused`, `finished`를 지원합니다. 출력 폴더는 자동으로 만듭니다.
 
 ```sh
 godot --audio-driver Dummy --path . --script tools/capture_preview.gd -- --phase title --size 540x960 --output res://docs/screenshots/title.png
 godot --audio-driver Dummy --path . --script tools/capture_preview.gd -- --phase songs --size 390x844 --output res://docs/screenshots/song-select.png
+godot --audio-driver Dummy --path . --script tools/capture_preview.gd -- --phase charts --size 390x844 --output res://docs/screenshots/chart-select.png
 godot --audio-driver Dummy --path . --script tools/capture_preview.gd -- --phase demo --size 540x960 --output res://docs/screenshots/player.png
 godot --audio-driver Dummy --path . --script tools/capture_preview.gd -- --phase judgments --size 390x844 --output res://docs/screenshots/judgments.png
 ```

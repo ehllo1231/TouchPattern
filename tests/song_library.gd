@@ -23,11 +23,13 @@ func write(path: String, content: String) -> void:
 	file.close()
 
 
-func add_chart(folder: String, filename: String, missing_audio: bool = false, bpm: float = 112.0) -> String:
+func add_chart(folder: String, filename: String, missing_audio: bool = false, bpm: float = 112.0, level: Variant = null) -> String:
 	var chart: Dictionary = TouchChart.read(TouchChart.SAMPLE).chart
 	chart.title = "Same title"
 	chart.audio = "missing.mp3" if missing_audio else ProjectSettings.globalize_path("res://assets/audio/first_echo.wav")
 	chart.bpm = bpm
+	if level != null:
+		chart.difficulty_level = level
 	var path := fixture.path_join(folder).path_join(filename)
 	write(path, JSON.stringify(chart))
 	return path
@@ -38,6 +40,16 @@ func find_song(songs: Array[Dictionary], name: String) -> Dictionary:
 		if song.directory.get_file() == name:
 			return song
 	return {}
+
+
+func tap_dial(dial: Control, local_point: Vector2) -> void:
+	var point := dial.get_global_transform_with_canvas() * local_point
+	for pressed in [true, false]:
+		var event := InputEventScreenTouch.new()
+		event.position = point
+		event.pressed = pressed
+		root.push_input(event, true)
+		await process_frame
 
 
 func remove_tree(directory: String) -> void:
@@ -51,7 +63,7 @@ func remove_tree(directory: String) -> void:
 func _run() -> void:
 	check(SongLibrary.tracks(fixture).is_empty(), "A missing Songs folder produces an empty list")
 	var standard_path := add_chart("Shared", "Shared.json")
-	var hard_path := add_chart("Shared", "Shared(hard).json", false, 113.125)
+	var hard_path := add_chart("Shared", "Shared(hard).json", false, 113.125, 7)
 	add_chart("Other", "Other.JSON")
 	add_chart("Mixed", "Mixed(hard).json")
 	write(fixture.path_join("Mixed/Mixed.json"), "{ broken JSON")
@@ -74,6 +86,7 @@ func _run() -> void:
 	check(shared.cover_path == shared_cover and shared.charts[1].cover_path == shared_cover and SongLibrary.load_cover(shared.cover_path).get_size() == Vector2(12, 20), "The song and its alternate charts share the on-disk portrait cover")
 	check(find_song(songs, "Other").cover_path == SongLibrary.DEFAULT_COVER and SongLibrary.load_cover(fixture.path_join("missing.png")).get_size() == Vector2(1080, 1920), "Songs without artwork use the shared portrait RINNER logo")
 	check(shared.charts[0].path == standard_path and shared.charts[1].path == hard_path, "The folder-named default chart sorts before a difficulty variant")
+	check(not shared.charts[0].has("difficulty_level") and shared.charts[1].get("difficulty_level") == 7, "A saved numeric level belongs to its chart and missing levels stay unset")
 	check(shared.charts[0].name != shared.charts[1].name and is_equal_approx(float(shared.charts[1].bpm), 113.125), "Distinct filenames and each chart's own precise BPM are preserved")
 	check(not find_song(songs, "Other").is_empty(), "Another folder remains another song even when its chart title is the same")
 	check(not str(find_song(songs, "Broken").error).is_empty() and not str(find_song(songs, "Bad JSON").error).is_empty(), "Missing audio and malformed chart data become unavailable entries instead of crashing discovery")
@@ -83,27 +96,38 @@ func _run() -> void:
 	check(SongLibrary.tracks(fixture).size() == songs.size() + 1, "A new song appears on the next scan without code or registry edits")
 	remove_tree(fixture.path_join("Added later"))
 	check(SongLibrary.tracks(fixture).size() == songs.size(), "Removing a song is reflected by the next scan")
+	var fixture_levels := [4, 0, -2, 1.5, "7"]
+	for i in fixture_levels.size():
+		add_chart("Five", "Five(%d).json" % i, false, 112, fixture_levels[i])
 	var front := FrontMenu.new()
 	front.theme = AppStyle.make_theme()
 	front.songs_root = fixture
 	root.add_child(front)
 	front.size = Vector2(540, 960)
 	front.show_library(false)
-	var index := -1
-	for candidate in range(front.tracks.size()):
-		if front.tracks[candidate].directory.get_file() == "Mixed":
-			index = candidate
-	front.dial.select_index(index, false)
-	front.dial.activated.emit(index)
-	await create_timer(0.45).timeout
-	check(index >= 0 and front.screen == "charts" and front.active_track == index, "The dial opens the chart picker for songs with a playable alternate")
-	check(front.chart_buttons[0].disabled and not front.chart_buttons[1].disabled, "Only the broken chart is disabled in the chart picker")
+	var mixed_index := -1
+	var five_index := -1
+	for candidate in front.tracks.size():
+		match front.tracks[candidate].directory.get_file():
+			"Mixed": mixed_index = candidate
+			"Five": five_index = candidate
 	var launched: Array[String] = []
 	front.play_requested.connect(func(path: String) -> void: launched.append(path))
-	front._play_chart(0)
-	check(launched.is_empty(), "An unavailable chart cannot launch via keyboard or a direct selection")
-	front._play_chart(1)
-	check(launched.size() == 1 and launched[0] == str(mixed.charts[1].path), "The valid alternate launches its own chart path")
+	var five_charts: Array = front.tracks[five_index].charts
+	for entry: Dictionary in five_charts.slice(1):
+		check(not entry.has("difficulty_level"), "Invalid chart level stays unset for " + str(entry.name))
+	front.dial.select_index(five_index, false)
+	check(front.dial.chart_index(five_index) == 0 and front.dial.diamond_rect(five_index, 3).has_area() and not front.dial.diamond_rect(five_index, 4).has_area(), "Four chart diamonds fit on the first page of a five-chart song")
+	await tap_dial(front.dial, front.dial.overflow_rect(five_index).get_center())
+	check(front.dial.diamond_rect(five_index, 4).has_area() and launched.is_empty(), "The next page exposes the fifth chart without launching gameplay")
+	await tap_dial(front.dial, front.dial.diamond_rect(five_index, 4).get_center())
+	check(front.selected_chart == 4 and launched.is_empty(), "A chart on the second page can be chosen directly")
+	front.dial.select_index(mixed_index, false)
+	check(front.selected_chart == 1, "A playable alternate is selected when the first chart is broken")
+	await tap_dial(front.dial, front.dial.diamond_rect(mixed_index, 0).get_center())
+	check(front.selected_chart == 1 and launched.is_empty(), "Touching an unavailable chart cannot select it or start gameplay")
+	await tap_dial(front.dial, front.dial.bar_rect(mixed_index).get_center())
+	check(launched.size() == 1 and launched[0] == str(mixed.charts[1].path), "The song bar starts the exact playable alternate when its default is unavailable")
 	front.queue_free()
 	await process_frame
 	remove_tree(fixture)

@@ -29,7 +29,8 @@ func _capture() -> void:
 		if phase == "charts":
 			for index in range(front.tracks.size()):
 				if front.tracks[index].charts.size() > 1:
-					front.show_charts(index, false)
+					front.dial.select_chart(index, 1, false)
+					front._request_cover(index, false)
 					break
 	if app.get_child(0) is PlayerView and phase != "ready":
 		var player := app.get_child(0) as PlayerView

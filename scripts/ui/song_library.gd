@@ -99,6 +99,9 @@ static func track(path: String, audio_lengths: Dictionary = {}) -> Dictionary:
 	var notes := 0
 	for phrase: Dictionary in chart.phrases:
 		notes += TouchChart.playable_notes(phrase).size()
+	var level: Variant = chart.get("difficulty_level")
+	if (level is int or level is float) and is_finite(level) and level > 0 and floor(level) == level:
+		info.difficulty_level = int(level)
 	info.artist = str(chart.get("artist", ""))
 	info.bpm = float(chart.bpm)
 	info.duration = TouchChart.audio_end_seconds(chart, float(audio_lengths[audio_path]))
