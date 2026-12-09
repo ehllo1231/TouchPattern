@@ -4,7 +4,7 @@
 
 스택은 **Godot 4.7.2 Standard + GDScript**입니다. .NET 버전은 필요하지 않습니다.
 
-[타이틀](docs/screenshots/title.png) · [곡 선택](docs/screenshots/song-select.png) · [채보 선택](docs/screenshots/chart-select.png) · [보라 시범](docs/screenshots/player.png) · [청록 플레이](docs/screenshots/response.png) · [타일 판정](docs/screenshots/judgments.png) · [채보 메이커](docs/screenshots/chart-maker.png)
+[타이틀](docs/screenshots/title.png) · [곡 선택](docs/screenshots/song-select.png) · [채보 선택](docs/screenshots/chart-select.png) · [난이도 전환 영상](docs/screenshots/difficulty-switch.mp4) · [보라 시범](docs/screenshots/player.png) · [청록 플레이](docs/screenshots/response.png) · [타일 판정](docs/screenshots/judgments.png) · [채보 메이커](docs/screenshots/chart-maker.png)
 
 ## 다른 PC에서 개발
 
@@ -97,11 +97,11 @@ godot --headless --path . --export-debug Android builds/android/RINNER-debug.apk
 ## 플레이
 
 1. **RINNER 타이틀**에서는 시작 음악이 반복 재생됩니다. 화면 어디든 터치하거나 클릭하면 음악이 멈추고 곡 선택으로 넘어갑니다. 별도의 Start 버튼은 없습니다. PC에서는 Enter 또는 Space도 사용할 수 있습니다.
-2. **SONG SELECT**에는 곡명 바가 원호를 따라 최대 다섯 개 표시됩니다. 바를 잡아 위아래로 돌리거나 주변 곡을 눌러 선택하세요. PC에서는 휠과 위·아래 방향키로 이동합니다. 다이얼이 멈추면 그 곡의 사진이 전체 화면에 나타납니다. 중앙 왼쪽에는 곡명, 반올림한 BPM과 분·초 단위의 길이가 표시됩니다.
-3. **채보 선택**은 곡명 바 오른쪽 끝의 다이아몬드를 누르거나 좌·우 방향키로 합니다. 다이아몬드는 곡에 있는 채보 수만큼 표시하며 기본 채보부터 청록·보라·주황·빨강 순으로 배치합니다. 다섯 번째 채보부터는 바 끝의 페이지 버튼으로 볼 수 있습니다. 난이도 레벨이 아직 정해지지 않은 채보에는 `—`가 표시됩니다. 중앙 오른쪽의 **BEST RECORD**에는 선택한 채보를 직접 끝까지 플레이해 얻은 최고 점수(SCORE)와 그때의 랭크(RANK), 정확도(ACCURACY)가 표시됩니다. 같은 점수라면 정확도가 더 높은 기록을 저장합니다. 첫 기록을 세우기 전에는 `—`가 표시됩니다. 랭크는 정확도 95%부터 S, 90%부터 A, 80%부터 B, 70%부터 C이며 그 아래는 D입니다.
+2. **곡 선택 화면**에는 곡명 바가 원호를 따라 최대 다섯 개 표시됩니다. 바를 잡아 위아래로 돌리거나 주변 곡을 눌러 선택하세요. PC에서는 휠과 위·아래 방향키로 이동합니다. 다이얼이 멈추면 그 곡의 사진이 전체 화면에 나타납니다. 중앙 왼쪽에는 곡명, 반올림한 BPM과 분·초 단위의 길이가 표시됩니다.
+3. **채보 선택**은 곡명 바 오른쪽 끝의 다이아몬드를 누르거나 좌·우 방향키로 합니다. 다이아몬드는 곡에 있는 채보 수만큼 표시하며 기본 채보부터 청록·보라·주황·빨강 순으로 배치합니다. 선택한 다이아몬드는 색이 채워지고, 왼쪽 별빛과 원호에서 중앙 곡명 바로 같은 색이 번집니다. 다섯 번째 채보부터는 바 끝의 페이지 버튼으로 볼 수 있습니다. 난이도 레벨이 아직 정해지지 않은 채보에는 `—`가 표시됩니다. 곡 정보 오른쪽의 **BEST RECORD**에는 선택한 채보의 최고 기록을 랭크(RANK), 점수(SCORE), 정확도(ACCURACY) 순으로 표시합니다. 같은 점수라면 정확도가 더 높은 기록을 저장합니다. 첫 기록을 세우기 전에는 `—`가 표시됩니다. 랭크는 정확도 95%부터 S, 90%부터 A, 80%부터 B, 70%부터 C이며 그 아래는 D입니다.
 4. 선택된 곡명 바를 짧게 누르거나 Enter를 누르면 선택한 채보로 시작합니다. 뒤로가기 또는 Esc는 타이틀로 돌아갑니다. 일시정지·결과 메뉴의 **곡 선택으로**를 누르면 곡 목록을 다시 읽고 방금 플레이한 곡과 채보를 선택합니다.
 
-곡 사진은 해당 곡 폴더에 `cover.png`, `cover.webp`, `cover.jpg`, `cover.jpeg` 중 하나로 넣습니다. 9:16 세로 사진을 권장하며, 사진이 없는 곡은 차콜 배경의 무채색 RINNER 로고를 공유합니다.
+곡 사진은 해당 곡 폴더에 `cover.png`, `cover.webp`, `cover.jpg`, `cover.jpeg` 중 하나로 넣습니다. 9:16 세로 사진을 권장하며, 사진이 없는 곡은 남색 배경의 RINNER 로고를 공유합니다.
 
 `Songs/` 안의 채보 폴더를 이름순으로 읽습니다. 예를 들어 `夜明けごっこ`에는 기본·hard 채보가 있습니다. JSON이 없는 폴더는 목록에서 제외하고, 손상된 채보나 음원이 없는 채보는 오류를 표시해 선택을 막습니다. 한 곡에 정상 채보와 오류 채보가 함께 있으면 정상 채보를 계속 고를 수 있습니다. 모든 곡과 채보는 APK에 포함되므로 모바일에서도 외부 파일 없이 선택할 수 있습니다. 게임 이름을 바꾸어도 기존 TouchPattern 사용자 폴더를 유지하므로 개인 설정과 이전 저장 채보는 보존됩니다.
 

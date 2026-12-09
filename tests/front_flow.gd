@@ -111,8 +111,9 @@ func _run() -> void:
 		var sky_rect := front.title_art.get_global_rect()
 		check(sky_rect.position.is_equal_approx(Vector2.ZERO) and sky_rect.size.is_equal_approx(dimensions), "Title sky fills %dx%d" % [dimensions.x, dimensions.y])
 		check(front.back_button.size.y * front.stage.scale.y >= 44.0, "Navigation remains touchable at %dx%d" % [dimensions.x, dimensions.y])
-		var heading := front.library_heading.get_global_rect()
-		check(front.library_heading.text == "SONG SELECT" and bounds.encloses(heading) and is_equal_approx(heading.get_center().x, dimensions.x * 0.5) and not heading.intersects(front.back_button.get_global_rect()), "The song select heading stays centered and clear of Back at %dx%d" % [dimensions.x, dimensions.y])
+		var song_area := front.song_info.get_global_rect()
+		var record_area := front.best_record.get_global_rect()
+		check(bounds.encloses(song_area) and bounds.encloses(record_area) and record_area.position.x - song_area.end.x >= 30.0 * front.stage.scale.x, "The song and record columns retain their gutter at %dx%d" % [dimensions.x, dimensions.y])
 	front.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	await process_frame
 	await touch(front.title_touch, Vector2(8, 8))
@@ -122,7 +123,9 @@ func _run() -> void:
 	check(not front.title_music.playing, "Leaving the title stops its music")
 	var first: Dictionary = front.tracks[front.selected_track]
 	front._set_title_text(front.song_title_label, "해가 지는 게 아쉬웠는데")
-	check(front.song_title_label.get_line_count() == 1, "The Korean song title fits without leaving its final syllable on a line by itself")
+	await process_frame
+	await process_frame
+	check(front.song_title_label.get_visible_line_count() == 2 and front.song_title_label.text.split("\n")[-1] == "아쉬웠는데", "Both lines of the long Korean name are visible inside the song column")
 	front._set_title_text(front.song_title_label, str(first.title))
 	check(front.song_meta_label.text.contains("%d BPM" % roundi(first.bpm)) and front.song_meta_label.text.contains(":"), "The dial's info shows a whole BPM and a minutes:seconds duration")
 	check(front.cover.texture != null and front.cover.texture.resource_path == first.cover_path, "Opening the dial loads the initial selection's background")
@@ -132,7 +135,7 @@ func _run() -> void:
 	for label: Label in front.best_record.find_children("*", "Label", true, false):
 		if label.is_visible_in_tree():
 			record_labels.append(label.text)
-	check(record_labels == PackedStringArray(["BEST RECORD", "SCORE", "—", "RANK", "—", "ACCURACY", "—"]), "The empty best record shows its English labels and no assigned result")
+	check(record_labels == PackedStringArray(["BEST RECORD", "RANK", "—", "SCORE", "—", "ACCURACY", "—"]), "The record shows rank, score and accuracy in order, including empty values")
 	var record_path: String = first.charts[front.selected_chart].path
 	var record_chart: Dictionary = TouchChart.read(record_path).chart
 	var perfect := RhythmSession.new(record_chart)
@@ -153,7 +156,7 @@ func _run() -> void:
 	check(visible_bars > 1 and visible_bars <= 5, "Up to five songs occupy the dial")
 	await touch(front.dial, front.dial.bar_rect(1).get_center())
 	await create_timer(0.45).timeout
-	check(app.current_view == front and front.selected_track == 1 and front.dial.selected == 1 and front.song_title_label.text == front.tracks[1].title, "Tapping a neighbor selects it and updates the title without launching")
+	check(app.current_view == front and front.selected_track == 1 and front.dial.selected == 1 and front.song_title_label.text.replace("\n", " ") == front.tracks[1].title, "Tapping a neighbor selects it and updates the title without launching")
 	check(front.cover.texture != null and front.cover.texture.resource_path == front.tracks[1].cover_path, "Settling on another song updates its background")
 	await swipe_songs(front)
 	check(app.current_view == front and front.selected_track > 1 and front.screen == "songs", "Dragging a song bar rotates the dial without launching on release")
