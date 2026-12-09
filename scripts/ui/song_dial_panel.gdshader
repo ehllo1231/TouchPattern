@@ -6,7 +6,7 @@ uniform float margin = 8.0;
 uniform vec2 bar_size = vec2(320.0, 48.0);
 uniform float focus_amount : hint_range(0.0, 1.0) = 0.0;
 uniform bool playable = true;
-uniform sampler2D accent_strip : source_color, filter_linear, repeat_disable;
+uniform vec4 accent_color : source_color;
 
 void fragment() {
 	vec2 p = UV * (bar_size + 2.0 * margin) - margin;
@@ -20,9 +20,9 @@ void fragment() {
 	edge = max(edge, (p.x - tip + abs(p.y - h * 0.5) * 0.90) * 0.7433);
 	float pixel = max(fwidth(edge), 0.65);
 	float inside = 1.0 - smoothstep(-0.5 * pixel, 0.5 * pixel, edge);
-	vec3 accent = texture(accent_strip, vec2(mix(0.20, 1.0, x), 0.5)).rgb;
+	vec3 accent = accent_color.rgb;
 
-	// The light stays in motion when a new hue passes through it.
+	// The idle glow keeps its rhythm through a difficulty change.
 	float breath = 0.5 + 0.5 * sin(TIME * 2.25);
 	float inner_rim = exp(-abs(edge) * 0.16) * (0.13 + 0.06 * breath);
 	float ends = 0.08 * pow(abs(2.0 * x - 1.0), 2.0);

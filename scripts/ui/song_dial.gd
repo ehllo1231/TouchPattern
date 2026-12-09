@@ -18,7 +18,9 @@ const BAR_TARGET := -1
 const PAGE_TARGET := -2
 const PANEL_MARGIN := 8.0
 const PANEL_SHADER := preload("res://scripts/ui/song_dial_panel.gdshader")
-const ACCENT_STOPS := [0.0, 0.20, 0.45, 0.72, 1.0]
+const STAR_SHADER := preload("res://scripts/ui/repeat_indicator_star.gdshader")
+const STAR_SIZE := Vector2(48, 48)
+const COLOR_FADE_SECONDS := 0.60
 const NEUTRAL := Color("b7b7c6")
 
 var selected := -1
@@ -31,12 +33,11 @@ var _labels: Array[Label] = []
 var _level_font := AppStyle.game_font(500)
 var _title_font := AppStyle.game_font(390, 1)
 var _selected_font := AppStyle.game_font(520, 1)
-var _accent := Gradient.new()
-var _accent_strip := GradientTexture1D.new()
+var _starlight := ColorRect.new()
+var _accent_color := NEUTRAL
 var _halo := GradientTexture2D.new()
 var _target_color := NEUTRAL
 var _color_change: Tween
-var _star_flash := 0.0
 # A continuous, unwrapped slot lets a gesture cross the last song without jumping.
 var _phase := 0.0
 var _destination := 0
@@ -50,10 +51,6 @@ var _dragged := false
 
 
 func _init() -> void:
-	_accent.offsets = PackedFloat32Array(ACCENT_STOPS)
-	_accent.colors = PackedColorArray([NEUTRAL, NEUTRAL, NEUTRAL, NEUTRAL, NEUTRAL])
-	_accent_strip.gradient = _accent
-	_accent_strip.width = 64
 	var falloff := Gradient.new()
 	falloff.offsets = PackedFloat32Array([0.0, 0.16, 0.40, 0.70, 1.0])
 	falloff.colors = PackedColorArray([Color.WHITE, Color(1, 1, 1, 0.75), Color(1, 1, 1, 0.29), Color(1, 1, 1, 0.07), Color(1, 1, 1, 0)])
@@ -68,11 +65,19 @@ func _ready() -> void:
 	focus_mode = Control.FOCUS_ALL
 	clip_contents = true
 	accessibility_description = "위아래로 곡 선택, 좌우 또는 다이아몬드로 채보 선택, 선택한 곡명을 눌러 열기"
+	# The stationary star shader draws a pixel-antialiased disc and a radial halo.
+	var star_material := ShaderMaterial.new()
+	star_material.shader = STAR_SHADER
+	_starlight.material = star_material
+	_starlight.color = _accent_color
+	_starlight.size = STAR_SIZE
+	_starlight.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_starlight)
 	for slot in MAX_VISIBLE:
 		var panel := ColorRect.new()
 		var surface := ShaderMaterial.new()
 		surface.shader = PANEL_SHADER
-		surface.set_shader_parameter("accent_strip", _accent_strip)
+		surface.set_shader_parameter("accent_color", _accent_color)
 		surface.set_shader_parameter("margin", PANEL_MARGIN)
 		panel.material = surface
 		panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -303,34 +308,30 @@ func _chart_color(chart: int) -> Color:
 
 func _set_difficulty_color(animated: bool) -> void:
 	var next := _chart_color(chart_index(selected))
-	if next == _target_color and (animated or _color_change == null or not _color_change.is_running()):
+	if next == _target_color and (animated or _accent_color == next):
 		return
 	if _color_change:
 		_color_change.kill()
 	_target_color = next
-	var previous := _accent.colors
 	if not animated or not is_visible_in_tree():
-		_tint_dial(0.30, previous)
+		_tint_dial(next)
 		return
-	_color_change = create_tween()
-	_color_change.tween_method(_tint_dial.bind(previous), 0.0, 0.30, 0.30)
+	_color_change = create_tween().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	_color_change.tween_method(_tint_dial, _accent_color, next, COLOR_FADE_SECONDS)
 
 
-func _tint_dial(elapsed: float, previous: PackedColorArray) -> void:
-	# The first stop feeds the star; later stops sit progressively farther along the panel.
-	# Retargeting samples every stop so a second quick tap continues the travelling light.
-	var colors := PackedColorArray()
-	for i in ACCENT_STOPS.size():
-		var start: float = 0.18 * ACCENT_STOPS[i]
-		var blend := smoothstep(start, start + 0.12, elapsed)
-		colors.append(previous[i].lerp(_target_color, blend))
-	_accent.colors = colors
-	_star_flash = sin(PI * clampf(elapsed / 0.16, 0.0, 1.0))
+func _tint_dial(color: Color) -> void:
+	_accent_color = color
+	_starlight.color = color
+	for panel in _panels:
+		panel.material.set_shader_parameter("accent_color", color)
 	queue_redraw()
 
 
 func _refresh() -> void:
 	queue_redraw()
+	_starlight.visible = not _titles.is_empty()
+	_starlight.position = _anchor_at(0.0) - STAR_SIZE * 0.5
 	var first := _first_slot()
 	for i in _labels.size():
 		var label := _labels[i]
@@ -363,13 +364,12 @@ func _refresh() -> void:
 func _draw() -> void:
 	if _titles.is_empty():
 		return
-	var accent := _accent.get_color(0)
 	var points := PackedVector2Array()
 	var colors := PackedColorArray()
 	for step in 73:
 		var angle := lerpf(-1.03, 1.03, step / 72.0)
 		points.append(_anchor_at(angle))
-		colors.append(Color(accent, 0.88 * (1.0 - smoothstep(0.68, 1.03, absf(angle)))))
+		colors.append(Color(_accent_color, 0.88 * (1.0 - smoothstep(0.68, 1.03, absf(angle)))))
 	draw_polyline_colors(points, colors, 1.35, true)
 	var first := _first_slot()
 	for offset in mini(MAX_VISIBLE, _titles.size()):
@@ -378,19 +378,8 @@ func _draw() -> void:
 		var angle := distance * SLOT_ANGLE
 		var point := _anchor_at(angle)
 		var opacity := _edge_opacity(distance) * (1.0 - _focus_weight(distance))
-		draw_line(point - Vector2.from_angle(angle) * 10.0, point, Color(accent, opacity * 0.78), 1.4, true)
+		draw_line(point - Vector2.from_angle(angle) * 10.0, point, Color(_accent_color, opacity * 0.78), 1.4, true)
 		_draw_charts(_slot_rect(slot), posmod(slot, _titles.size()), distance)
-	var at := _anchor_at(0.0)
-	var radius := 22.0 + 4.0 * _star_flash
-	draw_texture_rect(_halo, Rect2(at - Vector2.ONE * radius, Vector2.ONE * radius * 2.0), false, Color(accent, 0.85))
-	draw_circle(at, 4.6, accent, true, -1.0, true)
-	var core := accent.lerp(Color.WHITE, 0.76 + 0.24 * _star_flash)
-	draw_circle(at, 2.8, core, true, -1.0, true)
-	var points_star := PackedVector2Array()
-	for ray in 8:
-		var length := 8.0 + _star_flash if ray % 2 == 0 else 1.65
-		points_star.append(at + Vector2.from_angle(ray * TAU / 8.0) * length)
-	draw_colored_polygon(points_star, Color(core, 0.85))
 
 
 func _draw_charts(bar: Rect2, song: int, distance: float) -> void:

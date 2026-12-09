@@ -52,6 +52,23 @@ func tap_dial(dial: Control, local_point: Vector2) -> void:
 		await process_frame
 
 
+func check_difficulty_fade(front: FrontMenu, song: int) -> void:
+	var dial := front.dial
+	var star_rect := dial._starlight.get_rect()
+	dial.select_chart(song, 1)
+	dial._color_change.custom_step(0.30)
+	var halfway := dial._starlight.color
+	check(halfway.is_equal_approx(GameGrid.TEAL.lerp(GameGrid.VIOLET, 0.5)), "The difficulty fade reaches its midpoint at 300 ms")
+	check(dial._starlight.get_rect() == star_rect, "Changing difficulty leaves the star's position and size fixed at mid-fade")
+	for panel in dial._panels:
+		var tint: Color = panel.material.get_shader_parameter("accent_color")
+		check(tint.is_equal_approx(halfway), "The panel and star use the same intermediate hue")
+	dial.select_chart(song, 0)
+	check(dial._starlight.color.is_equal_approx(halfway), "Reversing a difficulty fade continues from the visible hue")
+	dial._color_change.custom_step(0.60)
+	check(dial._starlight.color.is_equal_approx(GameGrid.TEAL) and dial._starlight.get_rect() == star_rect, "The star reaches teal in 600 ms with its original bounds")
+
+
 func remove_tree(directory: String) -> void:
 	for file in DirAccess.get_files_at(directory):
 		DirAccess.remove_absolute(directory.path_join(file))
@@ -117,6 +134,7 @@ func _run() -> void:
 	for entry: Dictionary in five_charts.slice(1):
 		check(not entry.has("difficulty_level"), "Invalid chart level stays unset for " + str(entry.name))
 	front.dial.select_index(five_index, false)
+	check_difficulty_fade(front, five_index)
 	check(front.dial.chart_index(five_index) == 0 and front.dial.diamond_rect(five_index, 3).has_area() and not front.dial.diamond_rect(five_index, 4).has_area(), "Four chart diamonds fit on the first page of a five-chart song")
 	await tap_dial(front.dial, front.dial.overflow_rect(five_index).get_center())
 	check(front.dial.diamond_rect(five_index, 4).has_area() and launched.is_empty(), "The next page exposes the fifth chart without launching gameplay")
