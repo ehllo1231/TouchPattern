@@ -18,8 +18,8 @@ const BAR_TARGET := -1
 const PAGE_TARGET := -2
 const PANEL_MARGIN := 8.0
 const PANEL_SHADER := preload("res://scripts/ui/song_dial_panel.gdshader")
-const STAR_SHADER := preload("res://scripts/ui/repeat_indicator_star.gdshader")
-const STAR_SIZE := Vector2(48, 48)
+const ARC_SHADER := preload("res://scripts/ui/song_dial_arc.gdshader")
+const HALO_RADIUS := 26.0
 const COLOR_FADE_SECONDS := 0.60
 const NEUTRAL := Color("b7b7c6")
 
@@ -31,9 +31,10 @@ var _first_charts := PackedInt32Array()
 var _panels: Array[ColorRect] = []
 var _labels: Array[Label] = []
 var _level_font := AppStyle.game_font(500)
-var _title_font := AppStyle.game_font(390, 1)
-var _selected_font := AppStyle.game_font(520, 1)
+var _title_font := AppStyle.game_font(325, 1)
+var _selected_font := AppStyle.game_font(445, 2)
 var _starlight := ColorRect.new()
+var _arc_material := ShaderMaterial.new()
 var _accent_color := NEUTRAL
 var _halo := GradientTexture2D.new()
 var _target_color := NEUTRAL
@@ -51,6 +52,10 @@ var _dragged := false
 
 
 func _init() -> void:
+	_arc_material.shader = ARC_SHADER
+	_arc_material.set_shader_parameter("halo_radius", HALO_RADIUS)
+	_arc_material.set_shader_parameter("slot_angle", SLOT_ANGLE)
+	_starlight.material = _arc_material
 	var falloff := Gradient.new()
 	falloff.offsets = PackedFloat32Array([0.0, 0.16, 0.40, 0.70, 1.0])
 	falloff.colors = PackedColorArray([Color.WHITE, Color(1, 1, 1, 0.75), Color(1, 1, 1, 0.29), Color(1, 1, 1, 0.07), Color(1, 1, 1, 0)])
@@ -65,12 +70,7 @@ func _ready() -> void:
 	focus_mode = Control.FOCUS_ALL
 	clip_contents = true
 	accessibility_description = "위아래로 곡 선택, 좌우 또는 다이아몬드로 채보 선택, 선택한 곡명을 눌러 열기"
-	# The stationary star shader draws a pixel-antialiased disc and a radial halo.
-	var star_material := ShaderMaterial.new()
-	star_material.shader = STAR_SHADER
-	_starlight.material = star_material
 	_starlight.color = _accent_color
-	_starlight.size = STAR_SIZE
 	_starlight.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_starlight)
 	for slot in MAX_VISIBLE:
@@ -86,7 +86,6 @@ func _ready() -> void:
 		var label := Label.new()
 		label.add_theme_font_override("font", _title_font)
 		label.add_theme_color_override("font_color", Color.WHITE)
-		label.add_theme_font_size_override("font_size", 21)
 		label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		label.clip_text = true
@@ -331,7 +330,12 @@ func _tint_dial(color: Color) -> void:
 func _refresh() -> void:
 	queue_redraw()
 	_starlight.visible = not _titles.is_empty()
-	_starlight.position = _anchor_at(0.0) - STAR_SIZE * 0.5
+	var anchor := _anchor_at(0.0)
+	_starlight.size = Vector2(anchor.x + HALO_RADIUS, size.y)
+	_arc_material.set_shader_parameter("star_center", anchor)
+	_arc_material.set_shader_parameter("arc_radius", size.y * RADIUS_RATIO)
+	var ticks := PackedVector2Array()
+	ticks.resize(MAX_VISIBLE)
 	var first := _first_slot()
 	for i in _labels.size():
 		var label := _labels[i]
@@ -346,40 +350,30 @@ func _refresh() -> void:
 		var rect := _slot_rect(slot)
 		var focus := _focus_weight(distance)
 		var opacity := _edge_opacity(distance)
+		ticks[i] = Vector2(distance * SLOT_ANGLE, opacity * (1.0 - focus))
 		panel.position = rect.position - Vector2.ONE * PANEL_MARGIN
 		panel.size = rect.size + Vector2.ONE * PANEL_MARGIN * 2.0
 		panel.modulate.a = opacity
 		panel.material.set_shader_parameter("bar_size", rect.size)
 		panel.material.set_shader_parameter("focus_amount", focus)
 		panel.material.set_shader_parameter("playable", chart_index(song) >= 0)
-		var inset := lerpf(24.0, 32.0, focus)
+		var inset := lerpf(33.0, 32.0, focus)
 		label.text = _titles[song]
 		label.add_theme_font_override("font", _selected_font if focus > 0.55 else _title_font)
-		label.add_theme_font_size_override("font_size", roundi(lerpf(21.0, 24.0, focus)))
+		label.add_theme_font_size_override("font_size", roundi(lerpf(18.0, 21.0, focus)))
 		label.position = rect.position + Vector2(inset, 0)
 		label.size = rect.size - Vector2(inset + lerpf(18.0, 42.0, focus), 0)
 		label.modulate = Color(Color("dce0ed").lerp(Color.WHITE, focus), opacity)
+	_arc_material.set_shader_parameter("ticks", ticks)
 
 
 func _draw() -> void:
 	if _titles.is_empty():
 		return
-	var points := PackedVector2Array()
-	var colors := PackedColorArray()
-	for step in 73:
-		var angle := lerpf(-1.03, 1.03, step / 72.0)
-		points.append(_anchor_at(angle))
-		colors.append(Color(_accent_color, 0.88 * (1.0 - smoothstep(0.68, 1.03, absf(angle)))))
-	draw_polyline_colors(points, colors, 1.35, true)
 	var first := _first_slot()
 	for offset in mini(MAX_VISIBLE, _titles.size()):
 		var slot := first + offset
-		var distance := slot - _phase
-		var angle := distance * SLOT_ANGLE
-		var point := _anchor_at(angle)
-		var opacity := _edge_opacity(distance) * (1.0 - _focus_weight(distance))
-		draw_line(point - Vector2.from_angle(angle) * 10.0, point, Color(_accent_color, opacity * 0.78), 1.4, true)
-		_draw_charts(_slot_rect(slot), posmod(slot, _titles.size()), distance)
+		_draw_charts(_slot_rect(slot), posmod(slot, _titles.size()), slot - _phase)
 
 
 func _draw_charts(bar: Rect2, song: int, distance: float) -> void:
@@ -406,7 +400,7 @@ func _draw_charts(bar: Rect2, song: int, distance: float) -> void:
 
 func _draw_diamond(cell: Rect2, accent: Color, active: bool, level: Variant, opacity: float) -> void:
 	var at := cell.get_center()
-	var radius := minf(cell.size.x, cell.size.y) * (0.445 if active else 0.33)
+	var radius := minf(cell.size.x, cell.size.y) * (0.445 if active else 0.315)
 	if active:
 		var glow_size := Vector2.ONE * radius * 3.7
 		draw_texture_rect(_halo, Rect2(at - glow_size * 0.5, glow_size), false, Color(accent, opacity * 0.58))
@@ -414,10 +408,10 @@ func _draw_diamond(cell: Rect2, accent: Color, active: bool, level: Variant, opa
 		at + Vector2.DOWN * radius, at + Vector2.LEFT * radius, at + Vector2.UP * radius])
 	var fill := accent if active else Color("101522")
 	draw_colored_polygon(points.slice(0, -1), Color(fill, opacity * (1.0 if active else 0.60)))
-	draw_polyline(points, Color(accent, opacity), 1.5, true)
+	draw_polyline(points, Color(accent, opacity), 1.4 if active else 1.0, true)
 	var ink := Color(Color("171821") if active else accent, opacity)
 	if level == null or str(level).strip_edges().is_empty():
-		draw_line(at - Vector2(4, 0), at + Vector2(4, 0), ink, 2.0, true)
+		draw_line(at - Vector2(4, 0), at + Vector2(4, 0), ink, 2.0 if active else 1.4, true)
 	else:
 		var font_size := maxi(10, roundi(radius * 0.89))
 		var baseline := (_level_font.get_ascent(font_size) - _level_font.get_descent(font_size)) * 0.5

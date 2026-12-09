@@ -8,42 +8,62 @@ uniform float focus_amount : hint_range(0.0, 1.0) = 0.0;
 uniform bool playable = true;
 uniform vec4 accent_color : source_color;
 
+// Coverage of a stroke thinner than a screen pixel changes smoothly as a row scrolls.
+float hairline(float distance_to_line, float width, float pixel) {
+	return clamp((0.5 * (width + pixel) - distance_to_line) / pixel, 0.0, min(1.0, width / pixel));
+}
+
 void fragment() {
 	vec2 p = UV * (bar_size + 2.0 * margin) - margin;
 	float x = clamp(p.x / bar_size.x, 0.0, 1.0);
 	float h = bar_size.y;
-	// Leave visible air before the chart diamond while the two hit areas stay adjacent.
+	float y = clamp(p.y / h, 0.0, 1.0);
+	vec3 accent = accent_color.rgb;
+
+	// Each open rule bends inward briefly on the left and dissolves before it meets the other.
+	float left_bevel = h * 0.17;
+	float rail_ends = smoothstep(0.0, left_bevel * 1.4, p.x) * (1.0 - smoothstep(0.12, 0.95, x));
+	float vertical_inset = min(p.y, h - p.y);
+	float rule_edge = max(-vertical_inset, (left_bevel - p.x - vertical_inset) * 0.7071);
+	float rail = hairline(abs(rule_edge), 0.63, max(fwidth(rule_edge), 0.0001)) * rail_ends * 0.39;
+	float wash = (1.0 - smoothstep(-0.5, 0.5, max(-p.y, p.y - h))) * rail_ends * 0.045;
+	vec4 idle = vec4(vec3(0.043, 0.054, 0.086) * wash, wash);
+	idle = mix(idle, vec4(0.68, 0.70, 0.77, 1.0), rail);
+
+	// Keep the tip clear of the chart diamond without changing either hit area.
 	float tip = bar_size.x - 4.0;
 	float edge = max(max(-p.y, p.y - h), -p.x);
 	edge = max(edge, (h * 0.33 - p.x - p.y) * 0.7071);
-	edge = max(edge, (p.y - h - p.x + h * 0.30 * (1.0 - focus_amount)) * 0.7071);
 	edge = max(edge, (p.x - tip + abs(p.y - h * 0.5) * 0.90) * 0.7433);
-	float pixel = max(fwidth(edge), 0.65);
+	float pixel = max(fwidth(edge), 0.0001);
 	float inside = 1.0 - smoothstep(-0.5 * pixel, 0.5 * pixel, edge);
-	vec3 accent = accent_color.rgb;
 
-	// The idle glow keeps its rhythm through a difficulty change.
-	float breath = 0.5 + 0.5 * sin(TIME * 2.25);
-	float inner_rim = exp(-abs(edge) * 0.16) * (0.13 + 0.06 * breath);
-	float ends = 0.08 * pow(abs(2.0 * x - 1.0), 2.0);
-	vec3 glass = mix(vec3(0.041, 0.052, 0.076), accent,
-			focus_amount * (0.065 + ends + inner_rim));
-	float alpha = inside * mix(0.38, 0.85, focus_amount);
-	vec3 ink = glass * alpha;
+	// Broad light enters near the star, then catches the lower lip close to the arrow.
+	float star_light = exp(-8.0 * x);
+	float lip_light = exp(-20.0 * (x - 0.73) * (x - 0.73));
+	float breath = 0.92 + 0.08 * sin(TIME * 2.25);
+	float lower_lip = exp(-max(h - p.y, 0.0) / (h * 0.20));
+	float upper_lip = exp(-max(p.y, 0.0) / (h * 0.11));
+	float light = 0.075 + 0.36 * star_light + 0.06 * lip_light;
+	light += (0.14 + 0.32 * lip_light) * lower_lip + (0.05 + 0.09 * lip_light) * upper_lip;
+	float glass_alpha = inside * (0.70 + 0.16 * lower_lip);
+	vec3 glass = mix(vec3(0.043, 0.057, 0.085), accent, light * breath);
 
-	float halo = focus_amount * exp(-abs(edge) * 0.42) * (0.15 + 0.08 * breath) * (1.0 - alpha);
-	ink += accent * halo;
-	alpha += halo;
-	vec3 rim = mix(vec3(0.65, 0.67, 0.73), mix(accent, vec3(1.0), 0.33 * (1.0 - x)), focus_amount);
-	float line = 1.0 - smoothstep(0.0, pixel * 0.5 + 0.55, abs(edge));
-	float rim_alpha = line * mix(mix(0.43, 0.08, x), mix(1.0, 0.78, x), focus_amount);
-	ink = mix(ink, rim, rim_alpha);
-	alpha = mix(alpha, 1.0, rim_alpha);
+	float rim_energy = (0.68 + 0.17 * y + 0.17 * star_light + 0.16 * y * lip_light)
+			* (1.0 - 0.85 * smoothstep(0.78 + 0.08 * y, 1.0, x));
+	float halo = exp(-max(edge, 0.0) * 0.55) * (0.022 + 0.14 * star_light + 0.10 * y * lip_light)
+			* rim_energy * breath;
+	vec4 selected = vec4(accent * halo, halo);
+	selected = mix(selected, vec4(glass, 1.0), glass_alpha);
+	float rim = hairline(abs(edge), 0.96, pixel) * min(rim_energy, 1.0);
+	vec3 rim_color = mix(accent, vec3(1.0), 0.35 + 0.38 * (1.0 - x) + 0.12 * y);
+	selected = mix(selected, vec4(rim_color, 1.0), rim);
 
 	vec2 glyph = p - vec2(tip - 26.0, h * 0.5);
 	float arrow = max(-glyph.x - 3.7, (abs(glyph.y) * 1.35 + glyph.x - 4.2) * 0.595);
-	float arrow_alpha = (1.0 - smoothstep(-pixel * 0.5, pixel * 0.5, arrow)) * focus_amount * float(playable);
-	ink = mix(ink, mix(accent, vec3(1.0), 0.18), arrow_alpha);
-	alpha = mix(alpha, 1.0, arrow_alpha);
-	COLOR *= vec4(ink / max(alpha, 0.0001), alpha);
+	float arrow_alpha = (1.0 - smoothstep(-pixel * 0.5, pixel * 0.5, arrow)) * float(playable);
+	selected = mix(selected, vec4(mix(accent, vec3(1.0), 0.18), 1.0), arrow_alpha);
+
+	vec4 surface = mix(idle, selected, focus_amount);
+	COLOR *= vec4(surface.rgb / max(surface.a, 0.0001), surface.a);
 }
