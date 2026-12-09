@@ -662,6 +662,8 @@ func _update_stats() -> void:
 func _finish() -> void:
 	clock.stop()
 	note_sounds.stop()
+	if show_song_select and not auto_mode and not preview_mode and _session_start_beat == -INF:
+		preload("res://scripts/core/best_records.gd").save_run(chart_path, session)
 	state = "finished"
 	timing_readout.clear()
 	_set_phase("complete")

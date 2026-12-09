@@ -124,11 +124,26 @@ func _run() -> void:
 	front._set_title_text(front.song_title_label, str(first.title))
 	check(front.song_meta_label.text.contains("%d BPM" % roundi(first.bpm)) and front.song_meta_label.text.contains(":"), "The dial's info shows a whole BPM and a minutes:seconds duration")
 	check(front.cover.texture != null and front.cover.texture.resource_path == first.cover_path, "Opening the dial loads the initial selection's background")
+	front.records_directory = OS.get_temp_dir().path_join("rinner-record-test-%d" % Time.get_ticks_usec())
+	front._show_song_details(front.selected_track)
 	var record_labels := PackedStringArray()
 	for label: Label in front.best_record.get_children():
 		if label.is_visible_in_tree():
 			record_labels.append(label.text.replace("　", " ").strip_edges())
-	check(record_labels == PackedStringArray(["최고 기록", "랭크 —", "클리어 —", "정확도 —"]), "The empty best record shows rank, clear status and accuracy without assigning a result")
+	check(record_labels == PackedStringArray(["최고 기록", "점수 —", "랭크 —", "클리어 —", "정확도 —"]), "The empty best record shows rank, clear status and accuracy without assigning a result")
+	var record_path: String = first.charts[front.selected_chart].path
+	var record_chart: Dictionary = TouchChart.read(record_path).chart
+	var perfect := RhythmSession.new(record_chart)
+	perfect.auto_play(99999.0)
+	var missed := RhythmSession.new(record_chart)
+	missed.advance(99999.0)
+	for run: RhythmSession in [missed, perfect, missed]:
+		front.BestRecords.save_run(record_path, run, front.records_directory)
+	front._show_song_details(front.selected_track)
+	check(front.record_score.text.ends_with(str(perfect.score)) and front.record_accuracy.text.ends_with("100.0%") and front.record_clear.text.ends_with("퍼펙트"), "A higher score replaces a saved result and survives a lower-scoring replay")
+	for filename in DirAccess.get_files_at(front.records_directory):
+		DirAccess.remove_absolute(front.records_directory.path_join(filename))
+	DirAccess.remove_absolute(front.records_directory)
 	var visible_bars := 0
 	for index in front.tracks.size():
 		if front.dial.bar_rect(index).has_area():

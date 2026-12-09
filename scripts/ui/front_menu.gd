@@ -7,6 +7,13 @@ const DESIGN_SIZE := Vector2(540, 960)
 const BACKDROP_SHADER = preload("res://scripts/ui/game_backdrop.gdshader")
 const COVER_SHADER = preload("res://scripts/ui/song_cover.gdshader")
 
+const BestRecords = preload("res://scripts/core/best_records.gd")
+
+var records_directory := BestRecords.DIRECTORY
+var record_score: Label
+var record_rank: Label
+var record_clear: Label
+var record_accuracy: Label
 var initial_chart := ""
 var songs_root := SongLibrary.ROOT
 var screen := "title"
@@ -175,9 +182,11 @@ func _build_best_record() -> void:
 	best_record.add_theme_constant_override("separation", 1)
 	library_view.add_child(best_record)
 	_add_record_line("최고 기록", 20, Color("f8f5fa"), 600)
-	_add_record_line("랭크　—", 18, Color("e7e3e9"), 500).accessibility_name = "랭크 미등록"
-	_add_record_line("클리어　—", 18, Color("e7e3e9"), 500).accessibility_name = "풀 콤보·퍼펙트 기록 미등록"
-	_add_record_line("정확도　—", 18, Color("e7e3e9"), 500).accessibility_name = "정확도 미등록"
+	record_score = _add_record_line("점수　—", 18, Color("e7e3e9"), 500)
+	record_rank = _add_record_line("랭크　—", 18, Color("e7e3e9"), 500)
+	record_clear = _add_record_line("클리어　—", 18, Color("e7e3e9"), 500)
+	record_accuracy = _add_record_line("정확도　—", 18, Color("e7e3e9"), 500)
+
 
 
 func _add_record_line(caption: String, font_size: int, color: Color, weight: int) -> Label:
@@ -217,6 +226,11 @@ func _show_song_details(index: int, _chart: int = -1) -> void:
 		song_meta_label.text = str(song.error)
 		return
 	var chart: Dictionary = song.charts[selected_chart]
+	var record := BestRecords.read_record(chart.path, records_directory)
+	record_score.text = "점수　%s" % (str(record.score) if not record.is_empty() else "—")
+	record_rank.text = "랭크　%s" % (BestRecords.rank_for(record.accuracy) if not record.is_empty() else "—")
+	record_clear.text = "클리어　%s" % record.get("clear", "—")
+	record_accuracy.text = "정확도　%s" % ("%.1f%%" % record.accuracy if not record.is_empty() else "—")
 	var seconds := ceili(chart.duration)
 	song_meta_label.text = "%d BPM  ·  %d:%02d" % [roundi(chart.bpm), seconds / 60, seconds % 60]
 

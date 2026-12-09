@@ -1,0 +1,47 @@
+extends RefCounted
+
+const DIRECTORY := "user://best_records"
+
+
+static func read_record(chart_path: String, directory := DIRECTORY) -> Dictionary:
+	var path := directory.path_join(chart_path.sha256_text() + ".cfg")
+	var file := ConfigFile.new()
+	if file.load(path) != OK:
+		return {}
+	var record: Dictionary = file.get_value("play", "record", {})
+	return record
+
+
+static func save_run(chart_path: String, session: RhythmSession, directory := DIRECTORY) -> void:
+	if session.notes.is_empty() or session.resolved != session.notes.size():
+		return
+	var accuracy := session.accuracy()
+	var previous := read_record(chart_path, directory)
+	if not previous.is_empty():
+		if previous.score > session.score or (previous.score == session.score and previous.accuracy >= accuracy):
+			return
+	var clear := "완주"
+	if session.counts.MISS == 0:
+		clear = "퍼펙트" if session.counts.PERFECT == session.notes.size() else "풀 콤보"
+	var file := ConfigFile.new()
+	file.set_value("play", "record", {"score": session.score, "accuracy": accuracy, "clear": clear})
+	var path := directory.path_join(chart_path.sha256_text() + ".cfg")
+	var error := DirAccess.make_dir_recursive_absolute(directory)
+	if error == OK:
+		error = file.save(path + ".tmp")
+	if error == OK:
+		error = DirAccess.rename_absolute(path + ".tmp", path)
+	if error != OK:
+		push_warning("최고 기록 저장 실패: " + error_string(error))
+
+
+static func rank_for(accuracy: float) -> String:
+	if accuracy >= 95:
+		return "S"
+	if accuracy >= 90:
+		return "A"
+	if accuracy >= 80:
+		return "B"
+	if accuracy >= 70:
+		return "C"
+	return "D"
