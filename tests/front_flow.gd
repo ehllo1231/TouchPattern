@@ -130,7 +130,7 @@ func _run() -> void:
 	for label: Label in front.best_record.get_children():
 		if label.is_visible_in_tree():
 			record_labels.append(label.text.replace("　", " ").strip_edges())
-	check(record_labels == PackedStringArray(["최고 기록", "점수 —", "랭크 —", "클리어 —", "정확도 —"]), "The empty best record shows rank, clear status and accuracy without assigning a result")
+	check(record_labels == PackedStringArray(["최고 기록", "점수 —", "랭크 —", "정확도 —"]), "The empty best record shows score, rank and accuracy without assigning a result")
 	var record_path: String = first.charts[front.selected_chart].path
 	var record_chart: Dictionary = TouchChart.read(record_path).chart
 	var perfect := RhythmSession.new(record_chart)
@@ -140,7 +140,7 @@ func _run() -> void:
 	for run: RhythmSession in [missed, perfect, missed]:
 		front.BestRecords.save_run(record_path, run, front.records_directory)
 	front._show_song_details(front.selected_track)
-	check(front.record_score.text.ends_with(str(perfect.score)) and front.record_accuracy.text.ends_with("100.0%") and front.record_clear.text.ends_with("퍼펙트"), "A higher score replaces a saved result and survives a lower-scoring replay")
+	check(front.record_score.text.ends_with(str(perfect.score)) and front.record_accuracy.text.ends_with("100.0%") and front.record_rank.text.ends_with("S"), "A higher score replaces a saved result and survives a lower-scoring replay")
 	for filename in DirAccess.get_files_at(front.records_directory):
 		DirAccess.remove_absolute(front.records_directory.path_join(filename))
 	DirAccess.remove_absolute(front.records_directory)
