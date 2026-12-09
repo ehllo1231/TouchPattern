@@ -26,12 +26,17 @@ static func box(color: Color, radius: int = 12, border: Color = Color.TRANSPAREN
 	return style
 
 
+static func game_font(weight: int = 450, spacing: int = 0) -> FontVariation:
+	var font := FontVariation.new()
+	font.base_font = preload("res://assets/fonts/NotoSansKR.ttf")
+	font.variation_opentype = {TextServerManager.get_primary_interface().name_to_tag("wght"): float(weight)}
+	font.spacing_glyph = spacing
+	return font
+
+
 static func make_theme() -> Theme:
 	var result := Theme.new()
-	var font := FontVariation.new()
-	font.base_font = load("res://assets/fonts/NotoSansKR.ttf")
-	font.variation_opentype = {TextServerManager.get_primary_interface().name_to_tag("wght"): 450.0}
-	result.default_font = font
+	result.default_font = game_font()
 	result.default_font_size = 14
 	result.set_color("font_color", "Label", TEXT)
 	result.set_color("font_color", "Button", TEXT)

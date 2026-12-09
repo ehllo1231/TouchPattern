@@ -2,6 +2,7 @@ shader_type canvas_item;
 render_mode unshaded;
 
 uniform vec2 view_size = vec2(540.0, 960.0);
+uniform vec4 record_bounds;
 uniform bool is_default = false;
 varying vec4 tint;
 
@@ -23,5 +24,9 @@ void fragment() {
 	float caption = smoothstep(0.26, 0.44, UV.y) * (1.0 - smoothstep(0.52, 0.71, UV.y));
 	caption *= 1.0 - smoothstep(0.46, 0.90, UV.x);
 	float shade = max(caption * 0.55, smoothstep(0.44, 0.75, UV.y) * 0.29);
+	vec2 outside_record = max(max(record_bounds.xy - UV, UV - record_bounds.zw), vec2(0.0));
+	float feather = 0.09 * min(view_size.x, view_size.y);
+	float record_shade = 1.0 - smoothstep(0.0, feather, length(outside_record * view_size));
+	shade = max(shade, record_shade * 0.65);
 	COLOR = vec4(base * (is_default ? 1.0 : 1.0 - shade), 1.0) * tint;
 }

@@ -111,6 +111,8 @@ func _run() -> void:
 		var sky_rect := front.title_art.get_global_rect()
 		check(sky_rect.position.is_equal_approx(Vector2.ZERO) and sky_rect.size.is_equal_approx(dimensions), "Title sky fills %dx%d" % [dimensions.x, dimensions.y])
 		check(front.back_button.size.y * front.stage.scale.y >= 44.0, "Navigation remains touchable at %dx%d" % [dimensions.x, dimensions.y])
+		var heading := front.library_heading.get_global_rect()
+		check(front.library_heading.text == "SONG SELECT" and bounds.encloses(heading) and is_equal_approx(heading.get_center().x, dimensions.x * 0.5) and not heading.intersects(front.back_button.get_global_rect()), "The song select heading stays centered and clear of Back at %dx%d" % [dimensions.x, dimensions.y])
 	front.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	await process_frame
 	await touch(front.title_touch, Vector2(8, 8))
@@ -120,17 +122,17 @@ func _run() -> void:
 	check(not front.title_music.playing, "Leaving the title stops its music")
 	var first: Dictionary = front.tracks[front.selected_track]
 	front._set_title_text(front.song_title_label, "해가 지는 게 아쉬웠는데")
-	check(front.song_title_label.get_line_count() <= 2, "The Korean song title fits the two-line song information area")
+	check(front.song_title_label.get_line_count() == 1, "The Korean song title fits without leaving its final syllable on a line by itself")
 	front._set_title_text(front.song_title_label, str(first.title))
 	check(front.song_meta_label.text.contains("%d BPM" % roundi(first.bpm)) and front.song_meta_label.text.contains(":"), "The dial's info shows a whole BPM and a minutes:seconds duration")
 	check(front.cover.texture != null and front.cover.texture.resource_path == first.cover_path, "Opening the dial loads the initial selection's background")
 	front.records_directory = OS.get_temp_dir().path_join("rinner-record-test-%d" % Time.get_ticks_usec())
 	front._show_song_details(front.selected_track)
 	var record_labels := PackedStringArray()
-	for label: Label in front.best_record.get_children():
+	for label: Label in front.best_record.find_children("*", "Label", true, false):
 		if label.is_visible_in_tree():
-			record_labels.append(label.text.replace("　", " ").strip_edges())
-	check(record_labels == PackedStringArray(["최고 기록", "점수 —", "랭크 —", "정확도 —"]), "The empty best record shows score, rank and accuracy without assigning a result")
+			record_labels.append(label.text)
+	check(record_labels == PackedStringArray(["BEST RECORD", "SCORE", "—", "RANK", "—", "ACCURACY", "—"]), "The empty best record shows its English labels and no assigned result")
 	var record_path: String = first.charts[front.selected_chart].path
 	var record_chart: Dictionary = TouchChart.read(record_path).chart
 	var perfect := RhythmSession.new(record_chart)
@@ -140,7 +142,7 @@ func _run() -> void:
 	for run: RhythmSession in [missed, perfect, missed]:
 		front.BestRecords.save_run(record_path, run, front.records_directory)
 	front._show_song_details(front.selected_track)
-	check(front.record_score.text.ends_with(str(perfect.score)) and front.record_accuracy.text.ends_with("100.0%") and front.record_rank.text.ends_with("S"), "A higher score replaces a saved result and survives a lower-scoring replay")
+	check(front.record_score.text == str(perfect.score) and front.record_accuracy.text == "100.0%" and front.record_rank.text == "S", "A higher score replaces a saved result and survives a lower-scoring replay")
 	for filename in DirAccess.get_files_at(front.records_directory):
 		DirAccess.remove_absolute(front.records_directory.path_join(filename))
 	DirAccess.remove_absolute(front.records_directory)

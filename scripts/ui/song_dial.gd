@@ -11,7 +11,6 @@ const DRAG_SLOP := 8.0
 const MAX_TAP_MS := 500
 const NO_POINTER := -2
 const MOUSE_POINTER := -1
-const TITLE_FONT := preload("res://assets/fonts/NotoSansKR.ttf")
 const CHART_COLORS := [GameGrid.TEAL, GameGrid.VIOLET, GuiLayout.TWO_BEAT_LIGHT, AppStyle.RED]
 const CHARTS_PER_PAGE := 4
 const BAR_TARGET := -1
@@ -24,7 +23,7 @@ var _selected_charts := PackedInt32Array()
 var _first_charts := PackedInt32Array()
 var _max_chart_count := 0
 var _labels: Array[Label] = []
-var _level_font := FontVariation.new()
+var _level_font := AppStyle.game_font(500)
 # A continuous, unwrapped slot lets a gesture cross the last song without jumping.
 var _phase := 0.0
 var _destination := 0
@@ -42,12 +41,7 @@ func _ready() -> void:
 	focus_mode = Control.FOCUS_ALL
 	clip_contents = true
 	accessibility_description = "위아래로 곡 선택, 좌우 또는 다이아몬드로 채보 선택, 선택한 곡명을 눌러 열기"
-	var font := FontVariation.new()
-	font.base_font = TITLE_FONT
-	var weight_tag := TextServerManager.get_primary_interface().name_to_tag("wght")
-	font.variation_opentype = {weight_tag: 480}
-	_level_font.base_font = TITLE_FONT
-	_level_font.variation_opentype = {weight_tag: 650}
+	var font := AppStyle.game_font(400, 1)
 	for slot in MAX_VISIBLE:
 		var label := Label.new()
 		label.add_theme_font_override("font", font)
