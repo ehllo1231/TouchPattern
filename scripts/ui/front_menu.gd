@@ -185,6 +185,8 @@ func _build_library() -> void:
 func _build_library_header() -> void:
 	library_header.size = Vector2(350, 80)
 	library_header.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	library_header.color = dial.NEUTRAL
+	dial.accent_color_changed.connect(library_header.set_color)
 	var accents := ShaderMaterial.new()
 	accents.shader = preload("res://scripts/ui/song_select_header.gdshader")
 	accents.set_shader_parameter("rect_size", library_header.size)

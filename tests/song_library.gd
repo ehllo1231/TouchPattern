@@ -59,6 +59,7 @@ func check_difficulty_fade(front: FrontMenu, song: int) -> void:
 	dial._color_change.custom_step(0.30)
 	var halfway := dial._starlight.color
 	check(halfway.is_equal_approx(GameGrid.TEAL.lerp(GameGrid.VIOLET, 0.5)), "The difficulty fade reaches its midpoint at 300 ms")
+	check(front.library_header.color.is_equal_approx(halfway), "The header accents follow the dial through the fade")
 	check(dial._starlight.get_rect() == star_rect, "Changing difficulty leaves the star's position and size fixed at mid-fade")
 	for panel in dial._panels:
 		var tint: Color = panel.material.get_shader_parameter("accent_color")
@@ -67,6 +68,7 @@ func check_difficulty_fade(front: FrontMenu, song: int) -> void:
 	check(dial._starlight.color.is_equal_approx(halfway), "Reversing a difficulty fade continues from the visible hue")
 	dial._color_change.custom_step(0.60)
 	check(dial._starlight.color.is_equal_approx(GameGrid.TEAL) and dial._starlight.get_rect() == star_rect, "The star reaches teal in 600 ms with its original bounds")
+	check(front.library_header.color.is_equal_approx(GameGrid.TEAL), "Reversing the fade returns the header accents to teal")
 
 
 func remove_tree(directory: String) -> void:

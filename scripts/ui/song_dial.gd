@@ -4,6 +4,7 @@ signal selection_changed(index: int)
 signal settled(index: int)
 signal activated(index: int)
 signal chart_changed(song_index: int, chart_index: int)
+signal accent_color_changed(color: Color)
 
 const MAX_VISIBLE := 5
 const SLOT_ANGLE := 0.325
@@ -324,6 +325,7 @@ func _tint_dial(color: Color) -> void:
 	_starlight.color = color
 	for panel in _panels:
 		panel.material.set_shader_parameter("accent_color", color)
+	accent_color_changed.emit(color)
 	queue_redraw()
 
 
