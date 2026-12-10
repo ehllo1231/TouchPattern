@@ -32,6 +32,7 @@ var previous_cover := TextureRect.new()
 var stage := Control.new()
 var title_view := Control.new()
 var library_view := Control.new()
+var library_header := ColorRect.new()
 var title_touch := Button.new()
 var back_button := Button.new()
 var gui_layout_path := GuiLayout.PATH
@@ -151,6 +152,7 @@ func _build_library() -> void:
 	_build_back(library_view, back_button)
 	back_button.tooltip_text = "타이틀로"
 	back_button.accessibility_name = "타이틀로 돌아가기"
+	_build_library_header()
 	_build_song_info()
 	_build_best_record()
 	library_view.add_child(dial)
@@ -178,6 +180,24 @@ func _build_library() -> void:
 	dial.settled.connect(_on_dial_settled)
 	dial.activated.connect(_play_track)
 	_show_song_details(dial.selected)
+
+
+func _build_library_header() -> void:
+	library_header.size = Vector2(350, 80)
+	library_header.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var accents := ShaderMaterial.new()
+	accents.shader = preload("res://scripts/ui/song_select_header.gdshader")
+	accents.set_shader_parameter("rect_size", library_header.size)
+	library_header.material = accents
+	library_view.add_child(library_header)
+	var brand := _label(library_header, "RINNER", &"SelectBrand", Color("fbf9ff"))
+	brand.position.y = 19
+	brand.size = Vector2(library_header.size.x, 30)
+	_shadow_caption(brand)
+	var caption := _label(library_header, "SONG SELECT", &"SelectCaption", Color("f3f1fa"))
+	caption.position.y = 47
+	caption.size = Vector2(library_header.size.x, 22)
+	_shadow_caption(caption)
 
 
 func _build_best_record() -> void:
@@ -396,6 +416,8 @@ func _set_info_type(compact: bool) -> void:
 	_set_label_style(&"RecordCaption", 18 if compact else 13, 465 if compact else 345, 1)
 	_set_label_style(&"RecordValue", 19 if compact else 15, 560 if compact else 510, 0)
 	_set_label_style(&"SongMetadata", 18 if compact else 15, 455 if compact else 335, 1 if compact else 2)
+	_set_label_style(&"SelectBrand", 20 if compact else 17, 350 if compact else 320, 10 if compact else 11)
+	_set_label_style(&"SelectCaption", 15 if compact else 9, 430 if compact else 365, 3 if compact else 5)
 
 
 func _set_label_style(style: StringName, font_size: int, weight: int, spacing: int) -> void:
@@ -420,6 +442,7 @@ func _layout_ui() -> void:
 	if (pixel_scale < 0.8) != _compact_info_type:
 		_set_info_type(pixel_scale < 0.8)
 	back_button.position = -stage.position / factor + Vector2(0, 6)
+	library_header.position = Vector2((DESIGN_SIZE.x - library_header.size.x) * 0.5, -stage.position.y / factor)
 	# Fill the letterbox with the sky while keeping the illustration at design scale.
 	title_art.position = -stage.position / factor
 	title_art.size = size / factor
