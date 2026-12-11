@@ -450,10 +450,9 @@ func _layout_ui() -> void:
 	title_art.size = size / factor
 	title_material.set_shader_parameter("title_extent", title_art.size / DESIGN_SIZE)
 	var view_size := size.max(Vector2.ONE)
-	var stage_y := Vector2(stage.position.y, DESIGN_SIZE.y * factor) / view_size.y
 	for image: TextureRect in [cover, previous_cover]:
 		image.material.set_shader_parameter("view_size", view_size)
-		image.material.set_shader_parameter("stage_y", stage_y)
+		image.material.set_shader_parameter("stage_size", DESIGN_SIZE * factor)
 
 
 func show_library(animated: bool = true) -> void:
