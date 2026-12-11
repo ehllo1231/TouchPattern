@@ -29,15 +29,35 @@ func _rect(effect: Dictionary) -> Rect2:
 	return Rect2(_x(effect.start_beat), ROW.position.y, (effect.end_beat - effect.start_beat) * PX, ROW.size.y)
 
 
+func _ruler_text(beat: int) -> String:
+	return "%d  ·  %s" % [beat, song_time.ruler_time(beat)]
+
+
+func _ruler_text_rect(beat: int, label: String) -> Rect2:
+	var width := get_theme_default_font().get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
+	var rect := Rect2(_x(beat) + 2, 6, width, 20)
+	return rect if rect.position.x >= 0 and rect.end.x <= size.x else Rect2()
+
+
+func _seek_beat_at(point: Vector2) -> float:
+	var beat := first + (point.x - LEFT) / PX
+	if point.y < 26 and song_time != null and not song_time.chart.is_empty():
+		var major := floori(beat / 4) * 4
+		if major >= 0 and _ruler_text_rect(major, _ruler_text(major)).has_point(point):
+			return float(major)
+	return maxf(0, snappedf(beat, 0.25))
+
+
 func _draw() -> void:
 	var font := get_theme_default_font()
 	for beat in range(floori(first), ceili(first + size.x / PX) + 1):
 		var x := _x(beat)
 		draw_line(Vector2(x, 26), Vector2(x, 115), AppStyle.LINE)
 		if beat % 4 == 0 and song_time != null and not song_time.chart.is_empty():
-			var label := "%d  ·  %s" % [beat, song_time.ruler_time(beat)]
-			if x + 2 >= 0 and x + 2 + font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x <= size.x:
-				draw_string(font, Vector2(x + 2, 22), label, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, AppStyle.MUTED)
+			var label := _ruler_text(beat)
+			var rect := _ruler_text_rect(beat, label)
+			if rect.has_area():
+				draw_string(font, Vector2(rect.position.x, 22), label, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, AppStyle.MUTED)
 	var effects: Array = chart.get("effects", [])
 	for index in effects.size():
 		if index != selected:
@@ -83,7 +103,7 @@ func _gui_input(event: InputEvent) -> void:
 					if minf(left, right) <= 7:
 						drag_key = "start_beat" if left < right else "end_beat"
 					return
-			seek_requested.emit(maxf(0, snappedf(first + (event.position.x - LEFT) / PX, 0.25)))
+			seek_requested.emit(_seek_beat_at(event.position))
 		else:
 			drag_key = ""
 		accept_event()

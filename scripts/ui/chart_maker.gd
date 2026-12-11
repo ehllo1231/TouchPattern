@@ -1136,7 +1136,7 @@ func _preview_effects_at(beat: float) -> void:
 
 func _refresh_preview_transport() -> void:
 	preview_transport_button.icon = PAUSE_ICON if clock.running else PLAY_ICON
-	var action := "선택한 구간 재생" if not effects.visible else "여기부터 재생"
+	var action := "선택한 패턴의 시범부터 듣기" if not effects.visible else "여기부터 재생"
 	if clock.running:
 		action = "일시정지"
 	elif _preview_paused:

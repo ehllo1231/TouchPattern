@@ -15,6 +15,7 @@ const SETTINGS_Y := 0.897
 const RESUME_TARGET := Vector2(170, 181)
 const SECONDARY_TARGET := Vector2(110, 124)
 const SETTINGS_TARGET := Vector2(76, 76)
+const FOCUS_SECTOR_SLOPE := 1.43 # tan(55 degrees) from the pressed direction
 
 var actions := Control.new()
 var settings_view := Control.new()
@@ -161,14 +162,20 @@ func _update_focus_neighbors(moved_icons: bool) -> void:
 			var direction: Vector2 = [Vector2.LEFT, Vector2.UP, Vector2.RIGHT, Vector2.DOWN][side]
 			var nearest := button
 			var best_score := INF
+			var nearest_in_sector := false
 			for other: ActionButton in centers:
 				var delta: Vector2 = centers[other] - centers[button]
 				var forward := delta.dot(direction)
-				if forward <= 2.0:
+				var sideways := absf(delta.cross(direction))
+				# A few pixels of staggering do not make a whole row a vertical neighbor.
+				if forward <= maxf(2.0, sideways * 0.12):
 					continue
-				# Prefer a nearby target along the key's axis over one far to the side.
-				var score := delta.length_squared() / forward + absf(delta.cross(direction))
-				if score < best_score:
+				var in_sector := sideways <= forward * FOCUS_SECTOR_SLOPE
+				# Search nearby icons in the key's sector before considering more oblique ones.
+				# A distant perfectly centered control must not win over the intervening row.
+				var score := delta.length() + sideways * 0.5
+				if (in_sector and not nearest_in_sector) or (in_sector == nearest_in_sector and score < best_score):
+					nearest_in_sector = in_sector
 					best_score = score
 					nearest = other
 			# Point at self at an outer edge so Godot cannot use the old Button rect to wrap.

@@ -22,6 +22,17 @@ func run() -> void:
 	check(not maker.chart.has("effects") and not maker.effects.visible, "An existing chart opens on the ordinary note tab")
 	maker.tabs.current_tab = 1
 	var panel := maker.effects
+	await process_frame
+	for beat in [12, 24]:
+		var click_text := InputEventMouseButton.new()
+		click_text.button_index = MOUSE_BUTTON_LEFT
+		click_text.pressed = true
+		click_text.position = Vector2(panel.track._x(beat + 1.5), 18)
+		panel.track._gui_input(click_text)
+		check(panel.track.cursor == beat, "Clicking the timestamp seeks to its labeled beat")
+		click_text.position.y = 34
+		panel.track._gui_input(click_text)
+		check(panel.track.cursor == beat + 1.5, "The grid below the same timestamp allows fractional seeks")
 	panel.seek_requested.emit(8.0)
 	panel._add()
 	panel.end.value = 16
