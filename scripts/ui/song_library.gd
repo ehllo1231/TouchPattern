@@ -3,6 +3,9 @@ extends RefCounted
 
 const ROOT := "res://Songs"
 const DEFAULT_COVER := "res://assets/ui/song_cover_default.svg"
+const BUNDLED_HIGHLIGHTS := preload("res://assets/charts/song_highlights.json")
+const PREVIEW_LENGTH := 15.0
+const PREVIEW_LEAD_IN := 2.0
 
 
 static func cover_path(directory: String) -> String:
@@ -65,8 +68,11 @@ static func tracks(directory: String = ROOT) -> Array[Dictionary]:
 			return a_default if a_default != b_default else a.naturalnocasecmp_to(b) < 0
 		)
 		var charts: Array[Dictionary] = []
+		var highlights: Dictionary = {}
 		for path: String in paths:
-			charts.append(track(path, audio_lengths))
+			charts.append(_read_track(path, audio_lengths, highlights))
+		for chart in charts:
+			_set_preview_range(chart, highlights)
 		var representative: Dictionary = charts[0]
 		for chart in charts:
 			if str(chart.error).is_empty():
@@ -82,6 +88,13 @@ static func tracks(directory: String = ROOT) -> Array[Dictionary]:
 
 
 static func track(path: String, audio_lengths: Dictionary = {}) -> Dictionary:
+	var highlights: Dictionary = {}
+	var info := _read_track(path, audio_lengths, highlights)
+	_set_preview_range(info, highlights)
+	return info
+
+
+static func _read_track(path: String, audio_lengths: Dictionary, highlights: Dictionary) -> Dictionary:
 	var result := TouchChart.read(path)
 	var name := path.get_file().get_basename()
 	var info := {"path": path, "title": name, "name": name, "cover_path": cover_path(path.get_base_dir()), "error": str(result.error)}
@@ -89,7 +102,7 @@ static func track(path: String, audio_lengths: Dictionary = {}) -> Dictionary:
 		return info
 	var chart: Dictionary = result.chart
 	info.title = str(chart.title)
-	var audio_path := TouchChart.audio_path(chart, path)
+	var audio_path := ProjectSettings.localize_path(TouchChart.audio_path(chart, path))
 	if not audio_lengths.has(audio_path):
 		var audio := TouchChart.load_audio(audio_path)
 		audio_lengths[audio_path] = audio.get_length() if audio != null else -1.0
@@ -104,7 +117,46 @@ static func track(path: String, audio_lengths: Dictionary = {}) -> Dictionary:
 		info.difficulty_level = int(level)
 	info.artist = str(chart.get("artist", ""))
 	info.bpm = float(chart.bpm)
+	info.audio_path = audio_path
 	info.duration = TouchChart.audio_end_seconds(chart, float(audio_lengths[audio_path]))
+	var explicit: Variant = chart.get("highlight_seconds")
+	var existing: Dictionary = highlights.get(audio_path, {})
+	if (explicit is float or explicit is int) and is_finite(explicit) and explicit >= 0 and not existing.get("authored", false):
+		highlights[audio_path] = {"onset": explicit, "authored": true}
+	elif existing.is_empty():
+		var onset: Variant = BUNDLED_HIGHLIGHTS.data.get(audio_path)
+		if onset == null:
+			onset = _estimate_highlight(chart, info.duration)
+		highlights[audio_path] = {"onset": onset, "authored": false}
 	info.phrases = chart.phrases.size()
 	info.notes = notes
 	return info
+
+
+static func _estimate_highlight(chart: Dictionary, duration: float) -> float:
+	# Consider playable phrase starts in the body of the song. For an unfinished
+	# chart with only an intro, use a downbeat about a third into the recording.
+	var first_beat := TouchChart.seconds_to_beat(chart, duration * 0.15)
+	var last_beat := TouchChart.seconds_to_beat(chart, duration - PREVIEW_LENGTH + PREVIEW_LEAD_IN)
+	var preferred := TouchChart.seconds_to_beat(chart, duration * 0.35)
+	var best_beat := floorf(preferred / 4.0) * 4.0
+	var best_density := 0.0
+	for phrase: Dictionary in chart.phrases:
+		var beat := float(phrase.show_beat)
+		if beat < first_beat or beat > last_beat:
+			continue
+		var density := TouchChart.playable_notes(phrase).size() / float(phrase.length_beats)
+		if density > best_density or (density == best_density and density > 0 and absf(beat - preferred) < absf(best_beat - preferred)):
+			best_density = density
+			best_beat = beat
+	return TouchChart.beat_to_seconds(chart, best_beat)
+
+
+static func _set_preview_range(info: Dictionary, highlights: Dictionary) -> void:
+	if not info.has("audio_path"):
+		return
+	var duration := float(info.duration)
+	var onset := float(highlights[info.audio_path].onset)
+	var start := clampf(onset - PREVIEW_LEAD_IN, 0.0, maxf(0.0, duration - PREVIEW_LENGTH))
+	info.preview_start_seconds = start
+	info.preview_end_seconds = minf(start + PREVIEW_LENGTH, duration)

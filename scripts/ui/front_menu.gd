@@ -41,6 +41,7 @@ var gui_layout_path := GuiLayout.PATH
 var title_material := ShaderMaterial.new()
 var title_art := TextureRect.new()
 var title_music := AudioStreamPlayer.new()
+var song_preview := preload("res://scripts/ui/song_preview.gd").new()
 var title_music_enabled := true
 var _sky_intro: Tween
 var _sky_intro_seconds := 9.0
@@ -48,6 +49,7 @@ var start_in_library := false
 var return_chart_path := ""
 var selected_track := -1
 var selected_chart := -1
+var _settled_song := -1
 var _switching := false
 var _transition: Tween
 var _cover_fade: Tween
@@ -80,6 +82,7 @@ func _ready() -> void:
 		entry["charts"] = charts
 		tracks.append(entry)
 	_build_title()
+	add_child(song_preview)
 	_build_library()
 	library_view.hide()
 	# The title's entire viewport is a touch target, including tall/wide margins.
@@ -179,6 +182,7 @@ func _build_library() -> void:
 		dial.select_index(restore_index, false)
 	dial.selection_changed.connect(_show_song_details)
 	dial.chart_changed.connect(_show_song_details)
+	dial.drag_started.connect(_stop_song_preview)
 	dial.settled.connect(_on_dial_settled)
 	dial.activated.connect(_play_track)
 	_show_song_details(dial.selected)
@@ -216,12 +220,16 @@ func _build_best_record() -> void:
 	var heading := _label(header, "BEST RECORD", &"RecordHeading", Color("f3f3fa"))
 	heading.text_overrun_behavior = TextServer.OVERRUN_NO_TRIMMING
 	_shadow_caption(heading)
-	var rule := ColorRect.new()
+	var rule := Panel.new()
 	rule.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	rule.custom_minimum_size.y = 1.2
+	rule.custom_minimum_size.y = 2.4
 	rule.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	rule.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	rule.color = Color("a6c9d2bd")
+	var light := StyleBoxFlat.new()
+	light.bg_color = Color("a6c9d2bd")
+	light.shadow_color = Color("65eee077")
+	light.shadow_size = 4
+	rule.add_theme_stylebox_override("panel", light)
 	header.add_child(rule)
 	var rows := GridContainer.new()
 	rows.columns = 2
@@ -241,7 +249,7 @@ func _add_record_value(rows: GridContainer, caption: String) -> Label:
 	_shadow_caption(label)
 	var value := _label(rows, "—", &"RecordValue", Color("f4f6fd"))
 	value.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	value.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	value.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_shadow_caption(value)
 	return value
 
@@ -262,7 +270,9 @@ func _build_cover_layer() -> void:
 	cover_layer.hide()
 
 
-func _show_song_details(index: int, _chart: int = -1) -> void:
+func _show_song_details(index: int, changed_chart: int = -1) -> void:
+	if index != selected_track:
+		_stop_song_preview()
 	selected_track = index
 	selected_chart = dial.chart_index(index)
 	best_record.visible = selected_chart >= 0
@@ -277,6 +287,8 @@ func _show_song_details(index: int, _chart: int = -1) -> void:
 		song_meta_label.text = str(song.error)
 		return
 	var chart: Dictionary = song.charts[selected_chart]
+	if changed_chart >= 0 and _settled_song == index and song_preview.audio_path != chart.audio_path:
+		_play_song_preview(index)
 	var record := BestRecords.read_record(chart.path, records_directory)
 	record_score.text = str(record.score) if not record.is_empty() else "—"
 	record_rank.text = BestRecords.rank_for(record.accuracy) if not record.is_empty() else "—"
@@ -289,6 +301,21 @@ func _show_song_details(index: int, _chart: int = -1) -> void:
 func _on_dial_settled(index: int) -> void:
 	if screen == "songs" and not _switching:
 		_request_cover(index)
+		_play_song_preview(index)
+
+
+func _play_song_preview(index: int) -> void:
+	_settled_song = index
+	var chart_index := dial.chart_index(index)
+	if chart_index < 0:
+		return
+	var chart: Dictionary = tracks[index].charts[chart_index]
+	song_preview.play_song(chart.audio_path, chart.preview_start_seconds, chart.preview_end_seconds)
+
+
+func _stop_song_preview() -> void:
+	_settled_song = -1
+	song_preview.stop()
 
 
 func _request_cover(index: int, animated: bool = true) -> void:
@@ -500,6 +527,8 @@ func _switch_screen(target: String, animated: bool) -> void:
 	_switching = true
 	if screen == "title":
 		title_music.stop()
+	else:
+		_stop_song_preview()
 	title_touch.disabled = true
 	dial.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	dial.focus_mode = Control.FOCUS_NONE
@@ -526,6 +555,7 @@ func _switch_screen(target: String, animated: bool) -> void:
 			dial.focus_mode = Control.FOCUS_ALL
 			if not tracks.is_empty():
 				dial.grab_focus()
+				_play_song_preview(dial.selected)
 	if not animated:
 		swap.call()
 		previous.modulate.a = 1.0
@@ -551,6 +581,7 @@ func _play_track(index: int) -> void:
 	if chart < 0:
 		return
 	_switching = true
+	_stop_song_preview()
 	play_requested.emit(str(tracks[index].charts[chart].path))
 
 

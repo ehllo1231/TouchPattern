@@ -1,6 +1,7 @@
 extends Control
 
 signal selection_changed(index: int)
+signal drag_started
 signal settled(index: int)
 signal activated(index: int)
 signal chart_changed(song_index: int, chart_index: int)
@@ -429,8 +430,9 @@ func _begin_pointer(pointer: int, point: Vector2) -> void:
 func _move_pointer(pointer: int, point: Vector2) -> void:
 	if _pointer != pointer:
 		return
-	if point.distance_to(_press_position) > DRAG_SLOP:
+	if not _dragged and point.distance_to(_press_position) > DRAG_SLOP:
 		_dragged = true
+		drag_started.emit()
 	if _dragged and _titles.size() > 1:
 		var pitch := maxf(1.0, size.y * RADIUS_RATIO * sin(SLOT_ANGLE))
 		_set_phase(_press_phase + (_press_position.y - point.y) / pitch)
@@ -487,6 +489,7 @@ func _notification(what: int) -> void:
 		if _pointer != NO_POINTER and (what == NOTIFICATION_APPLICATION_FOCUS_OUT or not is_visible_in_tree()):
 			_pointer = NO_POINTER
 			_set_phase(float(_destination))
+			settled.emit(selected)
 	if what == NOTIFICATION_ACCESSIBILITY_UPDATE and selected >= 0:
 		var id := get_accessibility_element()
 		DisplayServer.accessibility_update_set_role(id, DisplayServer.ROLE_SPIN_BUTTON)

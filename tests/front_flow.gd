@@ -72,6 +72,7 @@ func swipe_songs(front: FrontMenu) -> void:
 		Input.parse_input_event(drag)
 		await process_frame
 	var release := InputEventScreenTouch.new()
+	check(front.song_preview.audio_path.is_empty(), "Dragging silences the previous preview before another song settles")
 	release.position = transform * (center - Vector2(0, 75))
 	Input.parse_input_event(release)
 	await create_timer(0.45).timeout
@@ -125,6 +126,7 @@ func _run() -> void:
 	check(front.screen == "songs" and front.library_view.visible and not front.title_touch.visible and front.dial.selected >= 0, "A touch away from the logo opens the song selection without also launching gameplay")
 	check(not front.title_music.playing, "Leaving the title stops its music")
 	var first: Dictionary = front.tracks[front.selected_track]
+	check(front.song_preview.audio_path == first.audio_path and front.song_preview.clock.player.playing, "Entering song select starts the first song's preview")
 	var original_title_box := front.song_title_label.get_global_rect()
 	var original_meta_origin := front.song_meta_label.global_position
 	front._set_title_text(front.song_title_label, "The Descent Loop")
@@ -157,7 +159,7 @@ func _run() -> void:
 	check(front.record_score.text == str(perfect.score) and front.record_accuracy.text == "100.0%" and front.record_rank.text == "S", "A higher score replaces a saved result and survives a lower-scoring replay")
 	await process_frame
 	for value: Label in [front.record_rank, front.record_score, front.record_accuracy]:
-		check(value.horizontal_alignment == HORIZONTAL_ALIGNMENT_LEFT and value.global_position.x == front.record_rank.global_position.x, "Record values start at the same left edge")
+		check(value.horizontal_alignment == HORIZONTAL_ALIGNMENT_RIGHT and is_equal_approx(value.get_global_rect().end.x, front.best_record.get_global_rect().end.x), "Record values end at the right edge of the panel")
 	for filename in DirAccess.get_files_at(front.records_directory):
 		DirAccess.remove_absolute(front.records_directory.path_join(filename))
 	DirAccess.remove_absolute(front.records_directory)
@@ -170,9 +172,11 @@ func _run() -> void:
 	await create_timer(0.45).timeout
 	check(app.current_view == front and front.selected_track == 1 and front.dial.selected == 1 and front.song_title_label.text.replace("\n", " ") == front.tracks[1].title, "Tapping a neighbor selects it and updates the title without launching")
 	check(front.cover.texture != null and front.cover.texture.resource_path == front.tracks[1].cover_path, "Settling on another song updates its background")
+	check(front.song_preview.audio_path == front.tracks[1].audio_path, "Settling on a neighboring song replaces the music")
 	await swipe_songs(front)
 	check(app.current_view == front and front.selected_track > 1 and front.screen == "songs", "Dragging a song bar rotates the dial without launching on release")
 	app._notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)
+	check(front.song_preview.audio_path.is_empty(), "Leaving song select cancels its music immediately")
 	await create_timer(0.42).timeout
 	check(front.screen == "title", "Android Back returns from the song dial to the title")
 	await key(KEY_ENTER)
@@ -202,6 +206,7 @@ func _run() -> void:
 	check(app.current_view is FrontMenu and not is_instance_valid(player), "Returning to song selection frees the player and its audio")
 	front = app.current_view as FrontMenu
 	check(front.screen == "songs" and not front.title_music.playing and not front._switching and front.tracks.size() == discovered.size() and front.selected_track == song_index(front, "The Descent Loop"), "Returning from play restores the current song on the reloaded dial")
+	check(front.song_preview.audio_path == bundled.audio_path and front.song_preview.clock.player.playing, "Returning from play starts the restored song's preview")
 	await key(KEY_ESCAPE)
 	check(front.screen == "title" and front.title_music.playing, "Escape returns to the title and restarts its music")
 	await key(KEY_ENTER)
@@ -266,8 +271,14 @@ func _run() -> void:
 		check(badge.has_area() and not front.dial.bar_rect(yoake).intersects(badge) and Rect2(Vector2.ZERO, front.dial.size).encloses(badge), "The difficulty target fits beside the playable song bar at %dx%d" % [dimensions.x, dimensions.y])
 	front.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	await process_frame
+	var playing_excerpt := front.song_preview.clock.player.get_stream_playback()
+	# A difficulty may end its chart early while still sharing the same recording.
+	var original_preview_end: float = hard.preview_end_seconds
+	hard.preview_end_seconds = hard.preview_start_seconds + 5.0
 	await touch(front.dial, front.dial.diamond_rect(yoake).get_center())
 	check(app.current_view == front and front.screen == "songs" and front.selected_track == yoake and front.selected_chart == 1, "Touching the difficulty diamond selects the hard chart without launching")
+	check(front.song_preview.clock.player.get_stream_playback() == playing_excerpt, "Switching difficulty on the same recording continues the current excerpt")
+	hard.preview_end_seconds = original_preview_end
 	await key(KEY_DOWN)
 	await key(KEY_UP)
 	check(front.selected_track == yoake and front.selected_chart == 1, "Returning to a song on the dial restores its chosen chart")
@@ -296,6 +307,7 @@ func _run() -> void:
 	root.add_child(invalid)
 	invalid.size = Vector2(540, 960)
 	invalid.show_library(false)
+	check(invalid.song_preview.audio_path.is_empty(), "An unavailable song produces no preview")
 	check(not invalid.best_record.is_visible_in_tree(), "An unavailable song has no record panel")
 	var launches: Array[String] = []
 	invalid.play_requested.connect(func(path: String) -> void: launches.append(path))
