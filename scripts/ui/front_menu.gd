@@ -187,7 +187,7 @@ func _build_library() -> void:
 		dial.select_index(restore_index, false)
 	dial.selection_changed.connect(_show_song_details)
 	dial.chart_changed.connect(_show_song_details)
-	dial.drag_started.connect(_stop_song_preview)
+	dial.dragged_off_selection.connect(_stop_song_preview)
 	dial.settled.connect(_on_dial_settled)
 	dial.activated.connect(_play_track)
 	_show_song_details(dial.selected)

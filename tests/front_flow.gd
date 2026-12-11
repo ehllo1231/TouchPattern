@@ -56,26 +56,34 @@ func select_song(front: FrontMenu, title: String) -> void:
 	await process_frame
 
 
-func swipe_songs(front: FrontMenu) -> void:
+func drag_song_bar(front: FrontMenu, offsets: Array[int], stays_on_song: bool) -> void:
 	var dial := front.dial
 	var transform := dial.get_global_transform_with_canvas()
 	var center := dial.bar_rect(dial.selected).get_center()
+	var playback := front.song_preview.clock.player.get_stream_playback()
 	var press := InputEventScreenTouch.new()
 	press.position = transform * center
 	press.pressed = true
 	Input.parse_input_event(press)
 	await process_frame
-	for step in range(1, 6):
+	var last_offset := 0
+	for offset in offsets:
 		var drag := InputEventScreenDrag.new()
-		drag.position = transform * (center - Vector2(0, step * 15))
-		drag.relative = transform.basis_xform(Vector2(0, -15))
+		drag.position = transform * (center + Vector2(0, offset))
+		drag.relative = transform.basis_xform(Vector2(0, offset - last_offset))
+		last_offset = offset
 		Input.parse_input_event(drag)
 		await process_frame
+		if stays_on_song:
+			check(playback != null and front.song_preview.clock.player.get_stream_playback() == playback, "Small drags within a song keep its current preview playing")
+	if not stays_on_song:
+		check(front.song_preview.audio_path.is_empty(), "Dragging to another song silences the previous preview before release")
 	var release := InputEventScreenTouch.new()
-	check(front.song_preview.audio_path.is_empty(), "Dragging silences the previous preview before another song settles")
-	release.position = transform * (center - Vector2(0, 75))
+	release.position = transform * (center + Vector2(0, last_offset))
 	Input.parse_input_event(release)
-	await create_timer(0.45).timeout
+	await create_timer(0.75 if stays_on_song else 0.45).timeout
+	if stays_on_song:
+		check(front.song_preview.clock.player.get_stream_playback() == playback, "Releasing a small drag does not restart the excerpt after the dwell")
 
 
 func _run() -> void:
@@ -181,7 +189,8 @@ func _run() -> void:
 	check(front.song_preview.audio_path.is_empty(), "Returning to the same song starts a fresh dwell")
 	await create_timer(0.35).timeout
 	check(front.song_preview.audio_path == front.tracks[1].audio_path, "Dwelling starts only the final selection")
-	await swipe_songs(front)
+	await drag_song_bar(front, [-13, 11, 0], true)
+	await drag_song_bar(front, [-15, -30, -45, -60, -75], false)
 	check(app.current_view == front and front.selected_track > 1 and front.screen == "songs", "Dragging a song bar rotates the dial without launching on release")
 	app._notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)
 	check(front.song_preview.audio_path.is_empty(), "Leaving song select cancels its music immediately")

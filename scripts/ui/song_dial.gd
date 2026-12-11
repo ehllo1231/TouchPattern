@@ -1,7 +1,7 @@
 extends Control
 
 signal selection_changed(index: int)
-signal drag_started
+signal dragged_off_selection
 signal settled(index: int)
 signal activated(index: int)
 signal chart_changed(song_index: int, chart_index: int)
@@ -432,10 +432,12 @@ func _move_pointer(pointer: int, point: Vector2) -> void:
 		return
 	if not _dragged and point.distance_to(_press_position) > DRAG_SLOP:
 		_dragged = true
-		drag_started.emit()
 	if _dragged and _titles.size() > 1:
 		var pitch := maxf(1.0, size.y * RADIUS_RATIO * sin(SLOT_ANGLE))
-		_set_phase(_press_phase + (_press_position.y - point.y) / pitch)
+		var next_phase := _press_phase + (_press_position.y - point.y) / pitch
+		if roundi(_phase) == _destination and roundi(next_phase) != _destination:
+			dragged_off_selection.emit()
+		_set_phase(next_phase)
 
 
 func _end_pointer(pointer: int, point: Vector2, canceled: bool) -> void:
