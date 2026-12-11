@@ -126,7 +126,9 @@ func _run() -> void:
 	check(front.screen == "songs" and front.library_view.visible and not front.title_touch.visible and front.dial.selected >= 0, "A touch away from the logo opens the song selection without also launching gameplay")
 	check(not front.title_music.playing, "Leaving the title stops its music")
 	var first: Dictionary = front.tracks[front.selected_track]
-	check(front.song_preview.audio_path == first.audio_path and front.song_preview.clock.player.playing, "Entering song select starts the first song's preview")
+	check(front.song_preview.audio_path.is_empty(), "Entering song select waits silently on the initial song")
+	await create_timer(0.55).timeout
+	check(front.song_preview.audio_path == first.audio_path and front.song_preview.clock.player.playing, "The initial song starts after dwelling on the dial")
 	var original_title_box := front.song_title_label.get_global_rect()
 	var original_meta_origin := front.song_meta_label.global_position
 	front._set_title_text(front.song_title_label, "The Descent Loop")
@@ -172,13 +174,19 @@ func _run() -> void:
 	await create_timer(0.45).timeout
 	check(app.current_view == front and front.selected_track == 1 and front.dial.selected == 1 and front.song_title_label.text.replace("\n", " ") == front.tracks[1].title, "Tapping a neighbor selects it and updates the title without launching")
 	check(front.cover.texture != null and front.cover.texture.resource_path == front.tracks[1].cover_path, "Settling on another song updates its background")
-	check(front.song_preview.audio_path == front.tracks[1].audio_path, "Settling on a neighboring song replaces the music")
+	check(front.song_preview.audio_path.is_empty(), "Song art can settle before the preview is audible")
+	await key(KEY_DOWN)
+	check(front.song_preview.audio_path.is_empty(), "A neighboring song passed during scrolling stays silent")
+	await key(KEY_UP)
+	check(front.song_preview.audio_path.is_empty(), "Returning to the same song starts a fresh dwell")
+	await create_timer(0.35).timeout
+	check(front.song_preview.audio_path == front.tracks[1].audio_path, "Dwelling starts only the final selection")
 	await swipe_songs(front)
 	check(app.current_view == front and front.selected_track > 1 and front.screen == "songs", "Dragging a song bar rotates the dial without launching on release")
 	app._notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)
 	check(front.song_preview.audio_path.is_empty(), "Leaving song select cancels its music immediately")
-	await create_timer(0.42).timeout
-	check(front.screen == "title", "Android Back returns from the song dial to the title")
+	await create_timer(0.60).timeout
+	check(front.screen == "title" and front.song_preview.audio_path.is_empty(), "Android Back cancels the pending preview and returns to the title")
 	await key(KEY_ENTER)
 	await select_song(front, "The Descent Loop")
 	check(app.current_view is PlayerView, "Tapping the selected bar opens a real player")
@@ -206,7 +214,9 @@ func _run() -> void:
 	check(app.current_view is FrontMenu and not is_instance_valid(player), "Returning to song selection frees the player and its audio")
 	front = app.current_view as FrontMenu
 	check(front.screen == "songs" and not front.title_music.playing and not front._switching and front.tracks.size() == discovered.size() and front.selected_track == song_index(front, "The Descent Loop"), "Returning from play restores the current song on the reloaded dial")
-	check(front.song_preview.audio_path == bundled.audio_path and front.song_preview.clock.player.playing, "Returning from play starts the restored song's preview")
+	check(front.song_preview.audio_path.is_empty(), "Returning from play also waits before starting the restored song")
+	await create_timer(0.55).timeout
+	check(front.song_preview.audio_path == bundled.audio_path and front.song_preview.clock.player.playing, "The restored song plays after the dwell")
 	await key(KEY_ESCAPE)
 	check(front.screen == "title" and front.title_music.playing, "Escape returns to the title and restarts its music")
 	await key(KEY_ENTER)
@@ -271,6 +281,10 @@ func _run() -> void:
 		check(badge.has_area() and not front.dial.bar_rect(yoake).intersects(badge) and Rect2(Vector2.ZERO, front.dial.size).encloses(badge), "The difficulty target fits beside the playable song bar at %dx%d" % [dimensions.x, dimensions.y])
 	front.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	await process_frame
+	await touch(front.dial, front.dial.diamond_rect(yoake).get_center())
+	await touch(front.dial, front.dial.diamond_rect(yoake).get_center())
+	check(front.song_preview.audio_path.is_empty(), "Changing difficulty cannot bypass the initial dwell")
+	await create_timer(0.55).timeout
 	var playing_excerpt := front.song_preview.clock.player.get_stream_playback()
 	# A difficulty may end its chart early while still sharing the same recording.
 	var original_preview_end: float = hard.preview_end_seconds

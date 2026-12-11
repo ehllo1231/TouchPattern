@@ -18,6 +18,8 @@ var _finished_seconds := 0.0
 var _paused_seconds := 0.0
 var _audio_end_seconds := 0.0
 var _fade_seconds := 0.0
+var _fade_in_start := 0.0
+var _fade_in_seconds := 0.0
 var _cuts_audio_early := false
 var _normal_volume_db := 0.0
 var _volume_modified := false
@@ -34,15 +36,22 @@ static func output_latency_seconds(driver: String, reported: float, mix_rate: fl
 	return maxf(0.0, reported)
 
 
-func start(stream: AudioStream, from_seconds: float = 0.0, audio_end_seconds: float = -1.0, fade_seconds: float = 0.0) -> void:
-	_restore_volume()
+func start(stream: AudioStream, from_seconds: float = 0.0, audio_end_seconds: float = -1.0,
+		fade_seconds: float = 0.0, fade_in_seconds: float = 0.0) -> void:
+	_audio_end_seconds = clampf(audio_end_seconds if audio_end_seconds >= 0.0 else stream.get_length(), 0.0, stream.get_length())
+	_fade_seconds = minf(maxf(0.0, fade_seconds), _audio_end_seconds)
+	_fade_in_start = maxf(0.0, from_seconds)
+	_fade_in_seconds = maxf(0.0, fade_in_seconds)
+	_cuts_audio_early = _audio_end_seconds < stream.get_length() - 0.000001
+	_play_from(stream, from_seconds)
+
+
+func _play_from(stream: AudioStream, from_seconds: float) -> void:
 	player.stop()
+	_restore_volume()
 	player.stream = stream
 	_normal_volume_db = player.volume_db
 	_origin_seconds = maxf(0.0, from_seconds)
-	_audio_end_seconds = clampf(audio_end_seconds if audio_end_seconds >= 0.0 else stream.get_length(), 0.0, stream.get_length())
-	_fade_seconds = minf(maxf(0.0, fade_seconds), _audio_end_seconds)
-	_cuts_audio_early = _audio_end_seconds < stream.get_length() - 0.000001
 	var reported_latency := AudioServer.get_output_latency()
 	_output_latency = output_latency_seconds(AudioServer.get_driver_name(), reported_latency, AudioServer.get_mix_rate())
 	_unreported_latency = _output_latency - maxf(0.0, reported_latency)
@@ -58,8 +67,8 @@ func start(stream: AudioStream, from_seconds: float = 0.0, audio_end_seconds: fl
 		# audio frame for AudioStreamPlayer to seek to or finish.
 		_begin_silent_tail(_origin_seconds)
 		return
-	player.play(_origin_seconds)
 	_update_fade(_origin_seconds)
+	player.play(_origin_seconds)
 
 
 func seconds() -> float:
@@ -109,10 +118,14 @@ func _begin_silent_tail(at_seconds: float) -> void:
 
 
 func _update_fade(time: float) -> void:
-	if _fade_seconds <= 0.0:
+	if _fade_seconds <= 0.0 and _fade_in_seconds <= 0.0:
 		return
-	var gain := clampf((_audio_end_seconds - time) / _fade_seconds, 0.0, 1.0)
-	player.volume_db = _normal_volume_db + linear_to_db(maxf(0.0001, gain))
+	var gain := 1.0
+	if _fade_in_seconds > 0.0:
+		gain = clampf((time - _fade_in_start) / _fade_in_seconds, 0.0, 1.0)
+	if _fade_seconds > 0.0:
+		gain = minf(gain, clampf((_audio_end_seconds - time) / _fade_seconds, 0.0, 1.0))
+	player.volume_linear = db_to_linear(_normal_volume_db) * gain
 	_volume_modified = true
 
 
@@ -131,12 +144,12 @@ func pause() -> void:
 
 func resume() -> void:
 	if player.stream != null:
-		start(player.stream, _paused_seconds, _audio_end_seconds, _fade_seconds)
+		_play_from(player.stream, _paused_seconds)
 
 
 func stop() -> void:
-	_restore_volume()
 	player.stop()
+	_restore_volume()
 	player.stream = null
 	running = false
 	_paused_seconds = 0.0
@@ -144,11 +157,12 @@ func stop() -> void:
 	_finished_usec = 0
 	_audio_end_seconds = 0.0
 	_fade_seconds = 0.0
+	_fade_in_seconds = 0.0
 	_cuts_audio_early = false
 
 
 func _exit_tree() -> void:
-	_restore_volume()
 	player.stop()
+	_restore_volume()
 	player.stream = null
 

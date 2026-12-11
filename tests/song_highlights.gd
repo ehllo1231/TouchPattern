@@ -18,17 +18,29 @@ func _initialize() -> void:
 	]
 	write_chart(primary, chart)
 	var fallback := SongLibrary.track(primary)
-	check(fallback.preview_start_seconds == 14.0, "Unmarked audio starts two seconds before the denser authored phrase")
-	chart.highlight_seconds = 21.0
+	check(fallback.preview_start_seconds == 15.0 and fallback.preview_end_seconds == 36.0, "Unmarked audio includes a one-second lead-in and twenty seconds from the denser phrase")
+	chart.highlight_seconds = 14.0
 	write_chart(alternate, chart)
 	var song := SongLibrary.tracks(folder)[0]
 	for entry: Dictionary in song.charts:
-		check(entry.preview_start_seconds == 19.0 and entry.preview_end_seconds == 34.0, "Both difficulties use the same authored 15-second excerpt")
+		check(entry.preview_start_seconds == 13.0 and entry.preview_end_seconds == 34.0, "Both difficulties use the same lead-in and twenty-second highlight")
 		check(entry.audio_path == chart.audio, "The preview resolves the playable audio file")
+	chart.highlight_seconds = 0.25
+	write_chart(primary, chart)
+	var early := SongLibrary.track(primary)
+	check(early.preview_start_seconds == 0.0 and early.preview_end_seconds == 20.25, "An early cue trims only the unavailable pre-roll")
+	chart.highlight_seconds = 0.0
+	write_chart(primary, chart)
+	var first_beat := SongLibrary.track(primary)
+	check(first_beat.preview_start_seconds == 0.0 and first_beat.preview_end_seconds == 20.0, "A highlight on the first beat starts at the beginning")
+	chart.highlight_seconds = fallback.duration - 3.0
+	write_chart(primary, chart)
+	var late := SongLibrary.track(primary)
+	check(is_equal_approx(late.preview_start_seconds, late.duration - 4.0) and is_equal_approx(late.preview_end_seconds, late.duration), "A late valid cue stays one second after the start of a shorter excerpt")
 	chart.highlight_seconds = 200.0
 	write_chart(primary, chart)
 	var bounded := SongLibrary.track(primary)
-	check(is_equal_approx(bounded.preview_end_seconds, bounded.duration) and is_equal_approx(bounded.preview_start_seconds + 15.0, bounded.duration), "Late markers leave room for the excerpt")
+	check(is_equal_approx(bounded.preview_end_seconds, bounded.duration) and is_equal_approx(bounded.preview_start_seconds + 21.0, bounded.duration), "An unreachable marker falls back to the last full excerpt")
 	chart.audio_end_beat = 12.0
 	write_chart(primary, chart)
 	var short_song := SongLibrary.track(primary)
@@ -38,7 +50,8 @@ func _initialize() -> void:
 	write_chart(primary, chart)
 	check(SongLibrary.track(primary).preview_start_seconds == fallback.preview_start_seconds, "Malformed optional markers fall back to the chart without disabling playback")
 	var bundled := SongLibrary.track("res://Songs/Electric Dreams/Electric Dreams.json")
-	check(bundled.preview_start_seconds == float(SongLibrary.BUNDLED_HIGHLIGHTS.data[bundled.audio_path]) - 2.0, "Bundled audio uses its measured musical transition")
+	var bundled_onset := float(SongLibrary.BUNDLED_HIGHLIGHTS.data[bundled.audio_path])
+	check(bundled.preview_start_seconds == bundled_onset - 1.0 and bundled.preview_end_seconds == bundled_onset + 20.0, "Bundled audio spans the measured transition with the new lead-in and highlight length")
 	for path in [primary, alternate, folder]:
 		DirAccess.remove_absolute(path)
 	print("Song highlights: %d checks, %d failures" % [checks, failures])

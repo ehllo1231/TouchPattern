@@ -50,6 +50,7 @@ var return_chart_path := ""
 var selected_track := -1
 var selected_chart := -1
 var _settled_song := -1
+var _preview_dwell := Timer.new()
 var _switching := false
 var _transition: Tween
 var _cover_fade: Tween
@@ -83,6 +84,10 @@ func _ready() -> void:
 		tracks.append(entry)
 	_build_title()
 	add_child(song_preview)
+	_preview_dwell.one_shot = true
+	_preview_dwell.wait_time = 0.5
+	_preview_dwell.timeout.connect(_play_settled_preview)
+	add_child(_preview_dwell)
 	_build_library()
 	library_view.hide()
 	# The title's entire viewport is a touch target, including tall/wide margins.
@@ -287,8 +292,8 @@ func _show_song_details(index: int, changed_chart: int = -1) -> void:
 		song_meta_label.text = str(song.error)
 		return
 	var chart: Dictionary = song.charts[selected_chart]
-	if changed_chart >= 0 and _settled_song == index and song_preview.audio_path != chart.audio_path:
-		_play_song_preview(index)
+	if changed_chart >= 0 and _settled_song == index and _preview_dwell.is_stopped() and song_preview.audio_path != chart.audio_path:
+		_play_settled_preview()
 	var record := BestRecords.read_record(chart.path, records_directory)
 	record_score.text = str(record.score) if not record.is_empty() else "—"
 	record_rank.text = BestRecords.rank_for(record.accuracy) if not record.is_empty() else "—"
@@ -301,19 +306,27 @@ func _show_song_details(index: int, changed_chart: int = -1) -> void:
 func _on_dial_settled(index: int) -> void:
 	if screen == "songs" and not _switching:
 		_request_cover(index)
-		_play_song_preview(index)
+		_wait_for_preview(index)
 
 
-func _play_song_preview(index: int) -> void:
+func _wait_for_preview(index: int) -> void:
+	if _settled_song == index:
+		return
 	_settled_song = index
-	var chart_index := dial.chart_index(index)
+	if dial.chart_index(index) >= 0:
+		_preview_dwell.start()
+
+
+func _play_settled_preview() -> void:
+	var chart_index := dial.chart_index(_settled_song)
 	if chart_index < 0:
 		return
-	var chart: Dictionary = tracks[index].charts[chart_index]
+	var chart: Dictionary = tracks[_settled_song].charts[chart_index]
 	song_preview.play_song(chart.audio_path, chart.preview_start_seconds, chart.preview_end_seconds)
 
 
 func _stop_song_preview() -> void:
+	_preview_dwell.stop()
 	_settled_song = -1
 	song_preview.stop()
 
@@ -555,7 +568,7 @@ func _switch_screen(target: String, animated: bool) -> void:
 			dial.focus_mode = Control.FOCUS_ALL
 			if not tracks.is_empty():
 				dial.grab_focus()
-				_play_song_preview(dial.selected)
+				_wait_for_preview(dial.selected)
 	if not animated:
 		swap.call()
 		previous.modulate.a = 1.0

@@ -4,8 +4,9 @@ extends RefCounted
 const ROOT := "res://Songs"
 const DEFAULT_COVER := "res://assets/ui/song_cover_default.svg"
 const BUNDLED_HIGHLIGHTS := preload("res://assets/charts/song_highlights.json")
-const PREVIEW_LENGTH := 15.0
-const PREVIEW_LEAD_IN := 2.0
+const PREVIEW_LEAD_IN := 1.0
+const HIGHLIGHT_LENGTH := 20.0
+const PREVIEW_LENGTH := PREVIEW_LEAD_IN + HIGHLIGHT_LENGTH
 
 
 static func cover_path(directory: String) -> String:
@@ -137,7 +138,7 @@ static func _estimate_highlight(chart: Dictionary, duration: float) -> float:
 	# Consider playable phrase starts in the body of the song. For an unfinished
 	# chart with only an intro, use a downbeat about a third into the recording.
 	var first_beat := TouchChart.seconds_to_beat(chart, duration * 0.15)
-	var last_beat := TouchChart.seconds_to_beat(chart, duration - PREVIEW_LENGTH + PREVIEW_LEAD_IN)
+	var last_beat := TouchChart.seconds_to_beat(chart, duration - HIGHLIGHT_LENGTH)
 	var preferred := TouchChart.seconds_to_beat(chart, duration * 0.35)
 	var best_beat := floorf(preferred / 4.0) * 4.0
 	var best_density := 0.0
@@ -156,7 +157,9 @@ static func _set_preview_range(info: Dictionary, highlights: Dictionary) -> void
 	if not info.has("audio_path"):
 		return
 	var duration := float(info.duration)
-	var onset := float(highlights[info.audio_path].onset)
-	var start := clampf(onset - PREVIEW_LEAD_IN, 0.0, maxf(0.0, duration - PREVIEW_LENGTH))
-	info.preview_start_seconds = start
-	info.preview_end_seconds = minf(start + PREVIEW_LENGTH, duration)
+	var onset := maxf(0.0, float(highlights[info.audio_path].onset))
+	if onset >= duration:
+		# A chart can end before the shared audio's marker. Use its playable tail.
+		onset = maxf(0.0, duration - HIGHLIGHT_LENGTH)
+	info.preview_start_seconds = maxf(0.0, onset - PREVIEW_LEAD_IN)
+	info.preview_end_seconds = minf(duration, onset + HIGHLIGHT_LENGTH)

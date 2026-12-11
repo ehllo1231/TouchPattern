@@ -48,8 +48,10 @@ func play_song(path: String, start_seconds: float, end_seconds: float = INF) -> 
 
 
 func _play_excerpt() -> void:
-	var fade := minf(FADE_SECONDS, (_end - _start) / 3.0)
-	clock.start(clock.player.stream, _start, _end, fade)
+	var max_fade := (_end - _start) / 3.0
+	var fade_out := minf(FADE_SECONDS, max_fade)
+	var fade_in := minf(SongLibrary.PREVIEW_LEAD_IN, max_fade)
+	clock.start(clock.player.stream, _start, _end, fade_out, fade_in)
 	set_process(true)
 
 
