@@ -71,6 +71,12 @@ func swipe_songs(front: FrontMenu) -> void:
 		drag.relative = transform.basis_xform(Vector2(0, -15))
 		Input.parse_input_event(drag)
 		await process_frame
+		var named_panels := PackedStringArray()
+		for i in dial._panels.size():
+			if dial._panels[i].is_visible_in_tree():
+				named_panels.append(dial._labels[i].text)
+		var nearest_song := posmod(roundi(dial._phase), front.tracks.size())
+		check(front.selected_track == nearest_song and named_panels == PackedStringArray([front.tracks[nearest_song].title]), "A held drag highlights just the nearest song and displays its details")
 	var release := InputEventScreenTouch.new()
 	release.position = transform * (center - Vector2(0, 75))
 	Input.parse_input_event(release)
@@ -127,7 +133,7 @@ func _run() -> void:
 	await process_frame
 	check(front.song_title_label.get_visible_line_count() == 2 and front.song_title_label.text.split("\n")[-1] == "아쉬웠는데", "Both lines of the long Korean name are visible inside the song column")
 	front._set_title_text(front.song_title_label, str(first.title))
-	check(front.song_meta_label.text.contains("%d BPM" % roundi(first.bpm)) and front.song_meta_label.text.contains(":"), "The dial's info shows a whole BPM and a minutes:seconds duration")
+	check(front.bpm_value.text == str(roundi(first.bpm)) and front.duration_value.text.contains(":"), "The dial's info shows a whole BPM and a minutes:seconds duration")
 	check(front.cover.texture != null and front.cover.texture.resource_path == first.cover_path, "Opening the dial loads the initial selection's background")
 	front.records_directory = OS.get_temp_dir().path_join("rinner-record-test-%d" % Time.get_ticks_usec())
 	front._show_song_details(front.selected_track)
@@ -247,20 +253,18 @@ func _run() -> void:
 	for index in front.tracks.size():
 		if not front.dial.bar_rect(index).has_area():
 			continue
-		for chart in front.tracks[index].charts.size():
-			check(front.dial.diamond_rect(index, chart).has_area(), "Each available chart has a diamond on its visible song row")
-		check(not front.dial.diamond_rect(index, front.tracks[index].charts.size()).has_area(), "The row only displays real chart slots")
+		var badge := front.dial.diamond_rect(index)
+		check(badge.has_area() and badge.position.x == front.dial.diamond_rect(yoake).position.x, "Each visible song has one badge in the same column")
 	for dimensions in [Vector2(320, 568), Vector2(390, 844), Vector2(960, 540)]:
 		front.size = dimensions
 		await process_frame
-		check(not front.song_title_label.get_global_rect().intersects(front.best_record.get_global_rect()) and not front.song_meta_label.get_global_rect().intersects(front.best_record.get_global_rect()), "Song information and best records have separate reading areas at %dx%d" % [dimensions.x, dimensions.y])
-		var first_badge := front.dial.diamond_rect(yoake, 0)
-		var second_badge := front.dial.diamond_rect(yoake, 1)
-		check(first_badge.has_area() and second_badge.position.x > first_badge.position.x and Rect2(Vector2.ZERO, front.dial.size).encloses(second_badge), "Both chart diamonds fit beside the song at %dx%d" % [dimensions.x, dimensions.y])
+		check(not front.song_title_label.get_global_rect().intersects(front.best_record.get_global_rect()) and not front.song_metadata.get_global_rect().intersects(front.best_record.get_global_rect()), "Song information and best records have separate reading areas at %dx%d" % [dimensions.x, dimensions.y])
+		var badge := front.dial.diamond_rect(yoake)
+		check(badge.has_area() and Rect2(Vector2.ZERO, front.dial.size).encloses(badge), "The chart badge fits beside the song at %dx%d" % [dimensions.x, dimensions.y])
 	front.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	await process_frame
-	await touch(front.dial, front.dial.diamond_rect(yoake, 1).get_center())
-	check(app.current_view == front and front.screen == "songs" and front.selected_track == yoake and front.selected_chart == 1, "Touching the second diamond selects its chart without launching")
+	await touch(front.dial, front.dial.diamond_rect(yoake).get_center())
+	check(app.current_view == front and front.screen == "songs" and front.selected_track == yoake and front.selected_chart == 1, "Touching the badge cycles to the second chart without launching")
 	await key(KEY_DOWN)
 	await key(KEY_UP)
 	check(front.selected_track == yoake and front.selected_chart == 1, "Returning to a song on the dial restores its chosen diamond")
@@ -293,7 +297,7 @@ func _run() -> void:
 	var launches: Array[String] = []
 	invalid.play_requested.connect(func(path: String) -> void: launches.append(path))
 	await touch(invalid.dial, invalid.dial.bar_rect(0).get_center())
-	check(not str(invalid.tracks[0].error).is_empty() and launches.is_empty() and not invalid.song_meta_label.text.is_empty(), "An unavailable song shows an explanation and tapping it cannot start play")
+	check(not str(invalid.tracks[0].error).is_empty() and launches.is_empty() and not invalid.song_error.text.is_empty(), "An unavailable song shows an explanation and tapping it cannot start play")
 	invalid.queue_free()
 	await process_frame
 	var empty := FrontMenu.new()

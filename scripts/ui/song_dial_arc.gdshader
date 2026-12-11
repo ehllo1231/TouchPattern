@@ -20,15 +20,24 @@ void fragment() {
 
 	// Integrate the curve and its marks across a screen pixel even at phone scale.
 	float pixel = max(length(dFdx(position)), 0.001);
-	float half_width = 0.5 * max(0.88, 1.18 * pixel);
+	float taper = 1.0 - smoothstep(0.23, 1.00, abs(angle));
+	float half_width = 0.5 * max(1.15, 1.52 * pixel) * mix(0.65, 1.0, taper);
 	float rim = 1.0 - smoothstep(half_width - 0.5 * pixel, half_width + 0.5 * pixel, abs(dist_to_arc));
+
+	// The short inner scale stays at the focus, while its divisions turn with the songs.
+	float window = 1.0 - smoothstep(0.24, 0.43, abs(angle));
+	float inner_rim = (1.0 - smoothstep(0.0, pixel, abs(dist_to_arc + 13.0))) * window * 0.67;
 	int nearest = clamp(int(round((angle - ticks[0].x) / slot_angle)), 0, 4);
 	vec2 tick = ticks[nearest];
-	float along_tick = max(max(-10.0 - dist_to_arc, dist_to_arc), 0.0);
-	float across_tick = (angle - tick.x) * length(radial);
-	float dist_to_tick = length(vec2(along_tick, across_tick));
-	float mark = 1.0 - smoothstep(half_width - 0.5 * pixel, half_width + 0.5 * pixel, dist_to_tick);
-	float arc = max(rim, mark * tick.y) * 0.90 * (1.0 - smoothstep(0.44, 0.98, abs(angle)));
+	float phase = (angle - tick.x) / slot_angle;
+	float division = round(phase * 4.0);
+	float is_major = 1.0 - step(0.5, abs(division));
+	float tick_length = mix(4.0, 11.0, is_major);
+	float along_tick = max(max(-tick_length - dist_to_arc, dist_to_arc + 1.0), 0.0);
+	float across_tick = (phase - division * 0.25) * slot_angle * length(radial);
+	float mark = 1.0 - smoothstep(0.0, pixel, length(vec2(along_tick, across_tick)));
+	mark *= tick.y * mix(window * 0.66, 0.90, is_major) * (1.0 - step(0.51, abs(phase)));
+	float arc = max(max(rim, inner_rim), mark) * 0.94 * (1.0 - smoothstep(0.61, 0.99, abs(angle)));
 
 	float radius = length(from_star) / halo_radius;
 	float aa = max(0.5 * fwidth(radius), 0.001);

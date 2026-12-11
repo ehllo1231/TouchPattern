@@ -30,8 +30,8 @@ void fragment() {
 	} else {
 		// Shade the song details and rows locally; the floor stays in focus.
 		vec2 stage_uv = p / stage_size + 0.5;
-		float details = smoothstep(0.36, 0.46, stage_uv.y) * (1.0 - smoothstep(0.55, 0.64, stage_uv.y));
-		float rows = smoothstep(0.51, 0.62, stage_uv.y) * (1.0 - smoothstep(0.90, 0.99, stage_uv.y));
+		float details = smoothstep(0.45, 0.51, stage_uv.y) * (1.0 - smoothstep(0.59, 0.68, stage_uv.y));
+		float rows = smoothstep(0.58, 0.68, stage_uv.y) * (1.0 - smoothstep(0.91, 0.99, stage_uv.y));
 		float across = 1.0 - smoothstep(0.44, 0.63, abs(stage_uv.x - 0.5));
 		base *= 1.0 - across * max(0.56 * details, 0.42 * rows);
 	}
