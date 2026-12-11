@@ -52,13 +52,6 @@ func tap_dial(dial: Control, local_point: Vector2) -> void:
 		await process_frame
 
 
-func metadata_origins(front: FrontMenu) -> PackedVector2Array:
-	var points := PackedVector2Array()
-	for field: Label in front.song_metadata.get_children():
-		points.append(field.global_position)
-	return points
-
-
 func check_difficulty_fade(front: FrontMenu, song: int) -> void:
 	var dial := front.dial
 	var star_rect := dial._starlight.get_rect()
@@ -66,7 +59,7 @@ func check_difficulty_fade(front: FrontMenu, song: int) -> void:
 	dial._color_change.custom_step(0.30)
 	var halfway := dial._starlight.color
 	check(halfway.is_equal_approx(GameGrid.TEAL.lerp(GameGrid.VIOLET, 0.5)), "The difficulty fade reaches its midpoint at 300 ms")
-	check(front.library_header.color.is_equal_approx(halfway) and front.record_rule.self_modulate.is_equal_approx(halfway), "The header and record accents follow the dial through the fade")
+	check(front.library_header.color.is_equal_approx(halfway), "The header accents follow the dial through the fade")
 	check(dial._starlight.get_rect() == star_rect, "Changing difficulty leaves the star's position and size fixed at mid-fade")
 	for panel in dial._panels:
 		var tint: Color = panel.material.get_shader_parameter("accent_color")
@@ -88,7 +81,7 @@ func remove_tree(directory: String) -> void:
 
 func _run() -> void:
 	check(SongLibrary.tracks(fixture).is_empty(), "A missing Songs folder produces an empty list")
-	var standard_path := add_chart("Shared", "Shared.json", false, 95.0)
+	var standard_path := add_chart("Shared", "Shared.json")
 	var hard_path := add_chart("Shared", "Shared(hard).json", false, 113.125, 7)
 	add_chart("Other", "Other.JSON")
 	add_chart("Mixed", "Mixed(hard).json")
@@ -133,39 +126,26 @@ func _run() -> void:
 	front.show_library(false)
 	var mixed_index := -1
 	var five_index := -1
-	var shared_index := -1
 	for candidate in front.tracks.size():
 		match front.tracks[candidate].directory.get_file():
 			"Mixed": mixed_index = candidate
 			"Five": five_index = candidate
-			"Shared": shared_index = candidate
 	var launched: Array[String] = []
 	front.play_requested.connect(func(path: String) -> void: launched.append(path))
 	var five_charts: Array = front.tracks[five_index].charts
 	for entry: Dictionary in five_charts.slice(1):
 		check(not entry.has("difficulty_level"), "Invalid chart level stays unset for " + str(entry.name))
-	front.dial.select_index(shared_index, false)
-	await process_frame
-	var anchors := metadata_origins(front)
-	check(front.bpm_value.text == "95", "Two-digit BPM is shown in the short-title fixture")
 	front.dial.select_index(five_index, false)
-	await process_frame
-	check(front.bpm_value.text == "112" and metadata_origins(front) == anchors, "Three-digit BPM leaves the unit, slash and duration in place across songs")
 	check_difficulty_fade(front, five_index)
-	var badge := front.dial.diamond_rect(five_index)
-	for step in range(1, five_charts.size() + 1):
-		await tap_dial(front.dial, badge.get_center())
-		check(front.selected_chart == step % five_charts.size() and launched.is_empty(), "The same badge cycles through all five charts and wraps without launching")
-		check(front.dial.diamond_rect(five_index) == badge, "Changing chart preserves the badge hit area")
-	front.dial.select_index(posmod(shared_index - 1, front.tracks.size()), false)
-	var neighbor_badge := front.dial.diamond_rect(shared_index)
-	check(neighbor_badge.has_area(), "The neighboring two-chart song is visible")
-	await tap_dial(front.dial, neighbor_badge.get_center())
-	check(front.selected_track == shared_index and front.selected_chart == 1 and launched.is_empty(), "One tap on a neighboring badge selects that song and cycles it without launching")
+	check(front.dial.chart_index(five_index) == 0 and front.dial.diamond_rect(five_index, 3).has_area() and not front.dial.diamond_rect(five_index, 4).has_area(), "Four chart diamonds fit on the first page of a five-chart song")
+	await tap_dial(front.dial, front.dial.overflow_rect(five_index).get_center())
+	check(front.dial.diamond_rect(five_index, 4).has_area() and launched.is_empty(), "The next page exposes the fifth chart without launching gameplay")
+	await tap_dial(front.dial, front.dial.diamond_rect(five_index, 4).get_center())
+	check(front.selected_chart == 4 and launched.is_empty(), "A chart on the second page can be chosen directly")
 	front.dial.select_index(mixed_index, false)
 	check(front.selected_chart == 1, "A playable alternate is selected when the first chart is broken")
-	await tap_dial(front.dial, front.dial.diamond_rect(mixed_index).get_center())
-	check(front.selected_chart == 1 and launched.is_empty(), "The badge skips the unavailable chart and stays on the sole playable chart")
+	await tap_dial(front.dial, front.dial.diamond_rect(mixed_index, 0).get_center())
+	check(front.selected_chart == 1 and launched.is_empty(), "Touching an unavailable chart cannot select it or start gameplay")
 	await tap_dial(front.dial, front.dial.bar_rect(mixed_index).get_center())
 	check(launched.size() == 1 and launched[0] == str(mixed.charts[1].path), "The song bar starts the exact playable alternate when its default is unavailable")
 	front.queue_free()

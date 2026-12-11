@@ -20,15 +20,10 @@ var songs_root := SongLibrary.ROOT
 var screen := "title"
 var tracks: Array[Dictionary] = []
 var dial := preload("res://scripts/ui/song_dial.gd").new()
-var song_info := Control.new()
+var song_info := VBoxContainer.new()
 var song_title_label: Label
-var song_metadata := Control.new()
-var bpm_value: Label
-var duration_value: Label
-var song_error: Label
+var song_meta_label: Label
 var best_record := VBoxContainer.new()
-var record_rule := Control.new()
-var record_grid := GridContainer.new()
 var _info_theme := Theme.new()
 var _compact_info_type := false
 var cover_layer := Control.new()
@@ -161,8 +156,8 @@ func _build_library() -> void:
 	_build_song_info()
 	_build_best_record()
 	library_view.add_child(dial)
-	dial.position = Vector2(0, 614)
-	dial.size = Vector2(525, 288)
+	dial.position = Vector2(0, 535)
+	dial.size = Vector2(525, 350)
 	var titles := PackedStringArray()
 	var restore_index := 0
 	var restore_chart := -1
@@ -214,46 +209,35 @@ func _build_best_record() -> void:
 	library_view.add_child(best_record)
 	var header := HBoxContainer.new()
 	header.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	header.add_theme_constant_override("separation", 10)
+	header.add_theme_constant_override("separation", 9)
 	best_record.add_child(header)
 	var heading := _label(header, "BEST RECORD", &"RecordHeading", Color("f3f3fa"))
 	heading.text_overrun_behavior = TextServer.OVERRUN_NO_TRIMMING
 	_shadow_caption(heading)
-	record_rule.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	record_rule.custom_minimum_size = Vector2(26, 10)
-	record_rule.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	record_rule.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	record_rule.self_modulate = dial.NEUTRAL
-	record_rule.draw.connect(_draw_record_rule)
-	dial.accent_color_changed.connect(record_rule.set_self_modulate)
-	header.add_child(record_rule)
-	record_grid.columns = 2
-	record_grid.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	record_grid.add_theme_constant_override("h_separation", 11)
-	record_grid.add_theme_constant_override("v_separation", 1)
-	best_record.add_child(record_grid)
+	var rule := ColorRect.new()
+	rule.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	rule.custom_minimum_size.y = 1.2
+	rule.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	rule.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	rule.color = Color("a6c9d2bd")
+	header.add_child(rule)
 	record_rank = _add_record_value("RANK")
 	record_score = _add_record_value("SCORE")
 	record_accuracy = _add_record_value("ACCURACY")
 
 
-func _draw_record_rule() -> void:
-	var y := record_rule.size.y * 0.5
-	var points := PackedVector2Array([Vector2(1, y), Vector2(record_rule.size.x - 1, y)])
-	for width: float in [7.0, 4.0, 1.8]:
-		var alpha := 0.045 if width > 4.0 else (0.10 if width > 2.0 else 0.93)
-		var colors := PackedColorArray([Color(Color.WHITE, alpha), Color(Color.WHITE, alpha * 0.48)])
-		record_rule.draw_polyline_colors(points, colors, width, true)
-
-
 func _add_record_value(caption: String) -> Label:
-	var label := _label(record_grid, caption, &"RecordCaption", Color("ced3de"))
+	var row := HBoxContainer.new()
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_theme_constant_override("separation", 6)
+	best_record.add_child(row)
+	var label := _label(row, caption, &"RecordCaption", Color("d6d9e6"))
 	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	label.text_overrun_behavior = TextServer.OVERRUN_NO_TRIMMING
 	_shadow_caption(label)
-	var value := _label(record_grid, "—", &"RecordValue", Color("f4f6fd"))
+	var value := _label(row, "—", &"RecordValue", Color("f4f6fd"))
 	value.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	value.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	value.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_shadow_caption(value)
 	return value
 
@@ -278,15 +262,14 @@ func _show_song_details(index: int, _chart: int = -1) -> void:
 	selected_track = index
 	selected_chart = dial.chart_index(index)
 	best_record.visible = selected_chart >= 0
-	song_metadata.visible = selected_chart >= 0
-	song_error.visible = selected_chart < 0 and index >= 0
 	if index < 0 or tracks.is_empty():
 		_set_title_text(song_title_label, "등록된 곡이 없어요")
+		song_meta_label.text = ""
 		return
 	var song := tracks[index]
 	_set_title_text(song_title_label, str(song.title))
 	if selected_chart < 0:
-		song_error.text = str(song.error)
+		song_meta_label.text = str(song.error)
 		return
 	var chart: Dictionary = song.charts[selected_chart]
 	var record := BestRecords.read_record(chart.path, records_directory)
@@ -294,8 +277,7 @@ func _show_song_details(index: int, _chart: int = -1) -> void:
 	record_rank.text = BestRecords.rank_for(record.accuracy) if not record.is_empty() else "—"
 	record_accuracy.text = "%.1f%%" % record.accuracy if not record.is_empty() else "—"
 	var seconds := ceili(chart.duration)
-	bpm_value.text = str(roundi(chart.bpm))
-	duration_value.text = "%d:%02d" % [seconds / 60, seconds % 60]
+	song_meta_label.text = "%d BPM    /    %d:%02d" % [roundi(chart.bpm), seconds / 60, seconds % 60]
 
 
 func _on_dial_settled(index: int) -> void:
@@ -352,50 +334,31 @@ func _build_back(view: Control, back: Button) -> void:
 
 
 func _build_song_info() -> void:
-	song_info.position = Vector2(70, 461)
-	song_info.size = Vector2(242, 110)
+	song_info.position = Vector2(70, 408)
+	song_info.size = Vector2(242, 132)
 	song_info.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	song_info.alignment = BoxContainer.ALIGNMENT_CENTER
+	song_info.add_theme_constant_override("separation", 7)
 	library_view.add_child(song_info)
 	song_title_label = _label(song_info, "", &"Label", Color("f8f8fd"))
 	song_title_label.add_theme_font_override("font", AppStyle.game_font(335, 2))
-	song_title_label.size = Vector2(song_info.size.x, 67)
-	song_title_label.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
 	song_title_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	song_title_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	song_title_label.max_lines_visible = 2
 	song_title_label.add_theme_constant_override("line_spacing", 0)
 	_shadow_caption(song_title_label)
-	song_metadata.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	song_metadata.position = Vector2(0, 72)
-	song_metadata.size = Vector2(song_info.size.x, 23)
-	song_info.add_child(song_metadata)
-	bpm_value = _metadata_field("", 0, 32)
-	bpm_value.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	_metadata_field("BPM", 37, 39)
-	var divider := _metadata_field("/", 83, 13)
-	divider.add_theme_color_override("font_color", Color("979dab"))
-	duration_value = _metadata_field("", 107, 112)
-	song_error = _label(song_info, "", &"SongMetadata", Color("d8dce6"))
-	song_error.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
-	song_error.position = song_metadata.position
-	song_error.size = song_metadata.size
-	_shadow_caption(song_error)
+	song_meta_label = _label(song_info, "", &"SongMetadata", Color("d8dce6"))
+	song_meta_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_shadow_caption(song_meta_label)
 	song_info.draw.connect(_draw_song_slash)
-
-
-func _metadata_field(text: String, x: float, width: float) -> Label:
-	var label := _label(song_metadata, text, &"SongMetadata", Color("d8dce6"))
-	label.position.x = x
-	label.size = Vector2(width, song_metadata.size.y)
-	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
-	_shadow_caption(label)
-	return label
+	song_title_label.item_rect_changed.connect(song_info.queue_redraw)
 
 
 func _draw_song_slash() -> void:
-	var points := PackedVector2Array([Vector2(-32, 72), Vector2(-16, 32)])
-	for width: float in [10.0, 6.0, 3.5, 1.7]:
-		var alpha := 1.0 if width < 2.0 else 0.36 / width
+	var middle := song_title_label.position.y + song_title_label.size.y * 0.5
+	var points := PackedVector2Array([Vector2(-32, middle + 20), Vector2(-15, middle - 22)])
+	for width in [8.0, 4.0, 1.7]:
+		var alpha := 0.07 if width > 2.0 else 1.0
 		var colors := PackedColorArray([Color(GameGrid.TEAL, alpha), Color(GameGrid.VIOLET, alpha)])
 		song_info.draw_polyline_colors(points, colors, width, true)
 
@@ -408,11 +371,10 @@ func _set_title_text(label: Label, title: String) -> void:
 	var spare_per_glyph := floori((song_info.size.x - width) / maxi(1, title.length()))
 	font.spacing_glyph += clampi(spare_per_glyph, 0, 5)
 	label.text = title
-	# Keep the existing two-line breakpoints, then give single-line titles a uniform size.
-	if font.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, WRAPPED_TITLE_SIZE).x <= song_info.size.x:
-		font.spacing_glyph = mini(font.spacing_glyph, 3)
-		label.add_theme_font_size_override("font_size", 25)
-		return
+	for candidate in range(SONG_TITLE_SIZE, WRAPPED_TITLE_SIZE - 1, -1):
+		if font.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, candidate).x <= song_info.size.x:
+			label.add_theme_font_size_override("font_size", candidate)
+			return
 	var wrap_size := WRAPPED_TITLE_SIZE
 	label.add_theme_font_size_override("font_size", wrap_size)
 	var best_width := song_info.size.x + 1.0
@@ -450,12 +412,12 @@ func _label(parent: Control, text: String, style: StringName, color: Color) -> L
 func _set_info_type(compact: bool) -> void:
 	_compact_info_type = compact
 	# At phone resolution, widen the column so the larger glyphs and full values fit.
-	best_record.position = Vector2(344 if compact else 357, 473)
-	best_record.size = Vector2(174 if compact else 153, 112)
-	_set_label_style(&"RecordHeading", 16 if compact else 13, 530 if compact else 490, 1)
-	_set_label_style(&"RecordCaption", 15 if compact else 12, 470 if compact else 405, 1)
-	_set_label_style(&"RecordValue", 16 if compact else 14, 540 if compact else 505, 0)
-	_set_label_style(&"SongMetadata", 16 if compact else 14, 450 if compact else 390, 1)
+	best_record.position = Vector2(344 if compact else 369, 419)
+	best_record.size = Vector2(174 if compact else 137, 112)
+	_set_label_style(&"RecordHeading", 18 if compact else 14, 535 if compact else 480, 1)
+	_set_label_style(&"RecordCaption", 18 if compact else 13, 465 if compact else 345, 1)
+	_set_label_style(&"RecordValue", 19 if compact else 15, 560 if compact else 510, 0)
+	_set_label_style(&"SongMetadata", 18 if compact else 15, 455 if compact else 335, 1 if compact else 2)
 	_set_label_style(&"SelectBrand", 20 if compact else 17, 350 if compact else 320, 10 if compact else 11)
 	_set_label_style(&"SelectCaption", 15 if compact else 9, 430 if compact else 365, 3 if compact else 5)
 
