@@ -114,6 +114,9 @@ func _run() -> void:
 		var song_area := front.song_info.get_global_rect()
 		var record_area := front.best_record.get_global_rect()
 		check(bounds.encloses(song_area) and bounds.encloses(record_area) and record_area.position.x - song_area.end.x >= 30.0 * front.stage.scale.x, "The song and record columns retain their gutter at %dx%d" % [dimensions.x, dimensions.y])
+		var bpm := front.bpm_value
+		var digit_width := bpm.get_theme_font("font").get_string_size("155", HORIZONTAL_ALIGNMENT_LEFT, -1, bpm.get_theme_font_size("font_size")).x
+		check(bpm.size.x >= digit_width, "All three tempo digits fit after resizing to %dx%d" % [dimensions.x, dimensions.y])
 	front.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	await process_frame
 	await touch(front.title_touch, Vector2(8, 8))
@@ -122,12 +125,18 @@ func _run() -> void:
 	check(front.screen == "songs" and front.library_view.visible and not front.title_touch.visible and front.dial.selected >= 0, "A touch away from the logo opens the song selection without also launching gameplay")
 	check(not front.title_music.playing, "Leaving the title stops its music")
 	var first: Dictionary = front.tracks[front.selected_track]
+	var original_title_box := front.song_title_label.get_global_rect()
+	var original_meta_origin := front.song_meta_label.global_position
+	front._set_title_text(front.song_title_label, "The Descent Loop")
+	await process_frame
+	await process_frame
+	check(front.song_title_label.get_global_rect() == original_title_box and front.song_meta_label.global_position == original_meta_origin, "A smaller one-line title keeps the slash and metadata at their original height")
 	front._set_title_text(front.song_title_label, "해가 지는 게 아쉬웠는데")
 	await process_frame
 	await process_frame
 	check(front.song_title_label.get_visible_line_count() == 2 and front.song_title_label.text.split("\n")[-1] == "아쉬웠는데", "Both lines of the long Korean name are visible inside the song column")
 	front._set_title_text(front.song_title_label, str(first.title))
-	check(front.song_meta_label.text.contains("%d BPM" % roundi(first.bpm)) and front.song_meta_label.text.contains(":"), "The dial's info shows a whole BPM and a minutes:seconds duration")
+	check(front.bpm_value.text == str(roundi(first.bpm)) and front.song_meta_label.text.begins_with("BPM") and front.song_meta_label.text.contains(":"), "The dial's info shows a whole BPM and a minutes:seconds duration")
 	check(front.cover.texture != null and front.cover.texture.resource_path == first.cover_path, "Opening the dial loads the initial selection's background")
 	front.records_directory = OS.get_temp_dir().path_join("rinner-record-test-%d" % Time.get_ticks_usec())
 	front._show_song_details(front.selected_track)
@@ -146,6 +155,9 @@ func _run() -> void:
 		front.BestRecords.save_run(record_path, run, front.records_directory)
 	front._show_song_details(front.selected_track)
 	check(front.record_score.text == str(perfect.score) and front.record_accuracy.text == "100.0%" and front.record_rank.text == "S", "A higher score replaces a saved result and survives a lower-scoring replay")
+	await process_frame
+	for value: Label in [front.record_rank, front.record_score, front.record_accuracy]:
+		check(value.horizontal_alignment == HORIZONTAL_ALIGNMENT_LEFT and value.global_position.x == front.record_rank.global_position.x, "Record values start at the same left edge")
 	for filename in DirAccess.get_files_at(front.records_directory):
 		DirAccess.remove_absolute(front.records_directory.path_join(filename))
 	DirAccess.remove_absolute(front.records_directory)

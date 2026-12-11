@@ -84,7 +84,7 @@ func _run() -> void:
 	var standard_path := add_chart("Shared", "Shared.json")
 	var hard_path := add_chart("Shared", "Shared(hard).json", false, 113.125, 7)
 	add_chart("Other", "Other.JSON")
-	add_chart("Mixed", "Mixed(hard).json")
+	add_chart("Mixed", "Mixed(hard).json", false, 95.0)
 	write(fixture.path_join("Mixed/Mixed.json"), "{ broken JSON")
 	add_chart("Broken", "Broken.json", true)
 	write(fixture.path_join("Bad JSON/Bad JSON.json"), "[]")
@@ -136,6 +136,9 @@ func _run() -> void:
 	for entry: Dictionary in five_charts.slice(1):
 		check(not entry.has("difficulty_level"), "Invalid chart level stays unset for " + str(entry.name))
 	front.dial.select_index(five_index, false)
+	await process_frame
+	var metadata_origin := front.song_meta_label.global_position
+	check(front.bpm_value.text == "112", "The five-chart fixture displays a three-digit tempo")
 	check_difficulty_fade(front, five_index)
 	check(front.dial.chart_index(five_index) == 0 and front.dial.diamond_rect(five_index, 3).has_area() and not front.dial.diamond_rect(five_index, 4).has_area(), "Four chart diamonds fit on the first page of a five-chart song")
 	await tap_dial(front.dial, front.dial.overflow_rect(five_index).get_center())
@@ -143,6 +146,8 @@ func _run() -> void:
 	await tap_dial(front.dial, front.dial.diamond_rect(five_index, 4).get_center())
 	check(front.selected_chart == 4 and launched.is_empty(), "A chart on the second page can be chosen directly")
 	front.dial.select_index(mixed_index, false)
+	await process_frame
+	check(front.bpm_value.text == "95" and front.song_meta_label.global_position == metadata_origin, "A two-digit tempo keeps BPM, the separator and the duration in place")
 	check(front.selected_chart == 1, "A playable alternate is selected when the first chart is broken")
 	await tap_dial(front.dial, front.dial.diamond_rect(mixed_index, 0).get_center())
 	check(front.selected_chart == 1 and launched.is_empty(), "Touching an unavailable chart cannot select it or start gameplay")
