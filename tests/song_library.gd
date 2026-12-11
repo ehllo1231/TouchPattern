@@ -52,6 +52,16 @@ func tap_dial(dial: Control, local_point: Vector2) -> void:
 		await process_frame
 
 
+func press_key(code: Key) -> void:
+	for pressed in [true, false]:
+		var event := InputEventKey.new()
+		event.keycode = code
+		event.physical_keycode = code
+		event.pressed = pressed
+		root.push_input(event, true)
+		await process_frame
+
+
 func check_difficulty_fade(front: FrontMenu, song: int) -> void:
 	var dial := front.dial
 	var star_rect := dial._starlight.get_rect()
@@ -85,6 +95,7 @@ func _run() -> void:
 	var hard_path := add_chart("Shared", "Shared(hard).json", false, 113.125, 7)
 	add_chart("Other", "Other.JSON")
 	add_chart("Mixed", "Mixed(hard).json", false, 95.0)
+	add_chart("Mixed", "Mixed(master).json", false, 120.0)
 	write(fixture.path_join("Mixed/Mixed.json"), "{ broken JSON")
 	add_chart("Broken", "Broken.json", true)
 	write(fixture.path_join("Bad JSON/Bad JSON.json"), "[]")
@@ -97,7 +108,7 @@ func _run() -> void:
 	photo.fill(Color.TEAL)
 	check(photo.save_png(shared_cover) == OK, "A song can have one cover file alongside its charts")
 	var paths := SongLibrary.chart_paths(fixture)
-	check(paths.size() == 8 and paths.has(standard_path) and paths.has(hard_path), "Discovery finds all JSON charts including uppercase extensions and nested Unicode folders")
+	check(paths.size() == 9 and paths.has(standard_path) and paths.has(hard_path), "Discovery finds all JSON charts including uppercase extensions and nested Unicode folders")
 	var songs := SongLibrary.tracks(fixture)
 	check(songs.size() == 6 and find_song(songs, "Audio only").is_empty() and find_song(songs, ".hidden").is_empty(), "One entry is created per chart folder, ignoring audio-only and hidden folders")
 	var shared := find_song(songs, "Shared")
@@ -121,36 +132,56 @@ func _run() -> void:
 	var front := FrontMenu.new()
 	front.theme = AppStyle.make_theme()
 	front.songs_root = fixture
+	front.records_directory = fixture.path_join("records")
 	root.add_child(front)
 	front.size = Vector2(540, 960)
 	front.show_library(false)
 	var mixed_index := -1
 	var five_index := -1
+	var single_index := -1
 	for candidate in front.tracks.size():
 		match front.tracks[candidate].directory.get_file():
 			"Mixed": mixed_index = candidate
 			"Five": five_index = candidate
+			"Other": single_index = candidate
 	var launched: Array[String] = []
 	front.play_requested.connect(func(path: String) -> void: launched.append(path))
 	var five_charts: Array = front.tracks[five_index].charts
 	for entry: Dictionary in five_charts.slice(1):
 		check(not entry.has("difficulty_level"), "Invalid chart level stays unset for " + str(entry.name))
+	var first_path: String = five_charts[0].path
+	var record := RhythmSession.new(TouchChart.read(first_path).chart)
+	record.auto_play(99999.0)
+	front.BestRecords.save_run(first_path, record, front.records_directory)
 	front.dial.select_index(five_index, false)
 	await process_frame
 	var metadata_origin := front.song_meta_label.global_position
 	check(front.bpm_value.text == "112", "The five-chart fixture displays a three-digit tempo")
 	check_difficulty_fade(front, five_index)
-	check(front.dial.chart_index(five_index) == 0 and front.dial.diamond_rect(five_index, 3).has_area() and not front.dial.diamond_rect(five_index, 4).has_area(), "Four chart diamonds fit on the first page of a five-chart song")
-	await tap_dial(front.dial, front.dial.overflow_rect(five_index).get_center())
-	check(front.dial.diamond_rect(five_index, 4).has_area() and launched.is_empty(), "The next page exposes the fifth chart without launching gameplay")
-	await tap_dial(front.dial, front.dial.diamond_rect(five_index, 4).get_center())
-	check(front.selected_chart == 4 and launched.is_empty(), "A chart on the second page can be chosen directly")
+	var badge := front.dial.diamond_rect(five_index)
+	for expected in [1, 2, 3, 4, 0]:
+		await tap_dial(front.dial, badge.get_center())
+		check(front.selected_chart == expected and launched.is_empty(), "Tapping the same diamond cycles to chart %d without starting play" % expected)
+		check(front.dial.diamond_rect(five_index) == badge, "The difficulty target stays fixed on chart %d" % expected)
+		var expected_score := str(record.score) if expected == 0 else "—"
+		check(front.record_score.text == expected_score, "Chart %d shows its own best record" % expected)
+	await press_key(KEY_LEFT)
+	check(front.selected_chart == 4 and launched.is_empty(), "Left wraps from the first of five charts to the last")
+	await press_key(KEY_RIGHT)
+	check(front.selected_chart == 0 and launched.is_empty(), "Right wraps from the last of five charts to the first")
+	front.dial.select_index(single_index, false)
+	await tap_dial(front.dial, front.dial.diamond_rect(single_index).get_center())
+	check(front.selected_track == single_index and front.selected_chart == 0 and launched.is_empty(), "A single-chart song keeps its difficulty when its diamond is tapped")
 	front.dial.select_index(mixed_index, false)
 	await process_frame
 	check(front.bpm_value.text == "95" and front.song_meta_label.global_position == metadata_origin, "A two-digit tempo keeps BPM, the separator and the duration in place")
 	check(front.selected_chart == 1, "A playable alternate is selected when the first chart is broken")
-	await tap_dial(front.dial, front.dial.diamond_rect(mixed_index, 0).get_center())
-	check(front.selected_chart == 1 and launched.is_empty(), "Touching an unavailable chart cannot select it or start gameplay")
+	front.dial.select_index(five_index, false)
+	await tap_dial(front.dial, front.dial.diamond_rect(mixed_index).get_center())
+	check(front.selected_track == mixed_index and front.selected_chart == 2 and front.bpm_value.text == "120" and launched.is_empty(), "A neighboring diamond focuses its song and advances its difficulty once")
+	await create_timer(0.25).timeout
+	await tap_dial(front.dial, front.dial.diamond_rect(mixed_index).get_center())
+	check(front.selected_chart == 1 and launched.is_empty(), "Cycling past the final playable chart skips the unavailable default")
 	await tap_dial(front.dial, front.dial.bar_rect(mixed_index).get_center())
 	check(launched.size() == 1 and launched[0] == str(mixed.charts[1].path), "The song bar starts the exact playable alternate when its default is unavailable")
 	front.queue_free()

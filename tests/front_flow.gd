@@ -257,25 +257,20 @@ func _run() -> void:
 	var hard: Dictionary = song.charts[1]
 	check(standard.name == "夜明けごっこ" and hard.name == "夜明けごっこ(hard)" and front.selected_chart == 0, "The default chart is initially selected before the alternate chart")
 	for index in front.tracks.size():
-		if not front.dial.bar_rect(index).has_area():
-			continue
-		for chart in front.tracks[index].charts.size():
-			check(front.dial.diamond_rect(index, chart).has_area(), "Each available chart has a diamond on its visible song row")
-		check(not front.dial.diamond_rect(index, front.tracks[index].charts.size()).has_area(), "The row only displays real chart slots")
+		check(front.dial.diamond_rect(index).has_area() == front.dial.bar_rect(index).has_area(), "Each visible song has a difficulty target, and off-screen songs have none")
 	for dimensions in [Vector2(320, 568), Vector2(390, 844), Vector2(960, 540)]:
 		front.size = dimensions
 		await process_frame
 		check(not front.song_title_label.get_global_rect().intersects(front.best_record.get_global_rect()) and not front.song_meta_label.get_global_rect().intersects(front.best_record.get_global_rect()), "Song information and best records have separate reading areas at %dx%d" % [dimensions.x, dimensions.y])
-		var first_badge := front.dial.diamond_rect(yoake, 0)
-		var second_badge := front.dial.diamond_rect(yoake, 1)
-		check(first_badge.has_area() and second_badge.position.x > first_badge.position.x and Rect2(Vector2.ZERO, front.dial.size).encloses(second_badge), "Both chart diamonds fit beside the song at %dx%d" % [dimensions.x, dimensions.y])
+		var badge := front.dial.diamond_rect(yoake)
+		check(badge.has_area() and not front.dial.bar_rect(yoake).intersects(badge) and Rect2(Vector2.ZERO, front.dial.size).encloses(badge), "The difficulty target fits beside the playable song bar at %dx%d" % [dimensions.x, dimensions.y])
 	front.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	await process_frame
-	await touch(front.dial, front.dial.diamond_rect(yoake, 1).get_center())
-	check(app.current_view == front and front.screen == "songs" and front.selected_track == yoake and front.selected_chart == 1, "Touching the second diamond selects its chart without launching")
+	await touch(front.dial, front.dial.diamond_rect(yoake).get_center())
+	check(app.current_view == front and front.screen == "songs" and front.selected_track == yoake and front.selected_chart == 1, "Touching the difficulty diamond selects the hard chart without launching")
 	await key(KEY_DOWN)
 	await key(KEY_UP)
-	check(front.selected_track == yoake and front.selected_chart == 1, "Returning to a song on the dial restores its chosen diamond")
+	check(front.selected_track == yoake and front.selected_chart == 1, "Returning to a song on the dial restores its chosen chart")
 	await touch(front.dial, front.dial.bar_rect(yoake).get_center())
 	await process_frame
 	player = app.current_view as PlayerView
@@ -304,6 +299,8 @@ func _run() -> void:
 	check(not invalid.best_record.is_visible_in_tree(), "An unavailable song has no record panel")
 	var launches: Array[String] = []
 	invalid.play_requested.connect(func(path: String) -> void: launches.append(path))
+	await touch(invalid.dial, invalid.dial.diamond_rect(0).get_center())
+	check(invalid.selected_chart == -1 and launches.is_empty(), "Tapping the diamond on an unavailable song leaves it unplayable")
 	await touch(invalid.dial, invalid.dial.bar_rect(0).get_center())
 	check(not str(invalid.tracks[0].error).is_empty() and launches.is_empty() and not invalid.song_meta_label.text.is_empty(), "An unavailable song shows an explanation and tapping it cannot start play")
 	invalid.queue_free()

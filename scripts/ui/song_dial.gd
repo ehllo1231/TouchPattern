@@ -14,9 +14,8 @@ const MAX_TAP_MS := 500
 const NO_POINTER := -2
 const MOUSE_POINTER := -1
 const CHART_COLORS := [GameGrid.TEAL, GameGrid.VIOLET, GuiLayout.TWO_BEAT_LIGHT, AppStyle.RED]
-const CHARTS_PER_PAGE := 4
 const BAR_TARGET := -1
-const PAGE_TARGET := -2
+const DIAMOND_TARGET := 0
 const PANEL_MARGIN := 8.0
 const PANEL_SHADER := preload("res://scripts/ui/song_dial_panel.gdshader")
 const ARC_SHADER := preload("res://scripts/ui/song_dial_arc.gdshader")
@@ -28,7 +27,6 @@ var selected := -1
 var _titles := PackedStringArray()
 var _charts: Array[Array] = []
 var _selected_charts := PackedInt32Array()
-var _first_charts := PackedInt32Array()
 var _panels: Array[ColorRect] = []
 var _labels: Array[Label] = []
 var _level_font := AppStyle.game_font(500)
@@ -70,7 +68,7 @@ func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	focus_mode = Control.FOCUS_ALL
 	clip_contents = true
-	accessibility_description = "위아래로 곡 선택, 좌우 또는 다이아몬드로 채보 선택, 선택한 곡명을 눌러 열기"
+	accessibility_description = "위아래로 곡 선택, 좌우로 난이도 변경, 마름모를 눌러 다음 난이도 선택, 선택한 곡명을 눌러 열기"
 	_starlight.color = _accent_color
 	_starlight.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_starlight)
@@ -103,7 +101,6 @@ func set_titles(titles: PackedStringArray, tracks: Array = []) -> void:
 	_titles = titles.duplicate()
 	_charts.clear()
 	_selected_charts.clear()
-	_first_charts.clear()
 	for index in _titles.size():
 		var charts: Array = tracks[index].get("charts", []) if index < tracks.size() else []
 		_charts.append(charts)
@@ -113,7 +110,6 @@ func set_titles(titles: PackedStringArray, tracks: Array = []) -> void:
 				playable = chart
 				break
 		_selected_charts.append(playable)
-		_first_charts.append(_page_start(playable))
 	selected = 0 if not titles.is_empty() else -1
 	_destination = 0
 	_set_difficulty_color(false)
@@ -138,10 +134,6 @@ func move_selection(direction: int) -> void:
 		_select_slot(_destination + direction, true)
 
 
-func _page_start(chart: int) -> int:
-	return maxi(0, chart - posmod(chart, CHARTS_PER_PAGE))
-
-
 func chart_index(song_index: int) -> int:
 	return _selected_charts[song_index] if song_index >= 0 and song_index < _charts.size() else -1
 
@@ -153,7 +145,6 @@ func select_chart(song_index: int, chart: int, animated: bool = true) -> void:
 		return
 	var changed := chart_index(song_index) != chart
 	_selected_charts[song_index] = chart
-	_first_charts[song_index] = _page_start(chart)
 	if selected != song_index or not is_equal_approx(_phase, _destination):
 		select_index(song_index, animated)
 	_set_difficulty_color(animated)
@@ -163,15 +154,17 @@ func select_chart(song_index: int, chart: int, animated: bool = true) -> void:
 		chart_changed.emit(song_index, chart)
 
 
-func step_chart(direction: int) -> void:
-	if selected < 0 or _charts[selected].is_empty() or direction == 0:
+func step_chart(direction: int, song: int = selected) -> void:
+	if song < 0 or song >= _charts.size() or direction == 0:
 		return
-	var chart := chart_index(selected)
-	for attempt in _charts[selected].size():
-		chart = posmod(chart + signi(direction), _charts[selected].size())
-		if str(_charts[selected][chart].get("error", "")).is_empty():
-			select_chart(selected, chart)
+	var charts := _charts[song]
+	var chart := chart_index(song)
+	for attempt in charts.size():
+		chart = posmod(chart + signi(direction), charts.size())
+		if str(charts[chart].get("error", "")).is_empty():
+			select_chart(song, chart)
 			return
+	select_index(song)
 
 
 func _select_slot(slot: int, animated: bool) -> void:
@@ -223,30 +216,17 @@ func _slot_rect(slot: int) -> Rect2:
 	var distance := slot - _phase
 	var anchor := _anchor_at(distance * SLOT_ANGLE)
 	var height := size.y * lerpf(0.126, 0.142, _focus_weight(distance))
-	var chart_count := _charts[posmod(slot, _titles.size())].size()
-	var strip_width := _chart_pitch() * mini(CHARTS_PER_PAGE, chart_count)
-	if chart_count > CHARTS_PER_PAGE:
-		strip_width += _page_width()
 	var left := anchor.x + 15.0
 	var right := size.x - 22.0 - (_anchor_at(0.0).x - anchor.x) * 0.5
-	return Rect2(left, anchor.y - height * 0.5, right - strip_width - left, height)
+	return Rect2(left, anchor.y - height * 0.5, right - _chart_pitch() - left, height)
 
 
 func _chart_pitch() -> float:
 	return minf(52.0, size.x * 0.10)
 
 
-func _page_width() -> float:
-	return _chart_pitch() * 0.76
-
-
-func _chart_cell(bar: Rect2, column: int) -> Rect2:
-	var pitch := _chart_pitch()
-	return Rect2(bar.end.x + column * pitch, bar.position.y, pitch, bar.size.y)
-
-
-func _page_cell(bar: Rect2) -> Rect2:
-	return Rect2(bar.end.x + CHARTS_PER_PAGE * _chart_pitch(), bar.position.y, _page_width(), bar.size.y)
+func _chart_cell(bar: Rect2) -> Rect2:
+	return Rect2(bar.end.x, bar.position.y, _chart_pitch(), bar.size.y)
 
 
 func bar_rect(index: int) -> Rect2:
@@ -257,17 +237,9 @@ func bar_rect(index: int) -> Rect2:
 	return _slot_rect(first + offset) if offset < MAX_VISIBLE else Rect2()
 
 
-func diamond_rect(song_index: int, chart: int) -> Rect2:
+func diamond_rect(song_index: int) -> Rect2:
 	var bar := bar_rect(song_index)
-	if not bar.has_area() or chart < 0 or chart >= _charts[song_index].size():
-		return Rect2()
-	var column := chart - _first_charts[song_index]
-	return _chart_cell(bar, column) if column >= 0 and column < CHARTS_PER_PAGE else Rect2()
-
-
-func overflow_rect(song_index: int) -> Rect2:
-	var bar := bar_rect(song_index)
-	return _page_cell(bar) if bar.has_area() and _charts[song_index].size() > CHARTS_PER_PAGE else Rect2()
+	return _chart_cell(bar) if bar.has_area() else Rect2()
 
 
 func _target_at(point: Vector2) -> Vector2i:
@@ -278,13 +250,8 @@ func _target_at(point: Vector2) -> Vector2i:
 		var slot := first + offset
 		var bar := _slot_rect(slot)
 		var index := posmod(slot, _titles.size())
-		if point.x >= bar.end.x and point.y >= bar.position.y and point.y < bar.end.y:
-			var column := floori((point.x - bar.end.x) / _chart_pitch())
-			var chart := _first_charts[index] + column
-			if column < CHARTS_PER_PAGE and chart < _charts[index].size():
-				return Vector2i(index, chart)
-			if _charts[index].size() > CHARTS_PER_PAGE and _page_cell(bar).has_point(point):
-				return Vector2i(index, PAGE_TARGET)
+		if _chart_cell(bar).has_point(point):
+			return Vector2i(index, DIAMOND_TARGET)
 		if bar.grow(3.0).has_point(point):
 			return Vector2i(index, BAR_TARGET)
 	return Vector2i(-1, BAR_TARGET)
@@ -375,29 +342,16 @@ func _draw() -> void:
 	var first := _first_slot()
 	for offset in mini(MAX_VISIBLE, _titles.size()):
 		var slot := first + offset
-		_draw_charts(_slot_rect(slot), posmod(slot, _titles.size()), slot - _phase)
-
-
-func _draw_charts(bar: Rect2, song: int, distance: float) -> void:
-	var first := _first_charts[song]
-	var count := mini(CHARTS_PER_PAGE, _charts[song].size() - first)
-	if count == 0:
-		return
-	var opacity := _edge_opacity(distance)
-	for column in count:
-		var chart := first + column
-		var cell := _chart_cell(bar, column)
-		var accent := _chart_color(chart)
-		var active := chart == chart_index(song) and song == selected
-		var entry: Dictionary = _charts[song][chart]
-		if not str(entry.get("error", "")).is_empty():
+		var song := posmod(slot, _titles.size())
+		var chart := chart_index(song)
+		var active := song == selected and chart >= 0
+		var accent := _accent_color if active else _chart_color(chart)
+		var level: Variant = null
+		if chart >= 0:
+			level = _charts[song][chart].get("difficulty_level")
+		else:
 			accent = Color("807c88")
-		_draw_diamond(cell, accent, active, entry.get("difficulty_level"), opacity)
-	if _charts[song].size() > CHARTS_PER_PAGE:
-		var at := _page_cell(bar).get_center()
-		var ink := Color(Color("ece6f3"), opacity)
-		for dot in [-1, 0, 1]:
-			draw_circle(at + Vector2(dot * 5.0, 0), 1.6, ink, true, -1, true)
+		_draw_diamond(_chart_cell(_slot_rect(slot)), accent, active, level, _edge_opacity(slot - _phase))
 
 
 func _draw_diamond(cell: Rect2, accent: Color, active: bool, level: Variant, opacity: float) -> void:
@@ -504,23 +458,18 @@ func _tap_target(target: Vector2i) -> void:
 			activated.emit(selected)
 		else:
 			select_index(song)
-	elif target.y == PAGE_TARGET:
-		var next := _first_charts[song] + CHARTS_PER_PAGE
-		_first_charts[song] = 0 if next >= _charts[song].size() else next
-		select_index(song)
-	elif str(_charts[song][target.y].get("error", "")).is_empty():
-		select_chart(song, target.y)
 	else:
-		select_index(song)
+		step_chart(1, song)
 
 
 func _get_tooltip(at_position: Vector2) -> String:
 	var target := _target_at(at_position)
 	if target.x < 0 or target.y == BAR_TARGET:
 		return ""
-	if target.y == PAGE_TARGET:
-		return "다음 채보 보기"
-	var entry: Dictionary = _charts[target.x][target.y]
+	var charts := _charts[target.x]
+	if charts.is_empty():
+		return ""
+	var entry: Dictionary = charts[maxi(0, chart_index(target.x))]
 	var name := str(entry.get("name", ""))
 	var error := str(entry.get("error", ""))
 	return name if error.is_empty() else "%s · %s" % [name, error]
