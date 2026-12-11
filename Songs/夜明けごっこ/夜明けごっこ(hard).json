@@ -3,6 +3,40 @@
 	"audio": "夜明けごっこ.mp3",
 	"audio_end_beat": 241.0,
 	"bpm": 142.021,
+	"effects": [
+		{
+			"brightness_max": 20.0,
+			"brightness_min": 9.0,
+			"end_beat": 40.0,
+			"rate": 20.0,
+			"size_max": 4.0,
+			"size_min": 2.0,
+			"start_beat": 16.5,
+			"type": "snow",
+			"wind_x": 100.0,
+			"wind_y": 200.0
+		},
+		{
+			"brightness_max": 20.0,
+			"brightness_min": 9.0,
+			"end_beat": 68.0,
+			"rate": 8.0,
+			"size_max": 4.0,
+			"start_beat": 48.5,
+			"type": "snow",
+			"wind_y": 120.0
+		},
+		{
+			"brightness_max": 20.0,
+			"brightness_min": 9.0,
+			"end_beat": 100.0,
+			"rate": 12.0,
+			"size_max": 4.0,
+			"start_beat": 80.5,
+			"type": "snow",
+			"wind_y": 180.0
+		}
+	],
 	"fade_out_seconds": 2.0,
 	"format_version": 1.0,
 	"grid": {
@@ -951,7 +985,7 @@
 				},
 				{
 					"beat": 2.5,
-					"cell": 0
+					"cell": 0.0
 				},
 				{
 					"beat": 3.0,

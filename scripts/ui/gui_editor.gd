@@ -1,6 +1,8 @@
 class_name GuiEditor
 extends Control
 
+enum Screen { GAME, TITLE, TRANSITION, SONG_SELECT, PAUSE }
+
 const PREVIEW_SIZES := [Vector2i(540, 960), Vector2i(390, 844), Vector2i(768, 1024), Vector2i(960, 540)]
 const TRANSITIONS := [Vector2i(4, 2), Vector2i(2, 4), Vector2i(4, 1), Vector2i(2, 1), Vector2i(1, 2), Vector2i(1, 4)]
 const REPEAT_PREVIEW_PHASE := 2
@@ -50,6 +52,17 @@ var cue_beat_label := AppStyle.label("", 14, AppStyle.MUTED)
 var preview_beat := 0.0
 var preview_start_beat := 0.0
 var title_settings := VBoxContainer.new()
+var song_settings := VBoxContainer.new()
+var pause_settings := VBoxContainer.new()
+var pause_part := OptionButton.new()
+var pause_details := VBoxContainer.new()
+var pause_scale_slider := HSlider.new()
+var pause_percent := AppStyle.label("", 16)
+var pause_reset: Button
+var pause_canvas := preload("res://scripts/ui/pause_edit_canvas.gd").new()
+var song_sections := TabContainer.new()
+var preview_song := OptionButton.new()
+var dial_preview_button: Button
 var status := AppStyle.label("", 13, AppStyle.MUTED)
 var save_button: Button
 var reset_button: Button
@@ -68,7 +81,7 @@ func _ready() -> void:
 	saved_values = _values()
 	_build_preview()
 	_sync_controls()
-	_show_screen(0)
+	_show_screen(Screen.GAME)
 	_refresh_dirty()
 
 
@@ -118,6 +131,8 @@ func _build_ui() -> void:
 	screen_select.add_item("게임 화면")
 	screen_select.add_item("시작 화면")
 	screen_select.add_item("전환 화면")
+	screen_select.add_item("곡 선택 화면")
+	screen_select.add_item("일시정지 화면")
 	screen_select.custom_minimum_size.y = 44
 	screen_select.item_selected.connect(_show_screen)
 	inspector.add_child(screen_select)
@@ -177,6 +192,10 @@ func _build_ui() -> void:
 	inspector.add_child(tempo_row)
 	inspector.add_child(transition_settings)
 	_build_transition_settings()
+	inspector.add_child(song_settings)
+	_build_song_settings()
+	inspector.add_child(pause_settings)
+	_build_pause_settings()
 	var preview_column := VBoxContainer.new()
 	preview_column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	body.add_child(preview_column)
@@ -186,6 +205,12 @@ func _build_ui() -> void:
 	caption.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	caption.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	toolbar.add_child(caption)
+	preview_song.fit_to_longest_item = false
+	preview_song.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	preview_song.custom_minimum_size = Vector2(186, 40)
+	preview_song.accessibility_name = "미리보기 곡"
+	preview_song.item_selected.connect(func(index: int) -> void: title_preview.dial.select_index(index, false))
+	toolbar.add_child(preview_song)
 	toolbar.add_child(cue_beat_label)
 	phase_select.add_item("시범")
 	phase_select.add_item("플레이")
@@ -528,6 +553,86 @@ func _update_repeat_transport() -> void:
 		cue_beat_label.text = repeat_step_select.get_item_text(repeat_step_select.selected)
 
 
+func _build_song_settings() -> void:
+	song_settings.add_theme_constant_override("separation", 14)
+	song_settings.add_child(AppStyle.label("모든 곡에 적용", 14, AppStyle.MUTED))
+	var content := StyleBoxEmpty.new()
+	content.content_margin_top = 14
+	song_sections.add_theme_stylebox_override("panel", content)
+	song_sections.add_theme_stylebox_override("tab_selected", AppStyle.box(Color("263c47"), 8, AppStyle.MINT))
+	song_sections.add_theme_stylebox_override("tab_unselected", AppStyle.box(Color("192638"), 8, AppStyle.LINE))
+	song_sections.add_theme_color_override("font_selected_color", AppStyle.MINT)
+	song_settings.add_child(song_sections)
+	var info := VBoxContainer.new()
+	var plates := VBoxContainer.new()
+	info.add_theme_constant_override("separation", 14)
+	plates.add_theme_constant_override("separation", 8)
+	for section in [info, plates]:
+		song_sections.add_child(section)
+	song_sections.set_tab_title(0, "곡 정보")
+	song_sections.set_tab_title(1, "다이얼 네임판")
+	_add_control(info, "song_title_weight", "곡명 글자 두께", AppStyle.TEXT, 100, 900, 10, "")
+	_add_control(info, "song_title_size_pt", "곡명 글자 크기", AppStyle.TEXT, GuiLayout.MIN_SONG_TITLE_PT, GuiLayout.MAX_SONG_TITLE_PT, 0.1, "pt")
+	_add_control(info, "song_title_spacing", "곡명 자간", AppStyle.TEXT, -1, 6, 0.1, "px")
+	_add_control(info, "song_rule_thickness_percent", "BPM 구분선 두께", AppStyle.TEXT, 25, 400, 5, "%")
+	_add_control(plates, "dial_title_weight", "네임판 글자 두께", AppStyle.TEXT, 100, 900, 5, "")
+	_add_control(plates, "dial_title_size_pt", "네임판 글자 크기", AppStyle.TEXT, GuiLayout.MIN_DIAL_TITLE_PT, GuiLayout.MAX_DIAL_TITLE_PT, 0.1, "pt")
+	_add_control(plates, "dial_title_spacing", "네임판 자간", AppStyle.TEXT, -1, 6, 0.1, "px")
+	_add_control(plates, "dial_title_zoom_percent", "중앙 확대율", AppStyle.TEXT, 0, GuiLayout.MAX_DIAL_TITLE_ZOOM_PERCENT, 1, "%")
+	dial_preview_button = AppStyle.button("다음 곡 미리보기", title_preview.dial.move_selection.bind(1))
+	dial_preview_button.focus_mode = Control.FOCUS_ALL
+	dial_preview_button.tooltip_text = "누를 때마다 다음 곡이 중앙으로 한 칸 이동합니다."
+	plates.add_child(dial_preview_button)
+
+
+func _build_pause_settings() -> void:
+	pause_settings.add_theme_constant_override("separation", 12)
+	pause_settings.add_child(AppStyle.label("편집할 요소", 16))
+	pause_part.add_item("요소 선택")
+	pause_part.set_item_disabled(0, true)
+	for part: StringName in pause_canvas.PART_NAMES:
+		pause_part.add_item(pause_canvas.PART_NAMES[part])
+		pause_part.set_item_metadata(pause_part.item_count - 1, part)
+	pause_part.custom_minimum_size.y = 42
+	pause_part.accessibility_name = "편집할 일시정지 요소"
+	pause_part.item_selected.connect(func(index: int) -> void: pause_canvas.select(pause_part.get_item_metadata(index)))
+	pause_settings.add_child(pause_part)
+	pause_settings.add_child(_hint("미리보기에서 문양이나 글씨를 클릭한 뒤 드래그해 위치를 옮기세요."))
+	pause_details.add_theme_constant_override("separation", 10)
+	pause_settings.add_child(pause_details)
+	var row := HBoxContainer.new()
+	pause_details.add_child(row)
+	var caption := AppStyle.label("크기", 16)
+	caption.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(caption)
+	row.add_child(pause_percent)
+	pause_scale_slider.custom_minimum_size.y = 36
+	pause_scale_slider.min_value = GuiLayout.MIN_PAUSE_SCALE
+	pause_scale_slider.max_value = GuiLayout.MAX_PAUSE_SCALE
+	pause_scale_slider.step = 1
+	pause_scale_slider.scrollable = false
+	pause_scale_slider.accessibility_name = "선택한 요소 크기"
+	pause_scale_slider.value_changed.connect(pause_canvas.resize_selected)
+	pause_details.add_child(pause_scale_slider)
+	pause_reset = AppStyle.button("선택한 요소 기본값", pause_canvas.reset_selected)
+	pause_reset.custom_minimum_size.y = 38
+	pause_details.add_child(pause_reset)
+	pause_canvas.selection_changed.connect(_sync_pause_details)
+	pause_canvas.edited.connect(_sync_pause_details)
+	pause_canvas.edited.connect(_refresh_dirty)
+
+
+func _sync_pause_details() -> void:
+	var selected := pause_canvas.selected
+	pause_details.visible = not selected.is_empty()
+	pause_part.select(pause_canvas.PART_NAMES.keys().find(selected) + 1)
+	if pause_details.visible:
+		var percent := layout.pause_scale(selected)
+		pause_scale_slider.set_value_no_signal(percent)
+		pause_percent.text = "%d%%" % roundi(percent)
+		pause_reset.disabled = is_equal_approx(percent, 100.0) and layout.pause_offset(selected).is_zero_approx()
+
+
 func _build_transition_settings() -> void:
 	_add_control(transition_settings, "warning_size", "느낌표 크기", AppStyle.TEXT, 24, 64, 1, "px")
 	_add_control(transition_settings, "warning_flicker_beats", "깜빡임 길이", AppStyle.TEXT, 0, 1, 0.05, "박")
@@ -565,6 +670,8 @@ func _add_control(parent: VBoxContainer, key: String, caption: String, accent: C
 	spin.custom_minimum_size = Vector2(120, 40)
 	row.add_child(spin)
 	var slider := HSlider.new()
+	if song_settings.is_ancestor_of(parent):
+		slider.scrollable = false
 	slider.min_value = minimum
 	slider.max_value = maximum
 	slider.step = increment
@@ -573,6 +680,13 @@ func _add_control(parent: VBoxContainer, key: String, caption: String, accent: C
 	size_sliders[key] = slider
 	size_spins[key] = spin
 	spin.value_changed.connect(_change_setting.bind(key))
+	var entry := spin.get_line_edit()
+	entry.text_changed.connect(func(draft: String) -> void:
+		var number := draft.strip_edges().replace(",", ".")
+		_refresh_dirty(not number.is_valid_float() or not is_equal_approx(number.to_float(), spin.value))
+	)
+	entry.focus_exited.connect(_refresh_dirty, CONNECT_DEFERRED)
+	entry.text_submitted.connect(func(_text: String) -> void: _refresh_dirty.call_deferred())
 	slider.value_changed.connect(_change_setting.bind(key))
 
 
@@ -594,10 +708,22 @@ func _build_preview() -> void:
 	player_preview.progress.value = 42
 	title_preview.gui_layout_path = layout_path
 	title_preview.title_music_enabled = false
-	title_preview.initial_chart = TouchChart.SAMPLE
+	title_preview.song_preview_enabled = false
 	preview_viewport.add_child(title_preview)
 	title_preview.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	title_preview.set_process_unhandled_key_input(false)
+	for song in title_preview.tracks:
+		preview_song.add_item(str(song.title))
+	preview_song.select(title_preview.dial.selected)
+	title_preview.dial.selection_changed.connect(preview_song.select)
+	preview_song.disabled = title_preview.tracks.is_empty()
+	dial_preview_button.disabled = title_preview.tracks.size() < 2
+	pause_canvas.sheet = player_preview.pause_sheet
+	pause_canvas.frame = preview_frame
+	pause_canvas.layout = layout
+	preview_area.add_child(pause_canvas)
+	pause_canvas.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	player_preview.pause_sheet.item_rect_changed.connect(pause_canvas.queue_redraw)
 	_layout_preview()
 
 
@@ -615,28 +741,42 @@ func _layout_preview() -> void:
 	var factor := maxf(0.01, minf(preview_area.size.x / bounds.size.x, preview_area.size.y / bounds.size.y))
 	preview_frame.scale = Vector2.ONE * factor
 	preview_frame.position = preview_area.size * 0.5 - bounds.get_center() * factor
+	pause_canvas.queue_redraw()
 
 
 func _show_screen(index: int) -> void:
 	repeat_playing = false
 	repeat_transport.hide()
 	repeat_zoom.button_pressed = false
-	cue_beat_label.visible = index == 0
-	game_settings.visible = index == 0
-	tempo_row.visible = index != 1
-	title_settings.visible = index == 1
-	transition_settings.visible = index == 2
-	direction_select.visible = index == 2
-	phase_select.visible = index == 0
-	player_preview.visible = index != 1
-	title_preview.visible = index == 1
-	if index == 0:
+	game_settings.visible = index == Screen.GAME
+	title_settings.visible = index == Screen.TITLE
+	transition_settings.visible = index == Screen.TRANSITION
+	song_settings.visible = index == Screen.SONG_SELECT
+	pause_settings.visible = index == Screen.PAUSE
+	pause_canvas.visible = pause_settings.visible
+	preview_song.visible = song_settings.visible
+	cue_beat_label.visible = game_settings.visible
+	phase_select.visible = game_settings.visible
+	direction_select.visible = transition_settings.visible
+	tempo_row.visible = game_settings.visible or transition_settings.visible
+	player_preview.visible = tempo_row.visible or pause_settings.visible
+	title_preview.visible = not player_preview.visible
+	if song_settings.visible:
+		title_preview.apply_song_layout(layout)
+		title_preview.show_library(false)
+	elif title_preview.screen == "songs":
+		title_preview.show_title(false)
+	if game_settings.visible:
 		player_preview.timing_readout.show_judgment("PERFECT", 40.0, false)
 	else:
 		player_preview.timing_readout.clear()
 	preview_beat = 0.0
-	set_process(index == 0)
-	if index == 2:
+	set_process(game_settings.visible)
+	player_preview.set_pause_preview(pause_settings.visible)
+	if pause_settings.visible:
+		_sync_pause_details()
+		return
+	if transition_settings.visible:
 		_prepare_transition_preview()
 	else:
 		player_preview.session = null
@@ -758,6 +898,8 @@ func _change_setting(value: Variant, key: String) -> void:
 			_repeat_motion = true
 			repeat_time = 0.0
 		_preview_repeat()
+	elif song_settings.visible:
+		title_preview.apply_song_layout(layout)
 	elif title_settings.visible:
 		title_preview.apply_title_layout(layout)
 	else:
@@ -783,6 +925,8 @@ func _sync_controls() -> void:
 
 func _values() -> Dictionary:
 	var values := {"diamond_fade_points": layout.fade_points().duplicate(), "title_sky_quality": layout.title_sky_quality}
+	for part: StringName in GuiLayout.PAUSE_PARTS:
+		values[part] = [layout.pause_offset(part), layout.pause_scale(part)]
 	for key in REPEAT_LAYOUT_KEYS:
 		values[key] = layout.get(key)
 	for key in size_spins:
@@ -792,8 +936,8 @@ func _values() -> Dictionary:
 	return values
 
 
-func _refresh_dirty() -> void:
-	unsaved = _values() != saved_values
+func _refresh_dirty(pending_number := false) -> void:
+	unsaved = pending_number or _values() != saved_values
 	save_button.disabled = not unsaved
 	status.text = "● 저장하지 않은 변경 · 저장하면 게임에 적용됩니다." if unsaved else "저장된 레이아웃"
 	status.add_theme_color_override("font_color", GameGrid.VIOLET if unsaved else AppStyle.MUTED)
@@ -819,11 +963,17 @@ func _reset() -> void:
 	var defaults := GuiLayout.new()
 	if title_settings.visible:
 		layout.title_sky_quality = defaults.title_sky_quality
+	var section: Control = [game_settings, title_settings, transition_settings, song_settings, pause_settings][screen_select.selected]
+	if pause_settings.visible:
+		for part: StringName in GuiLayout.PAUSE_PARTS:
+			layout.set_pause_offset(part, Vector2.ZERO)
+			layout.set_pause_scale(part, 100.0)
+		pause_canvas.queue_redraw()
+		_sync_pause_details()
+	if song_settings.visible:
+		section = song_sections.get_current_tab_control()
 	for key: String in size_spins:
-		var group := transition_settings if key.begins_with("warning_") else game_settings
-		if key.begins_with("title_"):
-			group = title_settings
-		if group.visible:
+		if section.is_ancestor_of(size_spins[key]):
 			layout.set(key, defaults.get(key))
 	if game_settings.visible:
 		for key in REPEAT_LAYOUT_KEYS:
@@ -834,7 +984,9 @@ func _reset() -> void:
 	_sync_controls()
 	if game_settings.visible:
 		_show_palette()
-	if title_settings.visible:
+	if song_settings.visible:
+		title_preview.apply_song_layout(layout)
+	elif title_settings.visible:
 		title_preview.apply_title_layout(layout)
 	else:
 		player_preview.apply_gui_layout(layout)
@@ -842,6 +994,8 @@ func _reset() -> void:
 
 
 func _input(event: InputEvent) -> void:
+	if event.is_action_pressed(&"ui_cancel") and get_viewport().gui_get_focus_owner() is LineEdit:
+		_refresh_dirty.call_deferred()
 	if event is InputEventKey and event.pressed and not event.echo and event.is_command_or_control_pressed() and event.keycode == KEY_S:
 		_save()
 		get_viewport().set_input_as_handled()

@@ -1,6 +1,7 @@
 extends RefCounted
 
 const GradualTempo = preload("res://scripts/core/gradual_tempo.gd")
+const RepeatedDrumGrid = preload("res://scripts/core/repeated_drum_grid.gd")
 const PHASE_BINS := 128
 const STRIDE := 4
 const MAP_TOLERANCE := 0.00020
@@ -234,21 +235,10 @@ static func _nearby_attack(peaks: Array[Vector2], predicted: float, period: floa
 	return predicted
 
 
-static func refine(candidate: Dictionary, bass: Array[Vector2], transients: Array[Vector2], octave_prior: float, samples: PackedVector2Array, rate: float) -> Dictionary:
+static func refine(candidate: Dictionary, bass: Array[Vector2], transients: Array[Vector2], octave_prior: float, samples: PackedVector2Array, rate: float, secondary: Array[Vector2] = [], report: Callable = Callable()) -> Dictionary:
 	var points: Array[Vector2] = candidate.points
-	var anchors: Array[Vector2] = points.duplicate()
-	for i in range(2, points.size() - 2):
-		var adjacent := (points[i - 1].y + points[i + 1].y) * 0.5
-		var same_parity := (points[i - 2].y + points[i + 2].y) * 0.5
-		var expected := (adjacent + same_parity) * 0.5
-		if absf(adjacent - same_parity) <= 0.018 and absf(points[i].y - expected) > 0.025:
-			var attack := _strongest_near(transients, expected, 0.090)
-			if attack.y > 0.0 and absf(attack.x - expected) < 0.010:
-				anchors[i].y = attack.x
-	# The broadband anchors can now support adjacent beats obscured by a fill.
-	var corrected: Array[Vector2] = []
-	for i in anchors.size():
-		corrected.append(Vector2(i, _check_groove(anchors, i, transients)))
+	var corrected := _refine_regular_groove(points, transients)
+	var single_time := corrected
 	if octave_prior >= 0.5 and _supports_double_time(corrected, bass, octave_prior):
 		var doubled: Array[Vector2] = []
 		for i in range(corrected.size() - 1):
@@ -257,14 +247,159 @@ static func refine(candidate: Dictionary, bass: Array[Vector2], transients: Arra
 			doubled.append(Vector2(i * 2, start))
 			doubled.append(Vector2(i * 2 + 1, _nearby_attack(bass, start + half, half)))
 		doubled.append(Vector2((corrected.size() - 1) * 2, corrected[-1].y))
-		var timing := _fit_intro(doubled, bass, transients, samples, rate)
-		if not timing.is_empty():
-			return timing
+		corrected = doubled
+	# Let a secondary attack fill a predicted beat after the strong drums
+	# have established the pulse. It must not compete with a nearby kick.
+	for i in corrected.size():
+		var predicted := corrected[i].y
+		if _strongest_near(bass, predicted, 0.045).y == 0.0:
+			var quiet := _strongest_near(secondary, predicted, 0.015)
+			if quiet.y > 0.0:
+				corrected[i].y = quiet.x
 	var timing := _fit_intro(corrected, bass, transients, samples, rate)
+	if timing.is_empty() and corrected.size() != single_time.size():
+		corrected = single_time
+		timing = _fit_intro(corrected, bass, transients, samples, rate)
 	if timing.is_empty():
 		timing = candidate.timing
 		timing.first_beat_inferred = true
+	else:
+		var steady := steady_waveform_grid(timing, samples, rate, report)
+		if not steady.is_empty():
+			return steady
+		if not timing.bpm_changes.is_empty():
+			var matched := RepeatedDrumGrid.refine(corrected, samples, rate, bass, transients, report)
+			if not matched.is_empty():
+				var refined := _fit_intro(matched, bass, transients, samples, rate)
+				if not refined.is_empty():
+					return refined
 	return timing
+
+
+# Straightening an isolated fill is only justified if the other beats
+# actually predict one another. Measure alternate beats to allow swing.
+static func _refine_regular_groove(points: Array[Vector2], transients: Array[Vector2]) -> Array[Vector2]:
+	var errors := PackedFloat64Array()
+	for i in range(2, points.size() - 2):
+		errors.append(absf(points[i].y - (points[i - 2].y + points[i + 2].y) * 0.5))
+	if errors.is_empty() or GradualTempo.median(errors) > 0.003:
+		return points
+	var anchors := points.duplicate()
+	for i in range(2, points.size() - 2):
+		var adjacent := (points[i - 1].y + points[i + 1].y) * 0.5
+		var same_parity := (points[i - 2].y + points[i + 2].y) * 0.5
+		var expected := (adjacent + same_parity) * 0.5
+		if absf(adjacent - same_parity) <= 0.018 and absf(points[i].y - expected) > 0.025:
+			var attack := _strongest_near(transients, expected, 0.090)
+			if attack.y > 0.0 and absf(attack.x - expected) < 0.010:
+				anchors[i].y = attack.x
+	var corrected: Array[Vector2] = []
+	for i in anchors.size():
+		corrected.append(Vector2(i, _check_groove(anchors, i, transients)))
+	return corrected
+
+
+# A drum machine can have a single sample clock even when the attack peaks
+# of its kick and snare alternate by several ms. Test that hypothesis on
+# the waveform before exporting tempo changes for individual instruments.
+static func steady_waveform_grid(timing: Dictionary, samples: PackedVector2Array, rate: float, report: Callable = Callable()) -> Dictionary:
+	var beats := floori(TouchChart.seconds_to_beat(timing, samples.size() / rate))
+	if beats < 16:
+		return {}
+	var grid: Array[Vector2] = []
+	var probes := mini(256, beats)
+	for j in probes:
+		var i := roundi(float(j) * (beats - 1) / (probes - 1))
+		grid.append(Vector2(i, TouchChart.beat_to_seconds(timing, i)))
+	var line := _pulse_line(grid)
+	var residuals := PackedFloat64Array()
+	for point in grid:
+		residuals.append(absf(point.y - (line.x + point.x * line.y)))
+	residuals.sort()
+	if residuals[floori(0.75 * probes)] > 0.003:
+		return {}
+
+	var edges: Array[Vector2] = []
+	for i in beats:
+		if i % 32 == 0 and report.is_valid() and not report.call():
+			return {}
+		var edge := _percussive_edge(samples, roundi((line.x + i * line.y) * rate), rate)
+		if is_finite(edge):
+			edges.append(Vector2(i, edge))
+	if edges.size() < maxi(12, ceili(0.75 * beats)):
+		return {}
+	# Fit only attacks on the same clock, then require that clock to be
+	# represented throughout the song, including its last audible beats.
+	line = _pulse_line(edges)
+	var inliers: Array[Vector2] = []
+	var last := -1
+	for point in edges:
+		if absf(point.y - (line.x + point.x * line.y)) <= 0.0008:
+			if point.x - last > 5:
+				return {}
+			inliers.append(point)
+			last = int(point.x)
+	if inliers.size() < 0.80 * edges.size() or beats - last > 5:
+		return {}
+	line = _pulse_line(inliers)
+	var bpm := snappedf(60.0 / line.y, 0.001)
+	if bpm < TouchChart.MIN_BPM or bpm > TouchChart.MAX_BPM:
+		return {}
+	var result := {"error": "", "offset_seconds": snappedf(line.x, 0.001), "bpm": bpm, "bpm_changes": []}
+	if timing.get("first_beat_inferred", false):
+		result.first_beat_inferred = true
+	return result
+
+
+# Pair attacks far apart so onset jitter has little influence on period.
+static func _pulse_line(points: Array[Vector2]) -> Vector2:
+	var slopes := PackedFloat64Array()
+	var half := points.size() >> 1
+	for i in range(half, points.size()):
+		var distance := points[i] - points[i - half]
+		slopes.append(distance.y / distance.x)
+	var period := GradualTempo.median(slopes)
+	var offsets := PackedFloat64Array()
+	for point in points:
+		offsets.append(point.y - point.x * period)
+	return Vector2(GradualTempo.median(offsets), period)
+
+
+# Difference the waveform twice to suppress sustained bass. Locate the
+# rise against its own noise floor, then backtrack to its first sample.
+static func _percussive_edge(samples: PackedVector2Array, center: int, rate: float) -> float:
+	var radius := roundi(0.020 * rate)
+	var window := maxi(2, roundi(0.00075 * rate))
+	var left := maxi(2, center - radius)
+	var right := mini(samples.size(), center + radius)
+	if right - left < 4 * window:
+		return NAN
+	var prefix := PackedFloat64Array([0.0])
+	var begin := maxi(2, left - 2 * window)
+	for i in range(begin, right):
+		var high := samples[i] - 2.0 * samples[i - 1] + samples[i - 2]
+		prefix.append(prefix[-1] + high.length_squared())
+	var strongest := 0.0
+	var peak := 0
+	for i in range(2 * window, prefix.size() - window):
+		var after := (prefix[i + window] - prefix[i]) / window
+		var before := (prefix[i] - prefix[i - 2 * window]) / (2 * window)
+		if after - before > strongest:
+			strongest = after - before
+			peak = i
+	var floor_start := maxi(2, left - roundi(0.010 * rate))
+	var floor_power := 0.0
+	for i in range(floor_start, left):
+		floor_power += (samples[i] - 2.0 * samples[i - 1] + samples[i - 2]).length_squared()
+	floor_power /= maxi(1, left - floor_start)
+	if strongest < maxf(0.000000001, 2.0 * floor_power):
+		return NAN
+	while peak > 0 and (prefix[peak - 1 + window] - prefix[peak - 1]) / window > maxf(2.0 * floor_power, 0.04 * strongest):
+		peak -= 1
+	for i in range(peak, peak + window):
+		if prefix[i + 1] - prefix[i] > maxf(3.0 * floor_power, 0.03 * strongest):
+			return (begin + i) / rate
+	return NAN
 
 
 # The phase tracker extrapolates beats through silence. On a blank chart,
@@ -289,7 +424,10 @@ static func _fit_intro(points: Array[Vector2], bass: Array[Vector2], transients:
 			var time := low.x if low.y > 0.0 else wide.x
 			if wide.y > 0.0:
 				var edge := attack_time(samples, roundi(wide.x * rate), rate)
-				if is_finite(edge) and absf(edge - expected) <= radius:
+				# Do not rebase an observed kick onto an earlier melodic
+				# pickup merely because both are inside the search window.
+				var same_attack := low.y == 0.0 or absf(edge - low.x) <= 0.010
+				if is_finite(edge) and same_attack and absf(edge - expected) <= radius:
 					time = edge
 			if time > 600.0:
 				break

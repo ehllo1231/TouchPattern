@@ -23,13 +23,15 @@ func write(path: String, content: String) -> void:
 	file.close()
 
 
-func add_chart(folder: String, filename: String, missing_audio: bool = false, bpm: float = 112.0, level: Variant = null) -> String:
+func add_chart(folder: String, filename: String, missing_audio: bool = false, bpm: float = 112.0, level: Variant = null, difficulty: String = "") -> String:
 	var chart: Dictionary = TouchChart.read(TouchChart.SAMPLE).chart
 	chart.title = "Same title"
 	chart.audio = "missing.mp3" if missing_audio else ProjectSettings.globalize_path("res://assets/audio/first_echo.wav")
 	chart.bpm = bpm
 	if level != null:
 		chart.difficulty_level = level
+	if not difficulty.is_empty():
+		chart.difficulty = difficulty
 	var path := fixture.path_join(folder).path_join(filename)
 	write(path, JSON.stringify(chart))
 	return path
@@ -69,7 +71,7 @@ func check_difficulty_fade(front: FrontMenu, song: int) -> void:
 	dial._color_change.custom_step(0.30)
 	var halfway := dial._starlight.color
 	check(halfway.is_equal_approx(GameGrid.TEAL.lerp(GameGrid.VIOLET, 0.5)), "The difficulty fade reaches its midpoint at 300 ms")
-	check(front.library_header.color.is_equal_approx(halfway), "The header accents follow the dial through the fade")
+	check(front.library_header.color.is_equal_approx(halfway) and front.song_rule.color.is_equal_approx(halfway), "The header and title rule follow the dial through the fade")
 	check(dial._starlight.get_rect() == star_rect, "Changing difficulty leaves the star's position and size fixed at mid-fade")
 	for panel in dial._panels:
 		var tint: Color = panel.material.get_shader_parameter("accent_color")
@@ -78,7 +80,7 @@ func check_difficulty_fade(front: FrontMenu, song: int) -> void:
 	check(dial._starlight.color.is_equal_approx(halfway), "Reversing a difficulty fade continues from the visible hue")
 	dial._color_change.custom_step(0.60)
 	check(dial._starlight.color.is_equal_approx(GameGrid.TEAL) and dial._starlight.get_rect() == star_rect, "The star reaches teal in 600 ms with its original bounds")
-	check(front.library_header.color.is_equal_approx(GameGrid.TEAL), "Reversing the fade returns the header accents to teal")
+	check(front.library_header.color.is_equal_approx(GameGrid.TEAL) and front.song_rule.color.is_equal_approx(GameGrid.TEAL), "Reversing the fade returns the header and title rule to teal")
 
 
 func remove_tree(directory: String) -> void:
@@ -129,6 +131,11 @@ func _run() -> void:
 	var fixture_levels := [4, 0, -2, 1.5, "7"]
 	for i in fixture_levels.size():
 		add_chart("Five", "Five(%d).json" % i, false, 112, fixture_levels[i])
+	# The authored tiers deliberately differ from the alphabetical filename order.
+	var authored_ids := ["ex-hard", "hard", "easy", "normal"]
+	var authored_levels := [12345678, 1234, 9, 10]
+	for i in authored_ids.size():
+		add_chart("Authored", "Chart%d.json" % i, false, 112, authored_levels[i], authored_ids[i])
 	var front := FrontMenu.new()
 	front.theme = AppStyle.make_theme()
 	front.songs_root = fixture
@@ -139,11 +146,13 @@ func _run() -> void:
 	var mixed_index := -1
 	var five_index := -1
 	var single_index := -1
+	var authored_index := -1
 	for candidate in front.tracks.size():
 		match front.tracks[candidate].directory.get_file():
 			"Mixed": mixed_index = candidate
 			"Five": five_index = candidate
 			"Other": single_index = candidate
+			"Authored": authored_index = candidate
 	var launched: Array[String] = []
 	front.play_requested.connect(func(path: String) -> void: launched.append(path))
 	var five_charts: Array = front.tracks[five_index].charts
@@ -155,16 +164,20 @@ func _run() -> void:
 	front.BestRecords.save_run(first_path, record, front.records_directory)
 	front.dial.select_index(five_index, false)
 	await process_frame
-	var metadata_origin := front.song_meta_label.global_position
+	check(not front.difficulty_label.visible, "A legacy chart keeps its existing metadata row")
+	var bpm_origin := front.bpm_unit.global_position
+	var dot_origin := front.meta_dot.global_position
+	var duration_origin := front.duration_label.global_position
 	check(front.bpm_value.text == "112", "The five-chart fixture displays a three-digit tempo")
 	check_difficulty_fade(front, five_index)
 	var badge := front.dial.diamond_rect(five_index)
+	check(front.dial.get_tooltip(badge.get_center()).is_empty(), "Hovering the difficulty diamond has no popup text")
 	for expected in [1, 2, 3, 4, 0]:
 		await tap_dial(front.dial, badge.get_center())
 		check(front.selected_chart == expected and launched.is_empty(), "Tapping the same diamond cycles to chart %d without starting play" % expected)
 		check(front.dial.diamond_rect(five_index) == badge, "The difficulty target stays fixed on chart %d" % expected)
 		var expected_score := str(record.score) if expected == 0 else "—"
-		check(front.record_score.text == expected_score, "Chart %d shows its own best record" % expected)
+		check(front.record_score.text.replace(",", "") == expected_score, "Chart %d shows its own best record" % expected)
 	await press_key(KEY_LEFT)
 	check(front.selected_chart == 4 and launched.is_empty(), "Left wraps from the first of five charts to the last")
 	await press_key(KEY_RIGHT)
@@ -174,7 +187,7 @@ func _run() -> void:
 	check(front.selected_track == single_index and front.selected_chart == 0 and launched.is_empty(), "A single-chart song keeps its difficulty when its diamond is tapped")
 	front.dial.select_index(mixed_index, false)
 	await process_frame
-	check(front.bpm_value.text == "95" and front.song_meta_label.global_position == metadata_origin, "A two-digit tempo keeps BPM, the separator and the duration in place")
+	check(front.bpm_value.text == "95" and front.bpm_unit.global_position == bpm_origin and front.meta_dot.global_position == dot_origin and front.duration_label.global_position == duration_origin, "A two-digit tempo keeps BPM, the separator and the duration in place")
 	check(front.selected_chart == 1, "A playable alternate is selected when the first chart is broken")
 	front.dial.select_index(five_index, false)
 	await tap_dial(front.dial, front.dial.diamond_rect(mixed_index).get_center())
@@ -184,6 +197,19 @@ func _run() -> void:
 	check(front.selected_chart == 1 and launched.is_empty(), "Cycling past the final playable chart skips the unavailable default")
 	await tap_dial(front.dial, front.dial.bar_rect(mixed_index).get_center())
 	check(launched.size() == 1 and launched[0] == str(mixed.charts[1].path), "The song bar starts the exact playable alternate when its default is unavailable")
+	front.dial.select_index(authored_index, false)
+	var expected_colors := [AppStyle.RED, GuiLayout.TWO_BEAT_LIGHT, GameGrid.TEAL, GameGrid.VIOLET]
+	var expected_names := ["Ex-hard", "Hard", "Easy", "Normal"]
+	for i in authored_ids.size():
+		front.dial.select_chart(authored_index, i, false)
+		var chart: Dictionary = front.tracks[authored_index].charts[i]
+		check(chart.difficulty == authored_ids[i] and chart.difficulty_level == authored_levels[i], "Discovery reads the saved tier and level from each chart")
+		check(front.long_level_label.visible == (i < 2), "Only levels too wide for a badge gain a separate readout")
+		if i < 2:
+			check(front.long_level_label.text == "Lv. %d" % authored_levels[i], "Distinct long levels remain identifiable in full")
+		check(front.difficulty_label.visible and front.difficulty_label.text == expected_names[i], "Song details show the selected chart's difficulty name")
+		check(front.library_header.color == expected_colors[i] and front.difficulty_label.get_theme_color("font_color") == expected_colors[i], "The selected chart's saved tier sets its hue regardless of filename order")
+		check(front.dial.accessibility_name.contains("레벨 %s" % chart.difficulty_level), "The focused diamond exposes the selected chart's level")
 	front.queue_free()
 	await process_frame
 	remove_tree(fixture)

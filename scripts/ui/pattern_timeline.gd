@@ -5,8 +5,11 @@ signal note_toggled(beat: float, cell: int)
 signal repeat_selection_changed
 
 const RepeatIndicators = preload("res://scripts/core/repeat_indicator_groups.gd")
+const SongTime = preload("res://scripts/ui/editor_song_time.gd")
 
 var phrase: Dictionary = {"length_beats": 4.0, "notes": []}
+var song_time: SongTime
+var response_selected := false
 var snap := 4
 var playhead := -1.0
 var preview_highlights: Dictionary = {}
@@ -81,7 +84,12 @@ func _draw() -> void:
 		var is_beat := tick % snap == 0
 		draw_line(Vector2(x, TOP), Vector2(x, TOP + 4.0 * row - 4.0), AppStyle.LINE if is_beat else Color("182234"), 1.0)
 		if is_beat:
-			draw_string(font, Vector2(x + 3.0, 23.0), str(int(beat)), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, AppStyle.MUTED)
+			var label := str(int(beat))
+			if song_time != null and not song_time.chart.is_empty():
+				var start := float(phrase.response_beat if response_selected else phrase.show_beat)
+				label += "  ·  " + song_time.ruler_time(start + beat)
+			var label_x := minf(x + 3.0, size.x - font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x)
+			draw_string(font, Vector2(label_x, 23.0), label, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, AppStyle.MUTED)
 	var notes := TouchChart.playable_notes(phrase)
 	for index in range(notes.size()):
 		var note: Dictionary = notes[index]

@@ -57,6 +57,7 @@ func _capture() -> void:
 			player._press(int(note.cell))
 		if phase in ["paused", "timing-settings"]:
 			player._pause()
+		if phase == "timing-settings":
 			player._show_settings()
 		if phase == "finished":
 			player.session.auto_play(10000.0)

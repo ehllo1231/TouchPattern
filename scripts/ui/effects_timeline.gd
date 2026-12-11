@@ -7,6 +7,8 @@ signal edge_moved(index: int, key: String, beat: float)
 const PX := 26.0
 const LEFT := 16.0
 const ROW := Rect2(0, 41, 0, 32)
+const SongTime = preload("res://scripts/ui/editor_song_time.gd")
+var song_time: SongTime
 var chart := {}
 var selected := -1
 var cursor := 0.0
@@ -32,8 +34,10 @@ func _draw() -> void:
 	for beat in range(floori(first), ceili(first + size.x / PX) + 1):
 		var x := _x(beat)
 		draw_line(Vector2(x, 26), Vector2(x, 115), AppStyle.LINE)
-		if beat % 2 == 0:
-			draw_string(font, Vector2(x + 2, 22), str(beat), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, AppStyle.MUTED)
+		if beat % 4 == 0 and song_time != null and not song_time.chart.is_empty():
+			var label := "%d  ·  %s" % [beat, song_time.ruler_time(beat)]
+			if x + 2 >= 0 and x + 2 + font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x <= size.x:
+				draw_string(font, Vector2(x + 2, 22), label, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, AppStyle.MUTED)
 	var effects: Array = chart.get("effects", [])
 	for index in effects.size():
 		if index != selected:

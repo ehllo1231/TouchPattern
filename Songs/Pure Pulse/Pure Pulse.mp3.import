@@ -1,0 +1,19 @@
+[remap]
+
+importer="mp3"
+type="AudioStreamMP3"
+uid="uid://bgyd1337t74o2"
+path="res://.godot/imported/Pure Pulse.mp3-481422b1456a044f18f1946fc4f984f8.mp3str"
+
+[deps]
+
+source_file="res://Songs/Pure Pulse/Pure Pulse.mp3"
+dest_files=["res://.godot/imported/Pure Pulse.mp3-481422b1456a044f18f1946fc4f984f8.mp3str"]
+
+[params]
+
+loop=false
+loop_offset=0
+bpm=0
+beat_count=0
+bar_beats=4

@@ -1,0 +1,19 @@
+[remap]
+
+importer="mp3"
+type="AudioStreamMP3"
+uid="uid://dh142ilsv6wvc"
+path="res://.godot/imported/해가 지는 게 아쉬웠는데.mp3-c8c1d7e99f183c247faca5438f705962.mp3str"
+
+[deps]
+
+source_file="res://Songs/해가 지는 게 아쉬웠는데/해가 지는 게 아쉬웠는데.mp3"
+dest_files=["res://.godot/imported/해가 지는 게 아쉬웠는데.mp3-c8c1d7e99f183c247faca5438f705962.mp3str"]
+
+[params]
+
+loop=false
+loop_offset=0
+bpm=0
+beat_count=0
+bar_beats=4

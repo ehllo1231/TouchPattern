@@ -72,6 +72,50 @@ func find_bpm(maker: ChartMaker) -> void:
 		await process_frame
 
 
+# Reopen the analyzer on the map it just produced, then move the same
+# numbered pulse to half-beat chart coordinates without moving the music.
+func recheck_map(maker: ChartMaker) -> bool:
+	var bpm := float(maker.chart.bpm)
+	var original_offset := float(maker.chart.offset_seconds)
+	var original_changes: Array = maker.chart.bpm_changes.duplicate(true)
+	var original_phrases: Array = maker.chart.phrases.duplicate(true)
+	for phase: float in [0.0, 0.5]:
+		var changes: Array = original_changes.duplicate(true)
+		var phrases: Array = original_phrases.duplicate(true)
+		for change in changes:
+			change.beat += phase
+		for phrase in phrases:
+			phrase.show_beat += phase
+			phrase.response_beat += phase
+		maker.chart.phrases = phrases
+		maker._set_tempos(bpm, changes)
+		maker.offset_spin.value = original_offset - phase * 60.0 / bpm
+		var offset := float(maker.chart.offset_seconds)
+		await find_bpm(maker)
+		if maker.chart.bpm != bpm or maker.chart.offset_seconds != offset or maker.chart.phrases != phrases or not TouchChart.same_bpm_changes(maker.chart.bpm_changes, changes):
+			printerr("Repeated analysis changed the calibrated map at phase ", phase)
+			return false
+		if not "유지" in maker.status_label.text:
+			printerr("Repeated analysis did not confirm the existing grid: ", maker.status_label.text)
+			return false
+	# Delete the sections and verify the button really repairs the shifted
+	# map, including the slowing outro, at the same authored beat numbers.
+	var blank_offset := float(maker.chart.offset_seconds)
+	var shifted_phrases: Array = maker.chart.phrases.duplicate(true)
+	maker._set_tempos(bpm, [])
+	await find_bpm(maker)
+	var original := {"bpm": bpm, "offset_seconds": original_offset, "bpm_changes": original_changes}
+	var errors := PackedFloat64Array()
+	for beat in 459:
+		var expected := TouchChart.beat_to_seconds(original, beat)
+		var fitted := TouchChart.beat_to_seconds(maker.chart, beat + 0.5)
+		errors.append(absf(fitted - expected))
+	errors.sort()
+	var tail := errors[ceili(0.99 * errors.size()) - 1]
+	print("Rebuilt half-beat map: ", maker.status_label.text, ", P99 ", tail * 1000.0, " ms")
+	return maker.chart.offset_seconds == blank_offset and maker.chart.phrases == shifted_phrases and tail < 0.001
+
+
 func run() -> void:
 	if AudioServer.get_mix_rate() != 44100 or not FileAccess.file_exists(SONG):
 		printerr("This recording benchmark needs MAL-F.mp3 and a 44100 Hz mixer.")
@@ -82,6 +126,7 @@ func run() -> void:
 	maker.note_sounds.set_enabled(true, false)
 	maker.note_sounds.set_volume_percent(100.0, false)
 	maker._new_chart()
+	maker.auto_mode_check.button_pressed = true
 	maker._set_audio(SONG)
 	maker.chart.phrases = quarter_patterns().slice(0, 3)
 	var scratch := "user://malf_quarters_%d.json" % OS.get_process_id()
@@ -97,6 +142,8 @@ func run() -> void:
 	await find_bpm(maker)
 	var intact: bool = loaded and maker.chart.phrases == draft
 	var passed := check_preview(maker, "auto") and intact and fixed_ok
+	var kept := await recheck_map(maker)
+	passed = passed and kept
 	var authored := SONG.get_basename() + ".json"
 	if FileAccess.file_exists(authored):
 		var saved_ok := maker._load_chart(authored) and check_preview(maker, "saved")

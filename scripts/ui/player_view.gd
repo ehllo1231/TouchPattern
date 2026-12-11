@@ -1,7 +1,7 @@
 class_name PlayerView
 extends Control
 
-signal song_select_requested
+signal song_select_requested(tap_position: Vector2)
 signal manual_note_pressed
 signal manual_hit_confirmed(event: InputEvent)
 
@@ -14,6 +14,7 @@ var initial_phrase := -1
 var autoplay := false
 var auto_mode := false
 var show_song_select := false
+var save_best_record := false
 var preview_mode := false
 var gui_layout_path := GuiLayout.PATH
 var gui_layout: GuiLayout
@@ -61,13 +62,17 @@ var menu_heading: Label
 var menu_results: Label
 var menu_error: Label
 var start_button: Button
-var restart_button: Button
 var settings_button: Button
 var song_select_button: Button
 var settings_panel := VBoxContainer.new()
 var timing_spin := SpinBox.new()
 var av_sync_spin := SpinBox.new()
-var open_dialog := FileDialog.new()
+var pause_sheet := preload("res://scripts/ui/pause_sheet.gd").new()
+var _select_tap_position := Vector2.INF
+var menu_dim := ColorRect.new()
+var _pause_backdrop := Control.new()
+var _pause_blur_material := ShaderMaterial.new()
+var summary_column := VBoxContainer.new()
 
 
 func _ready() -> void:
@@ -87,6 +92,8 @@ func _ready() -> void:
 	apply_gui_layout(GuiLayout.read(gui_layout_path))
 	if preview_mode:
 		menu.hide()
+		menu.mouse_behavior_recursive = Control.MOUSE_BEHAVIOR_DISABLED
+		pause_sheet.set_process_input(false)
 		set_process(false)
 		set_process_unhandled_key_input(false)
 		hud.pause_button.disabled = true
@@ -141,13 +148,6 @@ func _build_ui() -> void:
 	hud.auto_badge.visible = auto_mode
 	progress = hud.progress
 	_build_menu()
-	open_dialog.file_mode = FileDialog.FILE_MODE_OPEN_FILE
-	open_dialog.access = FileDialog.ACCESS_FILESYSTEM
-	open_dialog.use_native_dialog = true
-	open_dialog.filters = PackedStringArray(["*.json ; TouchPattern 채보"])
-	open_dialog.title = "채보 열기"
-	open_dialog.file_selected.connect(_load_chart)
-	add_child(open_dialog)
 	resized.connect(_layout_ui)
 	_layout_ui()
 
@@ -157,10 +157,10 @@ func _build_menu() -> void:
 	menu.z_index = 20
 	add_child(menu)
 	menu.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var dim := ColorRect.new()
-	dim.color = Color(0.027, 0.025, 0.047, 0.88)
-	menu.add_child(dim)
-	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_build_pause_backdrop()
+	menu_dim.color = Color(0.027, 0.025, 0.047, 0.88)
+	menu.add_child(menu_dim)
+	menu_dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	menu_surface.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	menu.add_child(menu_surface)
 	menu_scroller.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -186,52 +186,79 @@ func _build_menu() -> void:
 	style.content_margin_bottom = 24
 	card.add_theme_stylebox_override("panel", style)
 	center.add_child(card)
-	var column := VBoxContainer.new()
-	column.add_theme_constant_override("separation", 14)
-	card.add_child(column)
+	summary_column.add_theme_constant_override("separation", 14)
+	card.add_child(summary_column)
 	var brand := AppStyle.label("R I N N E R", 13, GameGrid.VIOLET)
 	brand.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	column.add_child(brand)
+	summary_column.add_child(brand)
 	menu_heading = AppStyle.label("리듬을 기억하세요", 28, Color("eee7fa"))
 	menu_heading.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	column.add_child(menu_heading)
-	title_label = AppStyle.label("First Echo", 20)
+	summary_column.add_child(menu_heading)
+	title_label = AppStyle.label("", 20)
 	title_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	title_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	column.add_child(title_label)
+	summary_column.add_child(title_label)
 	detail_label = AppStyle.label("", 14, AppStyle.MUTED)
 	detail_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	detail_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	column.add_child(detail_label)
+	summary_column.add_child(detail_label)
 	menu_results = AppStyle.label("", 16, GameGrid.TEAL)
 	menu_results.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	menu_results.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	menu_results.visible = false
-	column.add_child(menu_results)
+	summary_column.add_child(menu_results)
 	menu_error = AppStyle.label("", 15, AppStyle.RED)
 	menu_error.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	menu_error.visible = false
-	column.add_child(menu_error)
+	summary_column.add_child(menu_error)
 	start_button = _menu_button("시작하기", _toggle, true)
-	column.add_child(start_button)
-	restart_button = _menu_button("다시 시작", _start)
-	column.add_child(restart_button)
+	summary_column.add_child(start_button)
 	settings_button = _menu_button("소리 · 타이밍 설정", _show_settings)
-	column.add_child(settings_button)
+	summary_column.add_child(settings_button)
 	settings_panel.add_theme_constant_override("separation", 12)
 	settings_panel.visible = false
-	column.add_child(settings_panel)
+	summary_column.add_child(settings_panel)
 	_build_settings()
 	song_select_button = _menu_button("곡 선택으로", _return_to_songs)
 	song_select_button.visible = show_song_select
-	column.add_child(song_select_button)
-	var utilities := HBoxContainer.new()
-	utilities.add_theme_constant_override("separation", 10)
-	utilities.visible = not OS.has_feature("mobile")
-	column.add_child(utilities)
-	utilities.add_child(_menu_button("채보 열기", _open_chart))
-	utilities.add_child(_menu_button("메이커 ↗", _open_maker))
-	utilities.add_child(_menu_button("GUI ↗", _open_gui_editor))
+	summary_column.add_child(song_select_button)
+	menu_surface.add_child(pause_sheet)
+	pause_sheet.resume_button.pressed.connect(_toggle)
+	pause_sheet.restart_button.pressed.connect(_start)
+	pause_sheet.select_button.gui_input.connect(_track_select_input)
+	pause_sheet.select_button.pressed.connect(_return_to_songs)
+	pause_sheet.settings_button.pressed.connect(_show_settings)
+	pause_sheet.back_button.pressed.connect(_show_settings)
+	settings_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	pause_sheet.hide()
+
+
+func _build_pause_backdrop() -> void:
+	_pause_backdrop.name = "PausedGameplay"
+	_pause_backdrop.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	menu.add_child(_pause_backdrop)
+	_pause_backdrop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	# Copy only while paused, after the stage and before any menu or decoration.
+	var capture := BackBufferCopy.new()
+	capture.name = "CaptureStageAndHUD"
+	capture.copy_mode = BackBufferCopy.COPY_MODE_VIEWPORT
+	_pause_backdrop.add_child(capture)
+	var blur := ColorRect.new()
+	_pause_blur_material.shader = preload("res://scripts/ui/pause_stage_blur.gdshader")
+	blur.material = _pause_blur_material
+	blur.name = "Blur"
+	var dim := ColorRect.new()
+	dim.name = "IndigoDim"
+	dim.color = Color(0.022, 0.030, 0.066, 0.56)
+	var corners := ColorRect.new()
+	corners.name = "CornerLight"
+	var corner_material := ShaderMaterial.new()
+	corner_material.shader = preload("res://scripts/ui/pause_corner_light.gdshader")
+	corners.material = corner_material
+	for layer in [blur, dim, corners]:
+		layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_pause_backdrop.add_child(layer)
+		layer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 
 
 func _menu_button(text: String, action: Callable, primary: bool = false) -> Button:
@@ -253,16 +280,16 @@ func _build_settings() -> void:
 	var detailed_row := HBoxContainer.new()
 	settings_panel.add_child(detailed_row)
 	detailed_judgment_check.text = "상세 판정 보기"
-	detailed_judgment_check.focus_mode = Control.FOCUS_NONE
+	detailed_judgment_check.focus_mode = Control.FOCUS_ALL
 	detailed_judgment_check.button_pressed = detailed_judgment
 	detailed_judgment_check.custom_minimum_size.y = 76
 	detailed_judgment_check.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	detailed_judgment_check.add_theme_font_size_override("font_size", 16)
-	for checkbox_state in ["normal", "hover", "pressed", "hover_pressed", "focus"]:
+	for checkbox_state in ["normal", "hover", "pressed", "hover_pressed"]:
 		detailed_judgment_check.add_theme_stylebox_override(checkbox_state, StyleBoxEmpty.new())
 	detailed_judgment_check.toggled.connect(_set_detailed_judgment)
 	detailed_row.add_child(detailed_judgment_check)
-	var direction_hint := AppStyle.label("− 빠름 · + 늦음", 12, AppStyle.MUTED)
+	var direction_hint := AppStyle.label("− 빠름 · + 늦음", 17, AppStyle.MUTED)
 	direction_hint.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	detailed_row.add_child(direction_hint)
 	var sound_row := HBoxContainer.new()
@@ -270,19 +297,25 @@ func _build_settings() -> void:
 	settings_panel.add_child(sound_row)
 	note_sound_check.text = "노트 효과음"
 	note_sound_check.button_pressed = note_sounds.enabled
-	note_sound_check.focus_mode = Control.FOCUS_NONE
+	note_sound_check.focus_mode = Control.FOCUS_ALL
 	note_sound_check.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	note_sound_check.custom_minimum_size.y = 76
 	note_sound_check.add_theme_font_size_override("font_size", 16)
-	for checkbox_state in ["normal", "hover", "pressed", "hover_pressed", "focus"]:
+	for checkbox_state in ["normal", "hover", "pressed", "hover_pressed"]:
 		note_sound_check.add_theme_stylebox_override(checkbox_state, StyleBoxEmpty.new())
 	note_sound_check.toggled.connect(note_sounds.set_enabled)
 	note_sounds.enabled_changed.connect(note_sound_check.set_pressed_no_signal)
 	sound_row.add_child(note_sound_check)
 	note_volume = NoteVolumeControl.new(note_sounds)
 	note_volume.slider.custom_minimum_size = Vector2(110, 76)
+	note_volume.slider.focus_mode = Control.FOCUS_ALL
+	note_volume.value_label.add_theme_font_size_override("font_size", 18)
+	note_volume.value_label.custom_minimum_size.x = 52
 	sound_row.add_child(note_volume)
 	vibration_control = HitVibrationControl.new(hit_vibration, preferences_path)
+	vibration_control.slider.focus_mode = Control.FOCUS_ALL
+	vibration_control.value_label.add_theme_font_size_override("font_size", 18)
+	vibration_control.value_label.custom_minimum_size.x = 52
 	settings_panel.add_child(vibration_control)
 	var timing_row := HBoxContainer.new()
 	settings_panel.add_child(timing_row)
@@ -299,7 +332,7 @@ func _build_settings() -> void:
 	timing_spin.add_theme_font_size_override("font_size", 16)
 	timing_spin.value_changed.connect(_save_offset)
 	timing_row.add_child(timing_spin)
-	var hint := AppStyle.label("입력이 늦으면 + 방향으로 조정하세요.", 13, AppStyle.MUTED)
+	var hint := AppStyle.label("입력이 늦으면 + 방향으로 조정하세요.", 17, AppStyle.MUTED)
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	settings_panel.add_child(hint)
 	var sync_row := HBoxContainer.new()
@@ -317,13 +350,14 @@ func _build_settings() -> void:
 	av_sync_spin.add_theme_font_size_override("font_size", 16)
 	av_sync_spin.value_changed.connect(_save_av_offset)
 	sync_row.add_child(av_sync_spin)
-	var sync_hint := AppStyle.label("화면이 음악보다 빠르면 +로 조정하세요.", 13, AppStyle.MUTED)
+	var sync_hint := AppStyle.label("화면이 음악보다 빠르면 +로 조정하세요.", 17, AppStyle.MUTED)
 	sync_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	settings_panel.add_child(sync_hint)
 
 
 func apply_gui_layout(layout: GuiLayout) -> void:
 	gui_layout = layout
+	pause_sheet.apply_gui_layout(layout)
 	repeat_indicators.apply_layout(layout)
 	demo_pad.size = Vector2.ONE * layout.demo_grid_size
 	demo_pad.position = Vector2(270, 368) - demo_pad.size * 0.5
@@ -336,6 +370,20 @@ func apply_gui_layout(layout: GuiLayout) -> void:
 		_set_phase(_visual_phase, _visual_phrase, true)
 		if state in ["playing", "paused"]:
 			_show_demo_at(_last_time)
+
+
+func set_pause_preview(active: bool) -> void:
+	if not preview_mode:
+		return
+	if active:
+		var sample := TouchChart.read(TouchChart.SAMPLE)
+		var song := TouchChart.playback_title(sample.chart) if sample.has("chart") else ""
+		pause_sheet.present(song, true)
+		menu_dim.hide()
+		menu_scroller.hide()
+	_pause_backdrop.visible = active
+	pause_sheet.visible = active
+	menu.visible = active
 
 
 func _position_timing_readout() -> void:
@@ -359,6 +407,8 @@ func _layout_ui() -> void:
 		surface.size = DESIGN_SIZE
 		surface.scale = Vector2.ONE * factor
 		surface.position = (size - DESIGN_SIZE * factor) * 0.5
+	pause_sheet.fit(size / factor)
+	_pause_blur_material.set_shader_parameter("stage_width_uv", DESIGN_SIZE.x * factor / maxf(size.x, 1.0))
 
 
 func _load_chart(path: String, from_phrase: int = -1) -> void:
@@ -381,7 +431,7 @@ func _load_chart(path: String, from_phrase: int = -1) -> void:
 		_session_start_beat = float(chart.phrases[from_phrase].show_beat)
 		_start_seconds = TransitionWarning.section_start_seconds(chart, chart.phrases[from_phrase])
 	state = "ready"
-	title_label.text = str(chart.title)
+	title_label.text = TouchChart.playback_title(chart)
 	detail_label.text = "%s · %s BPM%s" % [str(chart.get("artist", "TouchPattern")), str(chart.bpm), " · AUTO" if auto_mode else ""]
 	timing_spin.set_value_no_signal(offset_ms)
 	_reset_session()
@@ -422,6 +472,7 @@ func _start() -> void:
 	_last_sound_time = _last_time
 	state = "playing"
 	var music: AudioStream = note_sounds.demo_mix if note_sounds.demo_mix != null else stream
+	hud.show()
 	clock.start(music, _start_seconds, _music_end_seconds(), TouchChart.audio_fade_out_seconds(chart, stream.get_length()))
 	progress.value = clampf(_start_seconds / _run_end_seconds(), 0.0, 1.0) * 100.0
 	menu.hide()
@@ -437,6 +488,7 @@ func _toggle() -> void:
 			clock.resume()
 			state = "playing"
 			menu.hide()
+			hud.show()
 			input_pad.interactive = not auto_mode and not _judging_finished
 			demo_pad.visuals_paused = false
 			input_pad.visuals_paused = false
@@ -457,25 +509,33 @@ func _pause() -> void:
 
 
 func _show_menu() -> void:
-	transition_warning.hide()
 	input_pad.interactive = false
-	match state:
-		"paused":
-			menu_heading.text = "일시정지"
-			start_button.text = "계속하기"
-		"finished":
+	var paused := state == "paused"
+	_pause_backdrop.visible = paused
+	menu_dim.visible = not paused
+	menu_scroller.visible = not paused
+	if paused:
+		pause_sheet.present(TouchChart.playback_title(session.chart), show_song_select)
+	else:
+		transition_warning.hide()
+		if settings_panel.get_parent() != summary_column:
+			settings_panel.reparent(summary_column, false)
+			summary_column.move_child(settings_panel, settings_button.get_index() + 1)
+		if state == "finished":
 			menu_heading.text = "연주 완료" if auto_mode else "플레이 완료"
 			start_button.text = "다시 플레이"
-		_:
+		else:
 			menu_heading.text = "RINNER"
 			start_button.text = "시작하기"
-	restart_button.visible = state == "paused"
+	pause_sheet.visible = paused
 	menu_results.visible = state == "finished"
 	if state == "finished":
 		menu_results.text = "%06d  ·  최대 콤보 %d\n정확도 %.1f%%\n\nPERFECT %d  ·  GOOD %d  ·  OK %d\nMISS %d" % [session.score, session.max_combo, session.accuracy(), session.counts.PERFECT, session.counts.GOOD, session.counts.OK, session.counts.MISS]
 	settings_panel.hide()
 	menu_scroller.scroll_vertical = 0
 	menu.show()
+	if paused:
+		pause_sheet.resume_button.grab_focus(true)
 
 
 func _process(_delta: float) -> void:
@@ -662,7 +722,7 @@ func _update_stats() -> void:
 func _finish() -> void:
 	clock.stop()
 	note_sounds.stop()
-	if show_song_select and not auto_mode and not preview_mode and _session_start_beat == -INF:
+	if save_best_record and not auto_mode and not preview_mode and _session_start_beat == -INF:
 		preload("res://scripts/core/best_records.gd").save_run(chart_path, session)
 	state = "finished"
 	timing_readout.clear()
@@ -678,35 +738,47 @@ func _message(text: String, color: Color) -> void:
 	menu_error.show()
 
 
-func _open_chart() -> void:
-	_pause()
-	open_dialog.popup_centered_ratio(0.8)
+func _track_select_input(event: InputEvent) -> void:
+	if event is InputEventScreenTouch or (event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT):
+		_select_tap_position = pause_sheet.select_button.get_global_transform_with_canvas() * event.position
+	elif event is InputEventKey or event is InputEventJoypadButton:
+		_select_tap_position = Vector2.INF
 
 
 func _return_to_songs() -> void:
+	var tap_position := _select_tap_position if state == "paused" else Vector2.INF
+	_select_tap_position = Vector2.INF
 	clock.stop()
 	note_sounds.stop()
 	input_pad.interactive = false
 	state = "ready"
-	song_select_requested.emit()
-
-
-func _open_maker() -> void:
-	_pause()
-	if AppStyle.launch(chart_path if not chart_path.is_empty() else TouchChart.SAMPLE, true) < 0:
-		_message("채보 메이커 창을 열 수 없어요.", AppStyle.RED)
-
-
-func _open_gui_editor() -> void:
-	_pause()
-	if AppStyle.launch_gui_editor() < 0:
-		_message("GUI 에디터 창을 열 수 없어요.", AppStyle.RED)
+	song_select_requested.emit(tap_position)
 
 
 func _show_settings() -> void:
 	if state == "playing":
 		_pause()
+	if state == "paused":
+		var open := not pause_sheet.settings_view.visible
+		if open and settings_panel.get_parent() != pause_sheet.options_scroller:
+			settings_panel.reparent(pause_sheet.options_scroller, false)
+		settings_panel.visible = open
+		pause_sheet.show_options(open)
+		if open:
+			detailed_judgment_check.grab_focus(true)
+		else:
+			pause_sheet.settings_button.grab_focus()
+		return
 	settings_panel.visible = not settings_panel.visible
+
+
+func back() -> void:
+	if state == "paused" and pause_sheet.settings_view.visible:
+		_show_settings()
+	elif state == "paused":
+		_toggle()
+	else:
+		_pause()
 
 
 func _save_offset(value: float) -> void:
@@ -750,7 +822,7 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	elif key == KEY_R:
 		_start()
 	elif key == KEY_ESCAPE:
-		_toggle() if state == "paused" else _pause()
+		back()
 	else:
 		return
 	get_viewport().set_input_as_handled()

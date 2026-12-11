@@ -73,6 +73,14 @@ func stop_listening() -> void:
 		timing_readout.visuals_paused = true
 
 
+func resume_listening() -> void:
+	state = "playing"
+	input_pad.interactive = not auto_mode
+	demo_pad.visuals_paused = false
+	input_pad.visuals_paused = false
+	timing_readout.visuals_paused = false
+
+
 func set_auto(enabled: bool) -> void:
 	auto_mode = enabled
 	hud.auto_badge.visible = enabled

@@ -54,11 +54,25 @@ func _run() -> void:
 	# Exercise the same FileDialog confirmation as native save, without opening
 	# a modal Windows window during the headless regression suite.
 	maker.save_dialog.use_native_dialog = false
+	maker.tabs.current_tab = 2
+	check(maker.difficulty.is_visible_in_tree() and not maker.dirty and maker.difficulty.level.text.is_empty(), "Opening the difficulty tab leaves legacy chart metadata unassigned")
 	maker._new_chart()
 	maker._set_audio(audio_path)
 	maker.title_edit.text = "새 채보"
 	maker.title_edit.text_changed.emit("새 채보")
 	maker._toggle_note(0.0, 0)
+	maker.difficulty.choices[2].button_pressed = true
+	maker.difficulty.choices[2].pressed.emit()
+	var level_input := maker.difficulty.level
+	level_input.text = "12"
+	level_input.text_changed.emit(level_input.text)
+	check(maker.chart.get("difficulty") == "hard" and maker.chart.get("difficulty_level") == 12, "Choosing Hard and typing its numeric level edits the current chart immediately")
+	level_input.text = "12x"
+	level_input.text_changed.emit(level_input.text)
+	check(level_input.text == "12" and maker.chart.get("difficulty_level") == 12 and maker.difficulty.level_error.visible, "An invalid keystroke keeps the previous numeric level and explains the constraint")
+	level_input.text = "9007199254740993"
+	level_input.text_changed.emit(level_input.text)
+	check(level_input.text == "12" and maker.difficulty.level_error.visible, "A value JSON would round to a different level is refused before saving")
 	check(maker.chart_path.is_empty() and maker.dirty and "아직 저장하지 않은 채보" in maker.path_label.text, "A new chart is explicitly unsaved instead of pointing at AppData/untitled.json")
 	var draft := maker.chart.duplicate(true)
 	maker._save()
@@ -75,6 +89,8 @@ func _run() -> void:
 	check(not maker.save_dialog.visible and chosen_path in maker.status_label.text and maker.path_label.tooltip_text == chosen_path, "The success message and path display identify the actual selected file")
 	var saved := TouchChart.read(chosen_path)
 	check(str(saved.error).is_empty() and saved.chart.title == "새 채보", "The selected file contains the edited chart")
+	check(saved.chart.get("difficulty") == "hard" and saved.chart.get("difficulty_level") == 12, "Saving writes both the authored grade and numeric level")
+	check(maker._load_chart(chosen_path) and maker.difficulty.choices[2].button_pressed and maker.difficulty.level.text == "12" and not maker.dirty, "Reopening reconstructs the selected grade and editable numeric level")
 	check(not str(saved.chart.audio).is_absolute_path() and TouchChart.audio_path(saved.chart, chosen_path) == audio_path, "Saving to another folder preserves the external audio via a correct relative reference")
 	var settings := ConfigFile.new()
 	check(settings.load(maker.preferences_path) == OK and settings.get_value("chart_maker", "recent_chart_path") == chosen_path, "Recent-chart restoration remembers the confirmed destination")
@@ -99,6 +115,7 @@ func _run() -> void:
 	check(TouchChart.read(other_path).chart.title == "다른 폴더에서 수정" and FileAccess.get_sha256(chosen_path) == original_hash, "Later saves update only the latest chosen destination")
 	check(TouchChart.audio_path(maker.chart, maker.chart_path) == audio_path, "The audio remains linked after repeated relocation")
 	maker._new_chart()
+	check(not maker.difficulty.choices[2].button_pressed and maker.difficulty.level.text.is_empty() and not maker.chart.has("difficulty_level"), "New charts clear the preceding document's grade and level")
 	maker._toggle_note(0.0, 0)
 	maker._save()
 	await process_frame

@@ -68,6 +68,22 @@ static func label(text: String, font_size: int = 14, color: Color = TEXT) -> Lab
 	return node
 
 
+static func neon_label_settings(face: Font, font_size: int, ink: Color, light: Color) -> LabelSettings:
+	var settings := LabelSettings.new()
+	settings.font = face
+	settings.font_size = font_size
+	settings.font_color = ink
+	# Centered glyph shadows fade away from the stroke; the native text is drawn last.
+	var widths := [14, 9, 6, 3, 1]
+	var weights := [0.090, 0.100, 0.130, 0.165, 0.21]
+	settings.stacked_shadow_count = widths.size()
+	for i in widths.size():
+		settings.set_stacked_shadow_offset(i, Vector2.ZERO)
+		settings.set_stacked_shadow_outline_size(i, widths[i])
+		settings.set_stacked_shadow_color(i, Color(light, light.a * weights[i]))
+	return settings
+
+
 static func button(text: String, action: Callable) -> Button:
 	var node := Button.new()
 	node.text = text

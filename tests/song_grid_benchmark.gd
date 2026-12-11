@@ -71,6 +71,17 @@ func indexed_errors(timing: Dictionary) -> PackedFloat64Array:
 	return errors
 
 
+func check_quarters(timing: Dictionary, numbered: bool, excerpt_p90: float) -> bool:
+	if not numbered:
+		return excerpt_p90 <= ADDITIONAL_P90_LIMIT_MS
+	# Some bass rises here are separate from the numbered drum (104.404 s
+	# vs 104.340438 s). Report both measurements and score all numbered hits.
+	var indexed := indexed_errors(timing)
+	var p99 := indexed[ceili(indexed.size() * 0.99) - 1]
+	print("  %d numbered drum hits: P99 %.3f, max %.2f ms" % [indexed.size(), p99, indexed[-1]])
+	return p99 < 1.0
+
+
 func run() -> void:
 	var maker := ChartMaker.new()
 	root.add_child(maker)
@@ -107,14 +118,9 @@ func run() -> void:
 		var extra_tail := ceili(extra.size() * 0.9) - 1
 		var extra_p90 := extra[extra_tail]
 		print("  Additional excerpts (%d landmarks) P90 %.2f ms" % [extra.size(), extra_p90])
-		if extra_p90 > ADDITIONAL_P90_LIMIT_MS:
+		var numbered := song == "해가 지는 게 아쉬웠는데"
+		if not check_quarters(maker.chart, numbered, extra_p90):
 			failed = true
-		if song == "해가 지는 게 아쉬웠는데":
-			var indexed := indexed_errors(maker.chart)
-			var p90 := indexed[ceili(indexed.size() * 0.9) - 1]
-			print("  %d numbered drum hits: median %.2f, P90 %.2f, max %.2f ms" % [indexed.size(), (indexed[(indexed.size() - 1) >> 1] + indexed[indexed.size() >> 1]) * 0.5, p90, indexed[-1]])
-			if p90 > P90_LIMIT_MS:
-				failed = true
 		var initial := float(maker.chart.offset_seconds)
 		maker.offset_align_button.pressed.emit()
 		while maker._beat_analysis_thread != null:
@@ -122,14 +128,8 @@ func run() -> void:
 		var aligned := distances(maker.chart, references[song])
 		var aligned_extra := distances(maker.chart, additional[song])
 		print("  BPM + fine alignment: offset %.3f -> %.3f s, P90 %.2f / %.2f ms (%s)" % [initial, maker.chart.offset_seconds, aligned[tail], aligned_extra[extra_tail], maker.status_label.text])
-		if aligned[tail] > P90_LIMIT_MS or aligned_extra[extra_tail] > ADDITIONAL_P90_LIMIT_MS:
+		if not check_quarters(maker.chart, numbered, aligned_extra[extra_tail]) or aligned[tail] > P90_LIMIT_MS:
 			failed = true
-		if song == "해가 지는 게 아쉬웠는데":
-			var indexed := indexed_errors(maker.chart)
-			var p90 := indexed[ceili(indexed.size() * 0.9) - 1]
-			print("  Aligned numbered P90 %.2f ms" % p90)
-			if p90 > P90_LIMIT_MS:
-				failed = true
 		# A failed/no-op fine adjustment could otherwise pass on an already
 		# accurate grid. Perturb the offset alone and recover the same map.
 		var aligned_offset := float(maker.chart.offset_seconds)
@@ -139,7 +139,7 @@ func run() -> void:
 			await process_frame
 		var recovered := distances(maker.chart, additional[song])
 		print("  Recovery from +37 ms: residual %.2f ms, P90 %.3f ms" % [(maker.chart.offset_seconds - aligned_offset) * 1000.0, recovered[extra_tail]])
-		if absf(maker.chart.offset_seconds - aligned_offset) > 0.0005 or recovered[extra_tail] > ADDITIONAL_P90_LIMIT_MS:
+		if not check_quarters(maker.chart, numbered, recovered[extra_tail]) or absf(maker.chart.offset_seconds - aligned_offset) > 0.0005:
 			failed = true
 		var worst_preview := 0.0
 		for excerpt: Array in references[song]:

@@ -42,14 +42,39 @@ func run() -> void:
 	check(maker.chart.effects[0].start_beat == 6 and maker.chart.effects[0].rate == 150, "Dragging the edge and entering heavy snow updates the chart")
 	panel.restore.pressed.emit()
 	check(panel.rate.value == 7.5, "Restore the mockup density")
-	panel.listen_requested.emit()
+	var transport := maker.preview_transport_button
+	panel.set_cursor(9.5)
+	await process_frame
+	var button_position := transport.global_position
+	panel.set_cursor(100.0)
+	await process_frame
+	check(transport.global_position == button_position, "Wider beat numbers leave the transport at the same pointer position")
+	panel.track.seek_requested.emit(8.0)
+	transport.pressed.emit()
+	check(is_equal_approx(maker.clock._origin_seconds, TouchChart.beat_to_seconds(maker.chart, 8)) and maker._preview_continuous, "The effects transport starts continuous playback from its cursor")
 	var session := maker._preview_session
 	panel.rate.value = 100
 	check(maker.clock.running and maker.playtest.snow.sections[0].rate == 100.0, "Density changes reach the playing game without restarting")
 	maker.tabs.current_tab = 0
 	maker.tabs.current_tab = 1
 	check(maker.clock.running and session == maker._preview_session, "Tab changes preserve playback")
-	panel.stop_requested.emit()
+	transport.pressed.emit()
+	maker.tabs.current_tab = 0
+	maker.tabs.current_tab = 1
+	check(not maker.clock.running and maker.playtest.session == session, "Switching tabs while paused keeps the same playtest session")
+	panel.track.seek_requested.emit(12.0)
+	check(not maker.clock.running and panel.track.cursor == 12.0, "Scrubbing while paused previews the requested beat")
+	transport.pressed.emit()
+	check(maker.clock.running and is_equal_approx(maker.clock._origin_seconds, TouchChart.beat_to_seconds(maker.chart, 12)), "The same transport plays from the new cursor after a paused seek")
+	transport.pressed.emit()
+	var song_end := maxf(TouchChart.end_beat(maker.chart), panel.audio_end)
+	panel.track.seek_requested.emit(song_end - 0.1)
+	transport.pressed.emit()
+	await create_timer(0.5).timeout
+	check(not maker.clock.running and is_equal_approx(panel.track.cursor, song_end), "The effects cursor holds the song end on natural completion")
+	transport.pressed.emit()
+	check(maker.clock.running and is_zero_approx(maker.clock._origin_seconds), "Pressing play at the song end replays from the beginning")
+	transport.pressed.emit()
 	var path := "user://snow-test-%d.json" % OS.get_process_id()
 	maker._save_to(path)
 	var saved := TouchChart.read(path)

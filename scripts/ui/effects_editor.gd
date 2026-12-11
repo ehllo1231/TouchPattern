@@ -2,9 +2,8 @@ extends VBoxContainer
 
 signal changed
 signal seek_requested(beat: float)
-signal listen_requested
-signal stop_requested
 
+var transport_header := HBoxContainer.new()
 var track := preload("res://scripts/ui/effects_timeline.gd").new()
 var scroll := HScrollBar.new()
 var choice := OptionButton.new()
@@ -23,18 +22,9 @@ var selected := -1
 
 func _ready() -> void:
 	add_theme_constant_override("separation", 14)
-	var header := HBoxContainer.new()
-	add_child(header)
-	header.add_child(AppStyle.label("연출 타임라인", 20))
-	header.add_child(position_label)
-	var play := AppStyle.button("▶", func(): listen_requested.emit())
-	play.tooltip_text = "여기부터 듣기"
-	play.accessibility_name = play.tooltip_text
-	header.add_child(play)
-	var pause := AppStyle.button("⏸", func(): stop_requested.emit())
-	pause.tooltip_text = "일시정지"
-	pause.accessibility_name = pause.tooltip_text
-	header.add_child(pause)
+	add_child(transport_header)
+	transport_header.add_child(AppStyle.label("연출 타임라인", 20))
+	transport_header.add_child(position_label)
 	var card := AppStyle.card()
 	add_child(card)
 	var column := VBoxContainer.new()
@@ -194,9 +184,12 @@ func _update_scroll() -> void:
 	scroll.max_value = maxf(scroll.page, maxf(maxf(last, audio_end), track.cursor) + 8)
 
 
-func set_cursor(beat: float, follow: bool = true) -> void:
+func set_cursor(beat: float, follow: bool = true, seconds: float = NAN) -> void:
 	track.cursor = maxf(0, beat)
-	position_label.text = "%.2f박" % track.cursor
+	if not chart.is_empty():
+		if is_nan(seconds):
+			seconds = TouchChart.beat_to_seconds(chart, track.cursor)
+		position_label.text = "%.2f박  ·  %s" % [track.cursor, track.SongTime.format_seconds(seconds)]
 	if follow and (track.cursor < scroll.value or track.cursor >= scroll.value + scroll.page):
 		_update_scroll()
 		scroll.value = maxf(0, track.cursor - 2)

@@ -2,6 +2,7 @@ class_name SongLibrary
 extends RefCounted
 
 const ROOT := "res://Songs"
+const Difficulty = preload("res://scripts/ui/chart_difficulty.gd")
 const DEFAULT_COVER := "res://assets/ui/song_cover_default.svg"
 const BUNDLED_HIGHLIGHTS := preload("res://assets/charts/song_highlights.json")
 const PREVIEW_LEAD_IN := 1.0
@@ -113,9 +114,12 @@ static func _read_track(path: String, audio_lengths: Dictionary, highlights: Dic
 	var notes := 0
 	for phrase: Dictionary in chart.phrases:
 		notes += TouchChart.playable_notes(phrase).size()
-	var level: Variant = chart.get("difficulty_level")
-	if (level is int or level is float) and is_finite(level) and level > 0 and floor(level) == level:
-		info.difficulty_level = int(level)
+	var difficulty := Difficulty.index_of(chart)
+	if difficulty >= 0:
+		info.difficulty = Difficulty.IDS[difficulty]
+	var level := Difficulty.level_of(chart)
+	if level > 0:
+		info.difficulty_level = level
 	info.artist = str(chart.get("artist", ""))
 	info.bpm = float(chart.bpm)
 	info.audio_path = audio_path

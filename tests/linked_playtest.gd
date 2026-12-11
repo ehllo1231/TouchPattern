@@ -99,6 +99,9 @@ func run() -> void:
 		await process_frame
 	check(not maker.clock.running and window.visible and game.session.counts.PERFECT == 1, "Real audio playback advances AUTO and stops both views at the selected boundary")
 	check(claps.is_empty(), "The linked game does not play a second copy of the editor's note sounds")
+	await check_preview_transport(maker)
+	check_paused_note_edits(maker, false)
+	check_paused_note_edits(maker, true)
 	check_rest_pattern(maker)
 	check_authored_warning(maker)
 	await check_repeat_seeks(maker)
@@ -109,6 +112,97 @@ func run() -> void:
 	await create_timer(0.2).timeout
 	print("Linked playtest: %d checks, %d failures" % [checks, failures])
 	quit(0 if failures == 0 else 1)
+
+
+func check_preview_transport(maker: ChartMaker) -> void:
+	maker._new_chart()
+	maker.bpm_spin.value = 120.0
+	maker.show_spin.value = 0.0
+	maker._toggle_note(0.0, 0)
+	maker._add_phrase()
+	maker._toggle_note(0.0, 1)
+	maker._select_phrase(0)
+	maker.auto_mode_check.button_pressed = true
+	var button := maker.preview_transport_button
+	var game := maker.playtest
+	maker._listen()
+	var section := game.session
+	var section_end := maker._preview_end
+	var pause_hint := button.tooltip_text
+	await create_timer(0.35).timeout
+	button.pressed.emit()
+	var paused := maker.clock.seconds()
+	var playhead := maker.timeline.playhead
+	check(paused > 0.1 and not maker.clock.running and game.state == "paused" and button.is_visible_in_tree() and not button.disabled, "The section transport pauses audio and the linked game while staying available to resume")
+	check(not button.tooltip_text.is_empty() and button.tooltip_text != pause_hint, "The transport describes the resume action while frozen")
+	await create_timer(0.15).timeout
+	check(maker.clock.seconds() == paused and maker.timeline.playhead == playhead and not game.input_pad.interactive, "Audio position and the playhead remain fixed while paused")
+	button.pressed.emit()
+	await create_timer(0.15).timeout
+	check(maker.clock.running and maker.clock.seconds() > paused and game.state == "playing", "The same button continues actual audio from the frozen position")
+	check(button.tooltip_text == pause_hint, "Resuming restores the pause action on the same button")
+	check(game.session == section and not maker._preview_continuous and maker._preview_end == section_end, "Resuming section listening retains its session and selected boundary")
+	at_beat(maker, 8.1)
+	check(not maker.clock.running and not maker._preview_paused, "A resumed section ends normally before the following phrase")
+
+	maker._listen(true)
+	at_beat(maker, 8.25)
+	var continuous := game.session
+	var score := continuous.score
+	button.pressed.emit()
+	button.pressed.emit()
+	check(score > 0 and game.session == continuous and game.session.score == score and maker._preview_continuous and maker.selected == 1, "Pausing after a continuous phrase transition keeps its selection and earlier judgments")
+	at_beat(maker, 12.25)
+	check(continuous.counts.PERFECT == 2, "AUTO judges the next response once after resuming")
+	button.pressed.emit()
+	maker._select_phrase(0)
+	check(not maker._preview_paused and not maker.clock.running, "Explicit selection clears the old paused position")
+	button.pressed.emit()
+	check(maker.clock.running and game.session != continuous and is_zero_approx(maker.clock._origin_seconds), "From idle the transport starts at the newly selected first phrase")
+	maker._stop_preview()
+
+
+func check_paused_note_edits(maker: ChartMaker, continuous: bool) -> void:
+	var path := "user://tests/paused_notes_%d.json" % OS.get_process_id()
+	maker._new_chart()
+	maker.bpm_spin.value = 120
+	maker.show_spin.value = 0
+	maker._toggle_note(0.0, 0)
+	maker._toggle_note(1.0, 1)
+	maker._add_phrase()
+	maker._toggle_note(0.0, 3)
+	maker._select_phrase(0)
+	maker._save_to(path)
+	maker.auto_mode_check.button_pressed = false
+	maker.playtest.offset_ms = 0.0
+	maker._listen(continuous)
+	at_beat(maker, 4.16)
+	maker.playtest._press(0)
+	maker.auto_mode_check.button_pressed = true
+	at_beat(maker, 4.5)
+	maker.preview_transport_button.pressed.emit()
+	var held := maker.clock.seconds()
+	var playhead := maker.timeline.playhead
+	var score := maker.playtest.session.score
+	var end := maker._preview_end
+	check(score == 700 and maker.playtest.session.counts.GOOD == 1, "A manually judged GOOD precedes the paused edit")
+	maker.timeline.note_toggled.emit(1.0, 1)
+	maker.timeline.note_toggled.emit(2.0, 2)
+	check(not maker.clock.running and maker._preview_paused and is_equal_approx(maker.timeline.playhead, playhead), "Adding and removing notes in a held pattern preserves its playhead")
+	if continuous:
+		maker._save()
+		check(not maker.dirty and maker._preview_paused and is_equal_approx(maker.timeline.playhead, playhead), "Saving changes to the open chart keeps the preview paused at the same beat")
+	maker.preview_transport_button.pressed.emit()
+	check(maker.clock.running and is_equal_approx(maker.clock._origin_seconds, held), "Edited notes resume from the instant held before the edits")
+	check(maker._preview_continuous == continuous and maker._preview_end == end and maker.playtest.session.score == score, "The edited preview retains its original mode, boundary and earned judgment")
+	var auto_claps := maker._auto_claps.times
+	check(not auto_claps.has(TouchChart.beat_to_seconds(maker.chart, 5)) and auto_claps.has(TouchChart.beat_to_seconds(maker.chart, 6)), "The clap schedule follows the removed and added responses after resuming")
+	at_beat(maker, 5.10)
+	check(maker.playtest.session.score == score, "The deleted future response is silent to AUTO")
+	at_beat(maker, 6.10)
+	check(maker.playtest.session.counts.PERFECT == 1 and maker.playtest.session.counts.GOOD == 1 and maker.playtest.session.score == score + 1000, "The added response is judged once and the earlier manual grade survives")
+	maker._stop_preview()
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
 
 
 func check_repeat_seeks(maker: ChartMaker) -> void:

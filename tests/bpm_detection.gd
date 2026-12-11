@@ -93,6 +93,11 @@ func _run() -> void:
 		check(str(result.error).is_empty() and absf(float(result.get("offset_seconds", INF)) - expected) <= 0.005, "Alignment recovers the intended beat within 5 ms from %.3fs: %s" % [hint, str(result)])
 	var negative := BpmDetector.new().align_offset(clicks(120.0, 12.0, false, false, -0.100), 120.0, -0.047)
 	check(str(negative.error).is_empty() and absf(float(negative.get("offset_seconds", INF)) + 0.100) <= 0.005, "Alignment preserves a negative beat-zero offset: " + str(negative))
+	# The percussion enters after 52 silent beats. Keep the chart's beat
+	# numbering while recovering the same phase from the later attacks.
+	var late := clicks(120.0, 38.0, false, false, 26.371)
+	var late_alignment := BpmDetector.new().align_offset(late, 120.0, 0.408)
+	check(absf(late_alignment.get("offset_seconds", INF) - 0.371) < 0.001, "Late percussion recovers a 37 ms shift to within 1 ms")
 	check(not str(BpmDetector.new().align_offset(silence, 116.123, 0.324).error).is_empty(), "Alignment declines silent audio")
 	var distant := BpmDetector.new().align_offset(clicks(120.0, 12.0), 120.0, 0.235)
 	check(not str(distant.error).is_empty() and absf(distant.get("suggested_offset", INF) - 0.371) <= 0.005, "A distant pulse is offered for confirmation")

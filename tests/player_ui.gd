@@ -15,20 +15,175 @@ func check(condition: bool, description: String) -> void:
 		push_error("FAIL: " + description)
 
 
+func send_touch(control: Control, point: Vector2, index: int, pressed: bool) -> void:
+	var event := InputEventScreenTouch.new()
+	event.index = index
+	event.pressed = pressed
+	event.position = control.get_global_transform_with_canvas() * point
+	Input.parse_input_event(event)
+	await process_frame
+
+
 func touch_at(control: Control, point: Vector2, index: int = 0) -> void:
-	var position := control.get_global_transform_with_canvas() * point
-	for pressed in [true, false]:
-		var event := InputEventScreenTouch.new()
-		event.index = index
-		event.pressed = pressed
-		event.position = position
-		Input.parse_input_event(event)
+	await send_touch(control, point, index, true)
+	await send_touch(control, point, index, false)
+
+
+func key(code: Key) -> void:
+	for down in [true, false]:
+		var event := InputEventKey.new()
+		event.keycode = code
+		event.physical_keycode = code
+		event.pressed = down
+		root.push_input(event, true)
 		await process_frame
 
 
+func check_repositioned_pause_focus(player: PlayerView) -> void:
+	var sheet := player.pause_sheet
+	var original := player.gui_layout
+	var edited := original.duplicate() as GuiLayout
+	var left := sheet.part_rect(&"restart_icon").get_center()
+	var right := sheet.part_rect(&"select_icon").get_center()
+	edited.set_pause_offset(&"restart_icon", right - left)
+	edited.set_pause_offset(&"select_icon", left - right)
+	player.apply_gui_layout(edited)
+	sheet.resume_button.grab_focus(true)
+	await key(KEY_RIGHT)
+	check(sheet.restart_button.has_focus(), "Right from Resume finds the Restart icon moved to the right")
+	await key(KEY_LEFT)
+	check(sheet.select_button.has_focus(), "Left finds the Select icon moved to the left")
+	await key(KEY_RIGHT)
+	check(sheet.restart_button.has_focus(), "Right moves back toward the visible Restart icon")
+	edited.set_pause_offset(&"restart_icon", Vector2(0, -90))
+	edited.set_pause_offset(&"select_icon", left - right + Vector2(0, 60))
+	player.apply_gui_layout(edited)
+	await key(KEY_DOWN)
+	check(sheet.select_button.has_focus(), "Down follows a vertical pair of edited icons")
+	await key(KEY_UP)
+	check(sheet.restart_button.has_focus(), "Up retraces the vertical arrangement")
+	var gear := sheet.settings_button.position + sheet.settings_button.icon_center_in_target()
+	edited.set_pause_offset(&"restart_icon", gear - left)
+	edited.set_pause_offset(&"select_icon", gear - right)
+	player.apply_gui_layout(edited)
+	sheet.resume_button.grab_focus(true)
+	for button in [sheet.restart_button, sheet.select_button, sheet.settings_button, sheet.resume_button]:
+		await key(KEY_TAB)
+		check(button.has_focus(), "Tab reaches %s despite coincident icon centers" % button.accessibility_name)
+	await touch_at(sheet, gear)
+	check(sheet.settings_view.is_visible_in_tree(), "The central gear hit opens settings even when edited icons overlap it")
+	await key(KEY_ESCAPE)
+	sheet.present("Preview", false)
+	sheet.resume_button.grab_focus(true)
+	await key(KEY_TAB)
+	await key(KEY_TAB)
+	check(sheet.settings_button.has_focus(), "A hidden Select is skipped in an edited layout")
+	player.apply_gui_layout(original)
+	sheet.present(TouchChart.playback_title(player.session.chart), true)
+	sheet.resume_button.grab_focus(true)
+	await key(KEY_LEFT)
+	check(sheet.restart_button.has_focus(), "Reset restores the original left neighbor")
+	sheet.resume_button.grab_focus(true)
+
+
+func escape_while_holding(button: Button) -> void:
+	var point := button.get_global_transform_with_canvas() * (button.size * 0.5)
+	var mouse := InputEventMouseButton.new()
+	mouse.position = point
+	mouse.global_position = point
+	mouse.button_index = MOUSE_BUTTON_LEFT
+	mouse.pressed = true
+	root.push_input(mouse, true)
+	await process_frame
+	check(button.get_draw_mode() in [BaseButton.DRAW_PRESSED, BaseButton.DRAW_HOVER_PRESSED],
+			"Mouse down reaches %s before Escape" % (button.accessibility_name if button.text.is_empty() else button.text))
+	var escape := InputEventKey.new()
+	escape.keycode = KEY_ESCAPE
+	escape.pressed = true
+	root.push_input(escape, true)
+	escape.pressed = false
+	root.push_input(escape, true)
+	await process_frame
+	mouse.pressed = false
+	root.push_input(mouse, true)
+	await process_frame
+
+
+func check_overlapping_pause_touches(player: PlayerView) -> void:
+	var targets := [player.pause_sheet.restart_button, player.pause_sheet.settings_button]
+	var session := player.session
+	var time := player.clock.seconds()
+	for first_up: int in [1, 0]:
+		for index in targets.size():
+			var button: Button = targets[index]
+			await send_touch(button, button.size * 0.5, index, true)
+		for index: int in [first_up, 1 - first_up]:
+			var button: Button = targets[index]
+			await send_touch(button, button.size * 0.5, index, false)
+			check(player.state == "paused" and player.pause_sheet.actions.is_visible_in_tree()
+					and player.session == session and player.clock.seconds() == time,
+					"Overlapping Restart and settings touches keep the same paused session when finger %d lifts (first release %d)" % [index, first_up])
+	var restart := player.pause_sheet.restart_button
+	var outside := Vector2(-18, restart.size.y * 0.5)
+	await send_touch(restart, restart.size * 0.5, 0, true)
+	var drag := InputEventScreenDrag.new()
+	drag.position = restart.get_global_transform_with_canvas() * outside
+	drag.relative = restart.get_global_transform_with_canvas().basis_xform(outside - restart.size * 0.5)
+	Input.parse_input_event(drag)
+	await process_frame
+	await send_touch(restart, outside, 0, false)
+	check(player.state == "paused" and player.session == session, "Sliding a single finger off Restart cancels the action")
+
+
+func check_direct_launch() -> void:
+	var app: Control = load("res://scenes/app.tscn").instantiate()
+	app.skip_frontend = true
+	root.add_child(app)
+	app.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	await process_frame
+	var player := app.current_view as PlayerView
+	var args := OS.get_cmdline_user_args()
+	var chart_option := args.find("--chart")
+	var expected := TouchChart.SAMPLE
+	if chart_option >= 0 and chart_option + 1 < args.size():
+		expected = args[chart_option + 1]
+	check(player != null and player.chart_path == expected, "Direct launch opens the requested chart")
+	if player != null:
+		player._start()
+		player.session.auto_play(INF)
+		# Use a unique key so a regression cannot overwrite a player's record.
+		var record_key := "user://tests/direct-pause-%d.json" % OS.get_process_id()
+		player.chart_path = record_key
+		player._finish()
+		var records := preload("res://scripts/core/best_records.gd")
+		check(records.read_record(record_key).is_empty(), "Finishing a directly launched chart leaves the best records untouched")
+		var record_file := records.DIRECTORY.path_join(record_key.sha256_text() + ".cfg")
+		if FileAccess.file_exists(record_file):
+			DirAccess.remove_absolute(record_file)
+		player.chart_path = expected
+		player._start()
+		player.title_label.text = "Previous session"
+		await touch_at(player.hud.pause_button, player.hud.pause_button.size * 0.5)
+		check(player.pause_sheet.title_label.text == TouchChart.playback_title(player.session.chart),
+				"The first pause displays the active session title independently of the summary")
+		var select := player.pause_sheet.select_button
+		check(select.is_visible_in_tree(), "Direct chart launches also offer Select")
+		await touch_at(select, select.size * 0.5)
+		await process_frame
+		var library := app.current_view as FrontMenu
+		check(library != null and library.screen == "songs", "Select returns from a directly launched chart to the library")
+	app.queue_free()
+	await process_frame
+
+
 func _run() -> void:
+	check(TouchChart.playback_title({"title": "Evening Light", "audio": "music/take01.mp3"}) == "Evening Light",
+			"An authored title takes precedence over the audio filename")
+	check(TouchChart.playback_title({"title": TouchChart.DEFAULT_TITLE, "audio": "music/Evening Light.mp3"}) == "Evening Light",
+			"A chart editor placeholder resolves to the audio title during playback")
 	root.size = Vector2i(540, 960)
 	var player := PlayerView.new()
+	player.show_song_select = true
 	# Exercise the default geometry independently of the locally saved GUI layout.
 	player.gui_layout_path = "user://tests/default-layout-%d.tres" % OS.get_process_id()
 	player.theme = AppStyle.make_theme()
@@ -75,13 +230,29 @@ func _run() -> void:
 	await touch_at(player.input_pad, player.input_pad.cell_rect(0).get_center())
 	check(player.session.counts.PERFECT == 1 and player.session.counts.MISS == 0 and player.session.score == 1000, "A raw touch plus its emulated mouse judges exactly once")
 	check(player.input_pad.feedback.kinds[0] == "PERFECT", "A judgment appears inside its originating tile")
-	player._pause()
+	player.transition_warning.show_at(0.6, 1.5, GameGrid.VIOLET)
+	await touch_at(player.hud.pause_button, player.hud.pause_button.size * 0.5)
+	check(player.hud.is_visible_in_tree() and player.transition_warning.is_visible_in_tree()
+			and player.input_pad.feedback.kinds[0] == "PERFECT", "Pausing preserves the gameplay HUD, warning and judgment behind the sheet")
 	var paused_score := player.session.score
 	var paused_time := player.clock.seconds()
-	await touch_at(player.input_pad, player.input_pad.cell_rect(1).get_center(), 1)
+	await touch_at(player.input_pad, player.input_pad.cell_rect(3).end - Vector2(8, 8), 1)
 	player._press(1)
 	check(player.menu.visible and not player.input_pad.interactive and player.session.score == paused_score and player.clock.seconds() == paused_time, "Pause blocks touches and keys without moving the song clock")
-	player._toggle()
+	var sheet := player.pause_sheet
+	await check_repositioned_pause_focus(player)
+	await check_overlapping_pause_touches(player)
+	var paused_session := player.session
+	for action: Button in [sheet.resume_button, sheet.restart_button, sheet.select_button, sheet.settings_button]:
+		await escape_while_holding(action)
+		check(player.state == "playing" and not player.menu.visible and player.session == paused_session and player.clock.seconds() >= paused_time,
+				"Escape resumes the same song while %s is held" % action.accessibility_name)
+		player._pause()
+	await touch_at(sheet.settings_button, sheet.settings_button.size * 0.5)
+	check(sheet.settings_view.is_visible_in_tree() and player.state == "paused", "A fresh single touch opens settings after both fingers have lifted")
+	await escape_while_holding(sheet.back_button)
+	check(sheet.actions.is_visible_in_tree() and player.state == "paused", "Escape returns to the paused actions while settings Back is held")
+	await touch_at(sheet.resume_button, sheet.resume_button.size * 0.5)
 	check(not player.menu.visible and player.input_pad.interactive and player.clock.running, "Resume restores touch input and the song clock together")
 	player.clock.pause()
 	player._set_phase("demo")
@@ -100,12 +271,16 @@ func _run() -> void:
 	check(player.input_pad.feedback.kinds[0] == "MISS" and player.input_pad.feedback.ages[0] == 0.0, "A new judgment replaces an old effect on the same cell")
 	player.input_pad.feedback._process(0.5)
 	check(player.input_pad.feedback.kinds == ["", "", "", ""], "Judgments clear in under half a second")
+	await touch_at(player.hud.pause_button, player.hud.pause_button.size * 0.5)
+	await touch_at(sheet.restart_button, sheet.restart_button.size * 0.5)
+	check(player.state == "playing" and player.clock.running and player.session.score == 0 and not player.menu.visible, "Restart on the pause sheet starts a fresh playthrough")
 	player._finish()
 	check(player.menu.visible and player.menu_results.visible and player.progress.value == 100.0 and player.menu_results.text.count("MISS") == 1 and player.menu_results.text.ends_with("MISS 0"), "Results stay in the end menu with one unified MISS count")
 	player._start()
 	check(player.session.score == 0 and not player.menu.visible and player.input_pad.feedback.kinds == ["", "", "", ""], "Restart clears all score and effect state")
 	player.queue_free()
 	await process_frame
+	await check_direct_launch()
 	await create_timer(0.15).timeout
 	print("Player UI: %d checks, %d failures" % [checks, failures.size()])
 	quit(0 if failures.is_empty() else 1)

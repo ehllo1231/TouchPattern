@@ -3,6 +3,7 @@ extends RefCounted
 
 const RepeatIndicators := preload("res://scripts/core/repeat_indicator_groups.gd")
 const SAMPLE := "res://assets/charts/first_echo.json"
+const DEFAULT_TITLE := "새 곡"
 const DEFAULT_SNOW_RATE := 7.5
 const MAX_SNOW_RATE := 300.0
 # Minimum, maximum and legacy default for each optional snow setting.
@@ -236,6 +237,13 @@ static func audio_fade_out_seconds(chart: Dictionary, stream_length: float) -> f
 	if not has_audio_end(chart) or beat_to_seconds(chart, audio_end_beat(chart)) > stream_length + 0.000001:
 		return 0.0
 	return fade_out_seconds(chart)
+
+
+static func playback_title(chart: Dictionary) -> String:
+	var title := str(chart.get("title", "")).strip_edges()
+	if not title.is_empty() and title != DEFAULT_TITLE:
+		return title
+	return str(chart.audio).replace("\\", "/").get_file().get_basename()
 
 
 static func audio_path(chart: Dictionary, chart_path: String) -> String:

@@ -144,6 +144,7 @@ func run() -> void:
 	check(inferred.get("first_beat_inferred", false) and is_equal_approx(inferred.offset_seconds, 0.2), "An ambiguous intro keeps an explicitly inferred origin")
 	var maker := ChartMaker.new()
 	root.add_child(maker)
+	maker.auto_mode_check.button_pressed = true
 	maker.note_sounds.set_enabled(true, false)
 	maker.note_sounds.set_volume_percent(100.0, false)
 	for variant in ["steady", "ramp", "layered", "immediate", "paired", "sparse", "delayed", "quiet_first"]:
@@ -157,9 +158,19 @@ func run() -> void:
 		check(case.audio.save_to_wav(path) == OK, "Fixture can be loaded by the editor")
 		maker._new_chart()
 		maker._set_audio(path)
+		if variant == "ramp":
+			# The editor requires a note before saving. Reopening the first
+			# clap of a quarter-note draft must still initialize the whole grid.
+			maker._toggle_note(0, 0)
+			var draft_path := "user://quarter_draft_%d.json" % OS.get_process_id()
+			maker._save_to(draft_path)
+			check(maker._load_chart(draft_path) and maker.variable_bpm_check.button_pressed, "A saved one-clap draft opens with variable-tempo detection enabled")
+			DirAccess.remove_absolute(ProjectSettings.globalize_path(draft_path))
+		var original_notes: Array = maker.chart.phrases.duplicate(true)
 		maker.bpm_find_button.pressed.emit()
 		while maker._beat_analysis_thread != null:
 			await process_frame
+		check(maker.chart.phrases == original_notes, "Grid detection preserves the draft: " + variant)
 		var worst := 0.0
 		var errors := PackedFloat64Array()
 		for i in case.times.size():
@@ -168,8 +179,8 @@ func run() -> void:
 			errors.append(error)
 		print("New chart %s, start/last/max error %.3f / %.3f / %.3f ms, %d changes" % [variant, errors[0], errors[-1], worst, maker.chart.get("bpm_changes", []).size()])
 		errors.sort()
-		var percentile := 0.90 if alternating else 1.0
-		var limit := 5.0 if alternating else 1.0
+		var percentile := 0.99 if alternating else 1.0
+		var limit := 1.0
 		check(errors[ceili(percentile * errors.size()) - 1] < limit, "One-click grid follows the numbered source beats: " + variant)
 		var automatic := float(maker.chart.offset_seconds)
 		maker.offset_align_button.pressed.emit()

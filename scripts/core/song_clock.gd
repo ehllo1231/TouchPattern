@@ -142,9 +142,15 @@ func pause() -> void:
 	running = false
 
 
-func resume() -> void:
-	if player.stream != null:
-		_play_from(player.stream, _paused_seconds)
+func resume(updated_mix: AudioStream = null) -> void:
+	var stream := updated_mix if updated_mix != null else player.stream
+	if stream != null:
+		# An edited clap stem can change the natural tail. Keep authored cutoffs.
+		if updated_mix != null and not _cuts_audio_early:
+			_audio_end_seconds = stream.get_length()
+		_play_from(stream, _paused_seconds)
+		# Hold the saved position while the resumed audio fills the output buffer.
+		_last_seconds = _paused_seconds
 
 
 func stop() -> void:

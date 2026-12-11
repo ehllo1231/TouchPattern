@@ -177,6 +177,19 @@ func run() -> void:
 	maker.bpm_find_button.pressed.emit()
 	await wait_for_analysis(maker)
 	check(not maker.chart.has("bpm_changes"), "Successful fixed-tempo analysis replaces variable timing")
+	maker._select_phrase(0)
+	maker.show_spin.value = 4.0
+	maker.offset_spin.value = 57.999
+	maker._set_tempos(120.0, [{"beat": 4, "bpm": 60}])
+	check(maker.show_time_label.text.ends_with("0:59") and maker.song_time.ruler_time(5) == "1:00", "Ruler times cross a minute at the offset and section tempo")
+	maker.offset_spin.value = 58.0
+	check(maker.show_time_label.text.ends_with("1:00") and maker.song_time.ruler_time(5) == "1:01", "Editing the offset refreshes previously drawn timestamps")
+	maker._select_phrase(0, true)
+	check(maker.timeline.response_selected and maker.effects.position_label.text.ends_with("1:04"), "The response selection uses its own song position")
+	maker._set_tempos(120.0, [{"beat": 4, "bpm": 120}])
+	check(maker.song_time.ruler_time(5) == "1:00" and maker.effects.position_label.text.ends_with("1:02"), "Changing a section refreshes the ruler and stationary effects cursor")
+	maker.offset_spin.value = -10.0
+	check(maker.show_time_label.text.ends_with("0:00"), "Beats before audio starts show the beginning of the track")
 	maker.queue_free()
 	await process_frame
 	for file in [path, saved]:

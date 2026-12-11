@@ -4,7 +4,9 @@ extends ScrollContainer
 signal phrase_selected(index: int, response: bool)
 
 const RULER_HEIGHT := 20.0
+const SongTime = preload("res://scripts/ui/editor_song_time.gd")
 
+var song_time: SongTime
 var selected := 0
 var response_selected := false
 var thumbnails: Array[PatternThumbnail] = []
@@ -70,7 +72,17 @@ func _draw_ruler() -> void:
 		var major := beat % 4 == 0
 		_track.draw_line(Vector2(x, 15 if major else RULER_HEIGHT - 2), Vector2(x, _track.size.y), AppStyle.LINE if major else Color("192532"))
 		if major:
-			_track.draw_string(font, Vector2(x + 3, 14), "%d박" % beat, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, AppStyle.MUTED)
+			var label := "%d박" % beat
+			if song_time != null and not song_time.chart.is_empty():
+				label += "  ·  " + song_time.ruler_time(beat)
+			var label_width := font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x
+			var label_x := minf(x + 3, _track.size.x - label_width)
+			if label_x >= scroll_horizontal and label_x + label_width <= scroll_horizontal + size.x:
+				_track.draw_string(font, Vector2(label_x, 14), label, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, AppStyle.MUTED)
+
+
+func refresh_ruler() -> void:
+	_track.queue_redraw()
 
 
 func select(index: int, response: bool = false) -> void:

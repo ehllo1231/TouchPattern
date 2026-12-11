@@ -49,7 +49,7 @@ func _run() -> void:
 	player._show_settings()
 	await process_frame
 	await process_frame
-	player.menu_scroller.ensure_control_visible(player.detailed_judgment_check)
+	player.pause_sheet.options_scroller.ensure_control_visible(player.detailed_judgment_check)
 	await process_frame
 	var point := player.detailed_judgment_check.get_global_transform_with_canvas() * (player.detailed_judgment_check.size * 0.5)
 	for pressed in [true, false]:
@@ -61,6 +61,7 @@ func _run() -> void:
 	check(player.detailed_judgment and player.detailed_judgment_check.button_pressed and player.state == "paused", "Touching the option enables details without resuming the game")
 	settings.load(preferences)
 	check(settings.get_value("display", "detailed_judgment", false) == true and settings.get_value("timing", "offset_ms") == 37.0 and settings.get_value("note_feedback", "volume_percent") == 40.0, "The option persists without replacing audio or timing preferences")
+	player._show_settings()
 	player._toggle()
 	player.clock.pause()
 	var first := float(player.session.notes[0].time)
@@ -108,23 +109,24 @@ func _run() -> void:
 	await process_frame
 	player = make_player()
 	check(player.detailed_judgment and player.detailed_judgment_check.button_pressed and not player.timing_readout.visible, "A new player restores the saved option without stale feedback")
+	player._start()
 	player._pause()
 	player._show_settings()
 	player.size = Vector2(320, 568)
 	await process_frame
 	await process_frame
-	player.menu_scroller.scroll_vertical = int(player.menu_scroller.get_v_scroll_bar().max_value)
+	var options_scroller := player.pause_sheet.options_scroller
+	options_scroller.ensure_control_visible(player.av_sync_spin)
 	await process_frame
-	check(player.menu_scroller.get_global_rect().encloses(player.song_select_button.get_global_rect()), "A small phone can scroll to the song selection control")
-	player._show_menu()
-	check(player.menu_scroller.scroll_vertical == 0, "Opening the menu resets its scroll position")
-	player._show_settings()
-	player.menu_scroller.ensure_control_visible(player.av_sync_spin)
-	await process_frame
-	check(player.menu_scroller.get_global_rect().encloses(player.av_sync_spin.get_global_rect()), "A small phone can scroll to the audio-visual adjustment")
+	check(options_scroller.is_visible_in_tree() and options_scroller.get_global_rect().grow(0.1).encloses(player.av_sync_spin.get_global_rect()), "A small phone can scroll to the audio-visual adjustment")
 	player.av_sync_spin.value = 80.0
 	settings.load(preferences)
 	check(float(settings.get_value("timing", "av_offset_ms")) == 80.0 and float(settings.get_value("timing", "offset_ms")) == 37.0, "Screen synchronization persists separately from manual input timing")
+	player._show_settings()
+	player._show_settings()
+	await process_frame
+	check(options_scroller.scroll_vertical == 0 and options_scroller.get_global_rect().grow(0.1).encloses(player.detailed_judgment_check.get_global_rect()), "Reopening pause settings brings the first adjustment back into view")
+	player.clock.stop()
 	player.queue_free()
 	await process_frame
 	player = make_player()
@@ -142,6 +144,8 @@ func _run() -> void:
 	player.clock._paused_seconds = float(target.time) + 0.080 + 0.037
 	player._press(int(target.cell))
 	check(player.session.score == 1000 and player.timing_readout.value_label.text == "ON TIME 0ms", "Input is judged against the adjusted chart time plus the separate input correction")
+	player.note_sounds.stop()
+	player.clock.stop()
 	player.queue_free()
 	await process_frame
 	await create_timer(0.15).timeout

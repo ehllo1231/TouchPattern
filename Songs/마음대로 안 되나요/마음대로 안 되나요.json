@@ -1,7 +1,86 @@
 {
 	"artist": "",
 	"audio": "마음대로 안 되나요.mp3",
-	"bpm": 80.594,
+	"bpm": 80.649,
+	"bpm_changes": [
+		{
+			"beat": 32.0,
+			"bpm": 80.417
+		},
+		{
+			"beat": 58.0,
+			"bpm": 80.941
+		},
+		{
+			"beat": 64.0,
+			"bpm": 80.494
+		},
+		{
+			"beat": 118.0,
+			"bpm": 80.723
+		},
+		{
+			"beat": 176.0,
+			"bpm": 80.979
+		},
+		{
+			"beat": 214.0,
+			"bpm": 80.071
+		},
+		{
+			"beat": 218.0,
+			"bpm": 78.493
+		},
+		{
+			"beat": 224.0,
+			"bpm": 76.016
+		}
+	],
+	"effects": [
+		{
+			"brightness_max": 18.0,
+			"brightness_min": 9.0,
+			"end_beat": 90.0,
+			"rate": 10.0,
+			"size_max": 4.0,
+			"start_beat": 66.5,
+			"type": "snow",
+			"wind_y": 100.0
+		},
+		{
+			"brightness_max": 18.0,
+			"brightness_min": 9.0,
+			"end_beat": 120.0,
+			"rate": 10.0,
+			"size_max": 4.0,
+			"start_beat": 98.5,
+			"type": "snow",
+			"wind_x": 30.0,
+			"wind_y": 100.0
+		},
+		{
+			"brightness_max": 18.0,
+			"brightness_min": 9.0,
+			"end_beat": 183.0,
+			"rate": 12.0,
+			"size_max": 4.0,
+			"start_beat": 166.5,
+			"type": "snow",
+			"wind_x": -30.0,
+			"wind_y": 100.0
+		},
+		{
+			"brightness_max": 18.0,
+			"brightness_min": 9.0,
+			"end_beat": 220.0,
+			"rate": 15.0,
+			"size_max": 4.0,
+			"start_beat": 198.5,
+			"type": "snow",
+			"wind_x": 100.0,
+			"wind_y": 100.0
+		}
+	],
 	"format_version": 1.0,
 	"grid": {
 		"columns": 2.0,
@@ -409,8 +488,16 @@
 					"cell": 0.0
 				},
 				{
+					"beat": 0.5,
+					"cell": 1.0
+				},
+				{
 					"beat": 1.0,
-					"cell": 0.0
+					"cell": 2.0
+				},
+				{
+					"beat": 1.5,
+					"cell": 3.0
 				}
 			],
 			"response_beat": 165.0,
@@ -466,15 +553,7 @@
 					"cell": 0.0
 				},
 				{
-					"beat": 1.0,
-					"cell": 0.0
-				},
-				{
 					"beat": 2.0,
-					"cell": 0.0
-				},
-				{
-					"beat": 3.0,
 					"cell": 0.0
 				}
 			],
@@ -485,20 +564,16 @@
 			"length_beats": 4.0,
 			"notes": [
 				{
-					"beat": 0.0,
-					"cell": 0.0
+					"beat": 0.5,
+					"cell": 1.0
 				},
 				{
-					"beat": 1.0,
-					"cell": 0.0
+					"beat": 1.5,
+					"cell": 1.0
 				},
 				{
 					"beat": 2.0,
-					"cell": 0.0
-				},
-				{
-					"beat": 3.0,
-					"cell": 0.0
+					"cell": 3.0
 				}
 			],
 			"response_beat": 195.0,
@@ -508,20 +583,24 @@
 			"length_beats": 4.0,
 			"notes": [
 				{
-					"beat": 0.0,
-					"cell": 0.0
+					"beat": 0.5,
+					"cell": 3.0
 				},
 				{
 					"beat": 1.0,
+					"cell": 2.0
+				},
+				{
+					"beat": 1.75,
 					"cell": 0.0
 				},
 				{
-					"beat": 2.0,
-					"cell": 0.0
+					"beat": 2.5,
+					"cell": 2.0
 				},
 				{
-					"beat": 3.0,
-					"cell": 0.0
+					"beat": 3.5,
+					"cell": 3.0
 				}
 			],
 			"response_beat": 203.0,
@@ -535,16 +614,16 @@
 					"cell": 0.0
 				},
 				{
-					"beat": 1.0,
+					"beat": 1.5,
 					"cell": 0.0
 				},
 				{
 					"beat": 2.0,
-					"cell": 0.0
+					"cell": 2.0
 				},
 				{
 					"beat": 3.0,
-					"cell": 0.0
+					"cell": 3.0
 				}
 			],
 			"response_beat": 211.0,
@@ -555,15 +634,11 @@
 			"notes": [
 				{
 					"beat": 0.0,
-					"cell": 0.0
+					"cell": 2.0
 				},
 				{
 					"beat": 1.0,
-					"cell": 0.0
-				},
-				{
-					"beat": 2.0,
-					"cell": 0.0
+					"cell": 3.0
 				},
 				{
 					"beat": 3.0,
@@ -575,24 +650,7 @@
 		},
 		{
 			"length_beats": 4.0,
-			"notes": [
-				{
-					"beat": 0.0,
-					"cell": 0.0
-				},
-				{
-					"beat": 1.0,
-					"cell": 0.0
-				},
-				{
-					"beat": 2.0,
-					"cell": 0.0
-				},
-				{
-					"beat": 3.0,
-					"cell": 0.0
-				}
-			],
+			"notes": [],
 			"response_beat": 227.0,
 			"show_beat": 223.0
 		}

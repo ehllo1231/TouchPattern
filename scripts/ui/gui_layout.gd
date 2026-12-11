@@ -18,6 +18,26 @@ const WARNING_LEAD_BEATS := 2.0
 const TWO_BEAT_LIGHT := Color("ff9165")
 const MAX_DIAMOND_DISTANCE := 200.0
 const BEAT_COLORS := {4: &"four_beat_color", 2: &"two_beat_color", 1: &"one_beat_color"}
+const PIXELS_PER_POINT := 96.0 / 72.0
+const MIN_SONG_TITLE_PT := 12.0
+const MAX_SONG_TITLE_PT := 27.0
+const MIN_DIAL_TITLE_PT := 10.5
+const MAX_DIAL_TITLE_PT := 20.0
+const DEFAULT_DIAL_TITLE_ZOOM_PERCENT := 8
+const MAX_DIAL_TITLE_ZOOM_PERCENT := 30
+const PAUSE_PARTS: Array[StringName] = [&"restart_icon", &"restart_text", &"select_icon", &"select_text"]
+const MIN_PAUSE_SCALE := 50.0
+const MAX_PAUSE_SCALE := 200.0
+
+# Displacements are relative to each element's responsive anchor in the pause panel.
+@export var pause_restart_icon_offset := Vector2.ZERO
+@export var pause_restart_text_offset := Vector2.ZERO
+@export var pause_select_icon_offset := Vector2.ZERO
+@export var pause_select_text_offset := Vector2.ZERO
+@export_range(MIN_PAUSE_SCALE, MAX_PAUSE_SCALE, 1) var pause_restart_icon_scale := 100.0
+@export_range(MIN_PAUSE_SCALE, MAX_PAUSE_SCALE, 1) var pause_restart_text_scale := 100.0
+@export_range(MIN_PAUSE_SCALE, MAX_PAUSE_SCALE, 1) var pause_select_icon_scale := 100.0
+@export_range(MIN_PAUSE_SCALE, MAX_PAUSE_SCALE, 1) var pause_select_text_scale := 100.0
 
 @export_range(0, 200, 1) var title_glow_percent := 100.0
 @export_range(40, 200, 1) var title_frame_percent := 100.0
@@ -31,6 +51,38 @@ const BEAT_COLORS := {4: &"four_beat_color", 2: &"two_beat_color", 1: &"one_beat
 @export_enum("Low", "Medium", "High", "Ultra") var title_sky_quality := 3
 @export_range(0, 200, 1) var title_bloom_percent := 100.0
 @export_range(0, 30, 0.5) var title_reveal_seconds := 9.0
+
+@export_range(100, 900, 10) var song_title_weight := 280:
+	set(value):
+		song_title_weight = clampi(value, 100, 900)
+@export_range(MIN_SONG_TITLE_PT, MAX_SONG_TITLE_PT, 0.1) var song_title_size_pt := 20.3:
+	set(value):
+		song_title_size_pt = _tenths(value, MIN_SONG_TITLE_PT, MAX_SONG_TITLE_PT, 20.3)
+# Layouts saved before point-size editing store the title size in whole design pixels.
+var song_title_size: int:
+	get:
+		return roundi(song_title_size_pt * PIXELS_PER_POINT)
+	set(value):
+		song_title_size_pt = value / PIXELS_PER_POINT
+@export_range(-1, 6, 0.1) var song_title_spacing := 1.0:
+	set(value):
+		song_title_spacing = _tenths(value, -1.0, 6.0, 1.0)
+@export_range(25, 400, 5) var song_rule_thickness_percent := 100:
+	set(value):
+		song_rule_thickness_percent = clampi(value, 25, 400)
+
+@export_range(100, 900, 5) var dial_title_weight := 325:
+	set(value):
+		dial_title_weight = clampi(value, 100, 900)
+@export_range(MIN_DIAL_TITLE_PT, MAX_DIAL_TITLE_PT, 0.1) var dial_title_size_pt := 13.5:
+	set(value):
+		dial_title_size_pt = _tenths(value, MIN_DIAL_TITLE_PT, MAX_DIAL_TITLE_PT, 13.5)
+@export_range(-1, 6, 0.1) var dial_title_spacing := 1.0:
+	set(value):
+		dial_title_spacing = _tenths(value, -1.0, 6.0, 1.0)
+@export_range(0, MAX_DIAL_TITLE_ZOOM_PERCENT, 1) var dial_title_zoom_percent := DEFAULT_DIAL_TITLE_ZOOM_PERCENT:
+	set(value):
+		dial_title_zoom_percent = clampi(value, 0, MAX_DIAL_TITLE_ZOOM_PERCENT)
 
 @export_color_no_alpha var four_beat_color := GameGrid.VIOLET
 @export_color_no_alpha var two_beat_color := GameGrid.CORAL
@@ -100,6 +152,38 @@ var diamond_fade_beats := 2.0
 @export_range(0, WARNING_LEAD_BEATS, 0.05) var warning_gap_beats := 1.0:
 	set(value):
 		warning_gap_beats = clampf(value, 0.0, WARNING_LEAD_BEATS) if is_finite(value) else 1.0
+
+
+func pause_offset(part: StringName) -> Vector2:
+	var offset: Vector2 = get("pause_%s_offset" % part)
+	return offset if offset.is_finite() else Vector2.ZERO
+
+
+func set_pause_offset(part: StringName, offset: Vector2) -> void:
+	set("pause_%s_offset" % part, offset if offset.is_finite() else Vector2.ZERO)
+
+
+func pause_scale(part: StringName) -> float:
+	var value: float = get("pause_%s_scale" % part)
+	return clampf(value, MIN_PAUSE_SCALE, MAX_PAUSE_SCALE) if is_finite(value) else 100.0
+
+
+func set_pause_scale(part: StringName, value: float) -> void:
+	set("pause_%s_scale" % part, clampf(value, MIN_PAUSE_SCALE, MAX_PAUSE_SCALE) if is_finite(value) else 100.0)
+
+
+static func _tenths(value: float, minimum: float, maximum: float, fallback: float) -> float:
+	return roundf(clampf(value, minimum, maximum) * 10.0) / 10.0 if is_finite(value) else fallback
+
+
+static func font_layout_units(size_pt: float, spacing_px: float) -> int:
+	# Godot takes integer font sizes and tracking. Use the smallest scale that
+	# represents both settings exactly, including 0.1 pt (2/15 of a design pixel).
+	var pixels := size_pt * PIXELS_PER_POINT
+	for units: int in [1, 2, 3, 5, 6, 10, 15]:
+		if is_equal_approx(pixels * units, roundf(pixels * units)) and is_equal_approx(spacing_px * units, roundf(spacing_px * units)):
+			return units
+	return 30
 
 
 static func read(path: String = PATH) -> GuiLayout:

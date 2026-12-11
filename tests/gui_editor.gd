@@ -55,8 +55,11 @@ func _run() -> void:
 	old_file.seek_end()
 	old_file.store_line("demo_glow_max_ms = 375.0")
 	old_file.store_line("demo_glow_gap_percent = 85.0")
+	old_file.store_line("song_title_size = 31")
 	old_file.close()
 	var migrated := GuiLayout.read(old_path)
+	check(is_equal_approx(migrated.song_title_size_pt, 23.3) and is_equal_approx(migrated.dial_title_size_pt, 13.5), "Legacy pixel sizes convert to tenths of a point while nameplates receive their own default")
+	check(not FileAccess.get_file_as_string(old_path).contains("dial_title_zoom_percent") and migrated.dial_title_zoom_percent == 8, "Layouts saved before the zoom setting retain the 8% center enlargement")
 	check(migrated.demo_glow_quarter_ms == 375 and migrated.demo_glow_eighth_ms == 200 and migrated.demo_glow_sixteenth_ms == 120, "Legacy layouts keep their long-gap time and receive independent faster-note defaults")
 	check(is_equal_approx(migrated.demo_glow_seconds(0.99999), 0.2) and is_equal_approx(migrated.demo_glow_seconds(0.49999), 0.12), "Gaps just below either boundary use the shorter subdivision")
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(old_path))
@@ -333,21 +336,31 @@ func _run() -> void:
 	check(editor.layout.demo_grid_size == 260 and editor.layout.play_grid_size == 260 and editor.unsaved, "Reset restores defaults in the preview and waits for Save")
 	check(editor.layout.timing_scale_percent == 100 and editor.layout.timing_offset_x == 0 and editor.layout.timing_offset_y == 0, "Reset restores the default readout size and position")
 	check(GuiLayout.read(layout_path).play_grid_size == 320, "Reset does not overwrite the saved layout immediately")
+	pick(editor.screen_select, GuiEditor.Screen.SONG_SELECT)
+	editor.song_sections.current_tab = 1
+	editor.size_spins.dial_title_zoom_percent.value = 30
 	editor._save()
 	var reopened := GuiEditor.new()
 	reopened.layout_path = layout_path
 	root.add_child(reopened)
 	await process_frame
 	check(reopened.layout.demo_grid_size == 260 and reopened.layout.play_grid_size == 260 and not reopened.unsaved, "Reopening the editor restores the latest saved values")
+	check(reopened.layout.dial_title_zoom_percent == 30 and reopened.size_sliders.dial_title_zoom_percent.value == 30 and reopened.size_spins.dial_title_zoom_percent.value == 30, "Reopening restores the saved 30% enlargement in both controls")
 	var invalid := GuiLayout.new()
 	invalid.demo_grid_size = NAN
 	invalid.play_grid_size = 9999
 	check(invalid.demo_grid_size == 260 and invalid.play_grid_size == 320, "Invalid and out-of-range resource values stay within usable limits")
 	invalid.play_grid_size = -20
 	check(invalid.play_grid_size == 180, "A negative size cannot create an unusable touch target")
+	invalid.dial_title_zoom_percent = -1
+	check(invalid.dial_title_zoom_percent == 0, "A negative resource zoom clamps to 0%")
+	invalid.dial_title_zoom_percent = 31
+	check(invalid.dial_title_zoom_percent == 30, "A resource zoom above the range clamps to 30%")
 	reopened.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	await check_song_settings(reopened)
 	await check_palette(reopened)
 	check_repeat_settings(reopened)
+	await check_pause_editing(reopened)
 	editor.queue_free()
 	reopened.queue_free()
 	await process_frame
@@ -355,6 +368,244 @@ func _run() -> void:
 	await create_timer(0.15).timeout
 	print("GUI editor: %d checks, %d failures" % [checks, failures.size()])
 	quit(0 if failures.is_empty() else 1)
+
+
+func mouse_event_at(point: Vector2, held: bool, motion := false) -> void:
+	var event: InputEventMouse
+	if motion:
+		event = InputEventMouseMotion.new()
+	else:
+		var button := InputEventMouseButton.new()
+		button.button_index = MOUSE_BUTTON_LEFT
+		button.pressed = held
+		event = button
+	event.position = point
+	event.global_position = point
+	event.button_mask = MOUSE_BUTTON_MASK_LEFT if held else 0
+	root.push_input(event, true)
+	await process_frame
+
+
+func check_pause_editing(editor: GuiEditor) -> void:
+	pick(editor.screen_select, GuiEditor.Screen.PAUSE)
+	await process_frame
+	var canvas := editor.pause_canvas
+	var sheet := editor.player_preview.pause_sheet
+	check(canvas.is_visible_in_tree() and sheet.is_visible_in_tree() and not editor.player_preview.clock.running,
+			"The pause editor displays the actual paused sheet over a silent preview")
+	var old_grid := editor.layout.demo_grid_size
+	var deltas := [Vector2(-23, -27), Vector2(-32, 21), Vector2(18, -21), Vector2(21, 16)]
+	var i := 0
+	for part: StringName in GuiLayout.PAUSE_PARTS:
+		var start := canvas.get_global_transform_with_canvas() * canvas.part_bounds(part).get_center()
+		var bounds_before := sheet.part_rect(part)
+		await mouse_event_at(start, true)
+		check(canvas.selected == part and editor.pause_details.visible and sheet.is_visible_in_tree(),
+				"Clicking %s selects that element for editing" % part)
+		var end := start + Vector2(deltas[i])
+		await mouse_event_at(end, true, true)
+		await mouse_event_at(end, false)
+		var dropped := canvas.get_global_transform_with_canvas() * canvas.part_bounds(part).get_center()
+		check(dropped.distance_to(end) < 1.5 and not editor.layout.pause_offset(part).is_zero_approx(),
+				"Dragging %s follows the cursor through both preview transforms" % part)
+		editor.pause_scale_slider.value = 123 + i * 11
+		check(sheet.part_rect(part).size.is_equal_approx(bounds_before.size * ((123.0 + i * 11) / 100.0)),
+				"The size slider scales only the chosen %s" % part)
+		i += 1
+	editor._save()
+	var saved := GuiLayout.read(editor.layout_path)
+	check(not editor.unsaved, "Saving all four edited pause elements clears the pending changes")
+	for part: StringName in GuiLayout.PAUSE_PARTS:
+		check(saved.pause_offset(part) == editor.layout.pause_offset(part) and saved.pause_scale(part) == editor.layout.pause_scale(part),
+				"Saved pause layout round-trips the offset and scale of %s" % part)
+	pick(editor.size_select, 3)
+	await process_frame
+	var selected := canvas.selected
+	var after_resize := canvas.get_global_transform_with_canvas() * canvas.part_bounds(selected).get_center()
+	await mouse_event_at(after_resize, true)
+	await mouse_event_at(after_resize, false)
+	check(canvas.selected == selected and not editor.unsaved, "Changing aspect ratio preserves picking and creates no edits")
+	editor.pause_reset.pressed.emit()
+	check(editor.layout.pause_offset(selected).is_zero_approx() and editor.layout.pause_scale(selected) == 100
+			and editor.layout.pause_scale(&"restart_icon") == saved.pause_scale(&"restart_icon"),
+			"Resetting one element keeps the other pause adjustments")
+	editor.reset_button.pressed.emit()
+	check(editor.layout.demo_grid_size == old_grid and editor.layout.pause_scale(&"restart_icon") == 100,
+			"Pause screen reset restores the four elements independently of other screens")
+	pick(editor.screen_select, GuiEditor.Screen.GAME)
+	check(not sheet.is_visible_in_tree() and not canvas.is_visible_in_tree(), "Leaving pause removes the overlay and editor picking")
+
+
+func check_nameplates(menu: FrontMenu, points: float, tracking: float, weight: int, zoom_percent: int = 8) -> void:
+	var tag := TextServerManager.get_primary_interface().name_to_tag("wght")
+	var matched := 0
+	for row in menu.dial._labels.size():
+		var label: Label = menu.dial._labels[row]
+		if not label.visible:
+			continue
+		var slot := menu.dial._first_slot() + row
+		var zoom := 1.0 + zoom_percent / 100.0 * menu.dial._focus_weight(slot - menu.dial._phase)
+		var font := label.get_theme_font("font") as FontVariation
+		var size_px := label.get_theme_font_size("font_size") * label.scale.y
+		if is_equal_approx(size_px, points * GuiLayout.PIXELS_PER_POINT * zoom) and is_equal_approx(font.spacing_glyph * label.scale.x, tracking * zoom) and font.variation_opentype[tag] == weight:
+			matched += 1
+	check(matched == mini(menu.dial.MAX_VISIBLE, menu.tracks.size()) and matched > 0, "Nameplates use %.1f pt, tracking %.1f px and weight %d with %d%% center enlargement at phase %.3f" % [points, tracking, weight, zoom_percent, menu.dial._phase])
+
+
+func check_dial_preview(editor: GuiEditor, zoom_percent: int) -> void:
+	var menu := editor.title_preview
+	var dial := menu.dial
+	var start_phase := dial._phase
+	var next := posmod(dial.selected + 1, menu.tracks.size())
+	var was_dirty := editor.unsaved
+	var arrivals: Array[int] = []
+	var on_settled := func(index: int) -> void: arrivals.append(index)
+	dial.settled.connect(on_settled)
+	check_nameplates(menu, 13.5, 1.0, 325, zoom_percent)
+	editor.dial_preview_button.pressed.emit()
+	var snap := dial._snap
+	check(snap != null and dial.selected == next, "Preview starts the real dial's next-song animation at %d%%" % zoom_percent)
+	if snap != null:
+		snap.custom_step(0.045)
+		check(dial._phase > start_phase and dial._phase < start_phase + 1.0 and arrivals.is_empty(), "The dial travels between the two songs before settling")
+		check_nameplates(menu, 13.5, 1.0, 325, zoom_percent)
+		snap.custom_step(0.5)
+	await create_timer(0.24).timeout
+	check(arrivals == [next] and dial._snap == null and is_equal_approx(dial._phase, next), "One button press settles once and holds on the next song")
+	check(editor.preview_song.selected == next and menu.selected_track == next and menu._preview_dwell.is_stopped() and editor.unsaved == was_dirty, "Preview updates the selected song without playing audio or editing the layout")
+	check_nameplates(menu, 13.5, 1.0, 325, zoom_percent)
+	dial.settled.disconnect(on_settled)
+
+
+func check_song_settings(editor: GuiEditor) -> void:
+	pick(editor.screen_select, GuiEditor.Screen.SONG_SELECT)
+	var menu := editor.title_preview
+	var title := menu.song_title_label
+	check(menu.visible and menu.screen == "songs" and editor.song_settings.visible and not editor.tempo_row.visible, "The song editor shows the game library and its own inspector")
+	check(editor.preview_song.item_count == menu.tracks.size() and editor.preview_song.item_count > 0, "The preview selector contains the real songs")
+	var short_index := 0
+	for i in range(menu.tracks.size()):
+		if str(menu.tracks[i].title).length() < str(menu.tracks[short_index].title).length():
+			short_index = i
+	pick(editor.preview_song, short_index)
+	check(menu.selected_track == short_index and title.text == menu.tracks[short_index].title and not editor.unsaved, "Choosing a preview song changes the title without editing the layout")
+	check(not menu.song_preview_enabled and menu._preview_dwell.is_stopped(), "Browsing the editor library leaves preview audio idle")
+	check(not editor.dial_preview_button.is_visible_in_tree(), "Dial playback belongs to the nameplate tab")
+	editor.song_sections.current_tab = 1
+	var zoom_field: SpinBox = editor.size_spins.dial_title_zoom_percent
+	var zoom_slider: HSlider = editor.size_sliders.dial_title_zoom_percent
+	for control: Range in [zoom_field, zoom_slider]:
+		check(control.is_visible_in_tree() and control.min_value == 0 and control.max_value == 30 and control.step == 1, "Both enlargement controls use one-percent steps from 0 to 30")
+	check(editor.dial_preview_button.is_visible_in_tree() and not editor.dial_preview_button.disabled, "The nameplate tab offers an enabled preview for a multi-song library")
+	pick(editor.preview_song, menu.tracks.size() - 1)
+	await check_dial_preview(editor, 30)
+	zoom_slider.value = 0
+	check(zoom_field.value == 0 and editor.unsaved and not editor.save_button.disabled, "Zero zoom synchronizes the numeric input and marks the edit as unsaved")
+	await check_dial_preview(editor, 0)
+	zoom_field.value = 30
+	check(zoom_slider.value == 30 and not editor.unsaved, "Returning to the saved zoom clears the pending edit")
+	editor.reset_button.pressed.emit()
+	check(zoom_field.value == 8 and zoom_slider.value == 8 and editor.unsaved and GuiLayout.read(layout_path).dial_title_zoom_percent == 30, "Reset previews 8% while the saved resource retains 30%")
+	await check_dial_preview(editor, 8)
+	editor.save_button.pressed.emit()
+	pick(editor.preview_song, short_index)
+	editor.song_sections.current_tab = 0
+	var bpm_position := menu.song_metadata.position
+	var header_stroke: Variant = menu.library_header.material.get_shader_parameter("stroke_scale")
+	var tag := TextServerManager.get_primary_interface().name_to_tag("wght")
+	for key in ["song_title_size_pt", "dial_title_size_pt", "song_title_spacing", "dial_title_spacing"]:
+		check(is_equal_approx(editor.size_spins[key].step, 0.1) and is_equal_approx(editor.size_sliders[key].step, 0.1), "The field and slider both support tenths for " + key)
+	var size_input: LineEdit = editor.size_spins.song_title_size_pt.get_line_edit()
+	size_input.grab_focus()
+	size_input.select_all()
+	for digit in "23.4":
+		var key := InputEventKey.new()
+		key.keycode = OS.find_keycode_from_string(digit)
+		key.unicode = digit.unicode_at(0)
+		for pressed in [true, false]:
+			key.pressed = pressed
+			Input.parse_input_event(key)
+			await process_frame
+	check(size_input.text == "23.4" and not editor.save_button.disabled, "Typing a decimal point size enables Save before pressing Enter")
+	editor.save_button.pressed.emit()
+	check(is_equal_approx(GuiLayout.read(layout_path).song_title_size_pt, 23.4) and not editor.unsaved, "A single save commits a freshly typed fractional title size")
+	size_input.select_all()
+	size_input.insert_text_at_caret("23.5")
+	var cancel := InputEventKey.new()
+	cancel.keycode = KEY_ESCAPE
+	for pressed in [true, false]:
+		cancel.pressed = pressed
+		Input.parse_input_event(cancel)
+		await process_frame
+	check(not editor.unsaved and is_equal_approx(editor.layout.song_title_size_pt, 23.4), "Cancelling a typed number restores the saved status immediately")
+	size_input.release_focus()
+	editor.reset_button.pressed.emit()
+	editor.save_button.pressed.emit()
+	editor.size_sliders.song_title_weight.value = 730
+	editor.size_spins.song_title_size_pt.value = 26.9
+	var size_at_26_9 := title.get_theme_font_size("font_size") * title.scale.y
+	editor.size_sliders.song_title_size_pt.value = 27.0
+	var size_at_27 := title.get_theme_font_size("font_size") * title.scale.y
+	check(is_equal_approx(size_at_27 - size_at_26_9, 0.1 * 4.0 / 3.0), "A tenth-point step changes the rendered information title size")
+	editor.size_sliders.song_title_spacing.value = 1.2
+	var width_before: float = title.get_theme_font("font").get_string_size("Electric Dreams", HORIZONTAL_ALIGNMENT_LEFT, -1, title.get_theme_font_size("font_size")).x * title.scale.x
+	editor.size_sliders.song_title_spacing.value = 1.3
+	editor.size_spins.song_rule_thickness_percent.value = 310
+	var face := title.get_theme_font("font") as FontVariation
+	var fallback := face.fallbacks[0] as FontVariation
+	var fitted_size := title.get_theme_font_size("font_size")
+	var width_after := face.get_string_size("Electric Dreams", HORIZONTAL_ALIGNMENT_LEFT, -1, fitted_size).x * title.scale.x
+	check(width_after > width_before + 1.0 and width_after < width_before + 1.6, "A tenth-pixel step changes the shaped width of a fourteen-character title")
+	check(face.variation_opentype[tag] == 730 and fallback.variation_opentype[tag] == 730 and is_equal_approx(face.spacing_glyph * title.scale.x, 1.3) and is_equal_approx(fallback.spacing_glyph * title.scale.x, 1.3), "Latin and CJK titles both preview the selected weight and fractional spacing")
+	check(fitted_size * title.scale.y >= 33 and fitted_size * title.scale.y <= 36.001 and editor.size_spins.song_title_weight.value == 730 and editor.size_sliders.song_rule_thickness_percent.value == 310, "Numeric and slider edits stay synchronized and update the fitted title size")
+	check_nameplates(menu, 13.5, 1.0, 325)
+	editor.song_sections.current_tab = 1
+	check(editor.size_spins.dial_title_size_pt.is_visible_in_tree() and not editor.size_spins.song_title_size_pt.is_visible_in_tree(), "The nameplate tab exposes only its typography controls")
+	editor.size_spins.dial_title_weight.value = 650
+	editor.size_spins.dial_title_size_pt.value = 16.2
+	editor.size_sliders.dial_title_spacing.value = 0.7
+	check_nameplates(menu, 16.2, 0.7, 650)
+	editor.size_sliders.dial_title_size_pt.value = 16.3
+	editor.size_spins.dial_title_spacing.value = 0.8
+	check_nameplates(menu, 16.3, 0.8, 650)
+	editor.size_sliders.dial_title_zoom_percent.value = 21
+	check_nameplates(menu, 16.3, 0.8, 650, 21)
+	check(is_equal_approx(title.get_theme_font_size("font_size") * title.scale.y, size_at_27) and is_equal_approx(editor.layout.song_title_spacing, 1.3) and editor.layout.song_title_weight == 730, "Nameplate edits leave the information title size, tracking and weight intact")
+	pick(editor.preview_song, (short_index + 1) % menu.tracks.size())
+	check_nameplates(menu, 16.3, 0.8, 650, 21)
+	face = title.get_theme_font("font") as FontVariation
+	check(is_equal_approx(face.spacing_glyph * title.scale.x, 1.3) and face.variation_opentype[tag] == 730, "Switching songs keeps the shared information title settings")
+	pick(editor.preview_song, short_index)
+	check(is_equal_approx(menu.song_rule.material.get_shader_parameter("stroke_scale"), 3.1) and menu.song_metadata.position == bpm_position, "Changing the divider thickness keeps the metadata aligned")
+	check(menu.library_header.material.get_shader_parameter("stroke_scale") == header_stroke, "Song divider thickness leaves the top header rule independent")
+	pick(editor.screen_select, GuiEditor.Screen.TITLE)
+	pick(editor.screen_select, GuiEditor.Screen.SONG_SELECT)
+	check(menu.selected_track == short_index and editor.unsaved and is_equal_approx(GuiLayout.read(layout_path).song_title_size_pt, 20.3), "Changing editor pages preserves the pending settings and preview song")
+	editor.save_button.pressed.emit()
+	var game := FrontMenu.new()
+	game.gui_layout_path = layout_path
+	game.title_music_enabled = false
+	game.start_in_library = true
+	game.song_preview_enabled = false
+	root.add_child(game)
+	game.dial.select_index(short_index, false)
+	var game_face := game.song_title_label.get_theme_font("font") as FontVariation
+	check(game_face.variation_opentype[tag] == 730 and is_equal_approx(game_face.spacing_glyph * game.song_title_label.scale.x, 1.3) and game.song_title_label.get_theme_font_size("font_size") == fitted_size and is_equal_approx(game.song_rule.material.get_shader_parameter("stroke_scale"), 3.1), "A newly opened game reads all four saved song settings")
+	check_nameplates(game, 16.3, 0.8, 650, 21)
+	editor.reset_button.pressed.emit()
+	check_nameplates(menu, 13.5, 1.0, 325)
+	check(editor.layout.song_title_weight == 730 and is_equal_approx(editor.layout.song_title_size_pt, 27.0), "Resetting nameplates preserves the saved information title style")
+	editor.song_sections.current_tab = 0
+	editor.reset_button.pressed.emit()
+	check(editor.layout.song_title_weight == 280 and is_equal_approx(editor.layout.song_title_size_pt, 20.3) and editor.layout.song_title_spacing == 1 and editor.layout.song_rule_thickness_percent == 100, "The song page restores the information title and divider defaults")
+	check_nameplates(menu, 13.5, 1.0, 325)
+	check(is_equal_approx(GuiLayout.read(layout_path).song_title_size_pt, 27.0) and is_equal_approx(GuiLayout.read(layout_path).dial_title_size_pt, 16.3) and editor.unsaved, "Restoring both groups of defaults waits for Save")
+	editor.save_button.pressed.emit()
+	game._reload_layout()
+	check_nameplates(game, 13.5, 1.0, 325)
+	check(game.song_title_label.get_theme_font_size("font_size") == title.get_theme_font_size("font_size") and is_equal_approx(game.song_rule.material.get_shader_parameter("stroke_scale"), 1.0), "Reloading the layout refreshes the currently selected song")
+	game.queue_free()
+	pick(editor.screen_select, GuiEditor.Screen.GAME)
 
 
 func check_palette(editor: GuiEditor) -> void:

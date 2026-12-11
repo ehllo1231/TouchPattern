@@ -33,6 +33,9 @@ func _ready() -> void:
 	elif skip_frontend or chart_index >= 0 or args.has("--autoplay") or args.has("--auto-mode") or args.has("--start-phrase"):
 		var player := PlayerView.new()
 		player.initial_path = chart_path
+		player.show_song_select = true
+		player.song_select_requested.connect(_return_to_library, CONNECT_DEFERRED)
+		_last_chart_path = chart_path
 		player.autoplay = args.has("--autoplay")
 		player.auto_mode = args.has("--auto-mode")
 		var start_index := args.find("--start-phrase")
@@ -42,6 +45,12 @@ func _ready() -> void:
 		_replace_view(player)
 	else:
 		_show_front()
+
+
+func _return_to_library(tap_position: Vector2) -> void:
+	_show_front(true)
+	if tap_position.is_finite():
+		(current_view as FrontMenu).dial.ignore_repeated_return_tap(tap_position)
 
 
 func _show_front(songs: bool = false) -> void:
@@ -58,8 +67,9 @@ func _play_song(path: String) -> void:
 	var player := PlayerView.new()
 	player.initial_path = path
 	player.autoplay = true
+	player.save_best_record = true
 	player.show_song_select = true
-	player.song_select_requested.connect(func() -> void: _show_front.call_deferred(true))
+	player.song_select_requested.connect(_return_to_library, CONNECT_DEFERRED)
 	_replace_view(player)
 
 
@@ -79,10 +89,7 @@ func _notification(what: int) -> void:
 	if what != NOTIFICATION_WM_GO_BACK_REQUEST:
 		return
 	if current_view is PlayerView:
-		if current_view.state == "paused":
-			current_view._toggle()
-		else:
-			current_view._pause()
+		current_view.back()
 	elif current_view is FrontMenu:
 		if current_view.screen == "songs":
 			current_view.go_back()

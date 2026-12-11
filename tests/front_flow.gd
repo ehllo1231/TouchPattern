@@ -37,6 +37,53 @@ func key(code: int) -> void:
 	await process_frame
 
 
+func tap_pause_select(app: Control, point: Vector2) -> FrontMenu:
+	var player := app.current_view as PlayerView
+	await touch(player.hud.pause_button, player.hud.pause_button.size * 0.5)
+	await touch(player, point)
+	await process_frame
+	return app.current_view as FrontMenu
+
+
+func check_repeated_select_tap(app: Control) -> void:
+	# At 540×960 the Select label and a neighboring song occupy this same spot.
+	var point := Vector2(350, 657)
+	var chart_path: String = app.current_view.chart_path
+	var front := await tap_pause_select(app, point)
+	check(front != null, "Tapping the Select label opens the library")
+	if front == null:
+		return
+	var restored := front.selected_track
+	await create_timer(0.10).timeout
+	await touch(front, point + Vector2(2, 1))
+	check(app.current_view == front and front.selected_track == restored, "A rapid second tap on the old Select label keeps the restored song")
+	await touch(front, point)
+	check(app.current_view == front and front.selected_track != restored, "The next tap on the same song works after the repeated tap is consumed")
+
+	app._play_song(chart_path)
+	front = await tap_pause_select(app, point)
+	await touch(front.dial, front.dial.bar_rect(front.selected_track).get_center())
+	check(app.current_view is PlayerView, "A deliberate tap elsewhere on the dial can play the restored song immediately")
+	if not app.current_view is PlayerView:
+		return
+	front = await tap_pause_select(app, point)
+	var down := InputEventScreenTouch.new()
+	down.pressed = true
+	down.position = point
+	Input.parse_input_event(down)
+	await process_frame
+	var drag := InputEventScreenDrag.new()
+	drag.relative = Vector2(0, -70)
+	drag.position = point + drag.relative
+	Input.parse_input_event(drag)
+	await process_frame
+	var up := InputEventScreenTouch.new()
+	up.position = drag.position
+	Input.parse_input_event(up)
+	await process_frame
+	check(app.current_view == front and front.selected_track != restored, "A drag starting on the old Select label can turn the dial immediately")
+
+
 func song_index(front: FrontMenu, title: String) -> int:
 	for index in range(front.tracks.size()):
 		if front.tracks[index].title == title:
@@ -56,10 +103,42 @@ func select_song(front: FrontMenu, title: String) -> void:
 	await process_frame
 
 
+func nameplate_for(front: FrontMenu, song: int) -> Label:
+	var row := posmod(song - front.dial._first_slot(), front.tracks.size())
+	if row < front.dial._labels.size():
+		var label := front.dial._labels[row]
+		if label.visible and label.text == front.tracks[song].title:
+			return label
+	return null
+
+
+func nameplate_geometry(label: Label) -> Vector3:
+	return Vector3(label.get_theme_font_size("font_size") * label.scale.y, label.scale.x, label.size.x)
+
+
+func check_nameplate_zoom(front: FrontMenu, song: int, regular: Vector3, face: Font, zoom: float) -> void:
+	var label := nameplate_for(front, song)
+	var expected := Vector3(regular.x * zoom, regular.y * zoom, regular.z)
+	check(label != null and label.get_theme_font("font") == face and nameplate_geometry(label).is_equal_approx(expected),
+			"%s scales by %.4f at dial phase %.3f with its original font and layout width" % [front.tracks[song].title, zoom, front.dial._phase])
+
+
 func drag_song_bar(front: FrontMenu, offsets: Array[int], stays_on_song: bool) -> void:
 	var dial := front.dial
 	var transform := dial.get_global_transform_with_canvas()
-	var center := dial.bar_rect(dial.selected).get_center()
+	var starting_song := dial.selected
+	var next_song := posmod(starting_song + 1, front.tracks.size())
+	var incoming := nameplate_for(front, next_song)
+	check(incoming != null, "The incoming nameplate is visible before the drag")
+	if incoming == null:
+		return
+	var regular := nameplate_geometry(incoming)
+	var face := incoming.get_theme_font("font")
+	var start_phase := dial._phase
+	var extra_scale := front._layout.dial_title_zoom_percent / 100.0
+	check_nameplate_zoom(front, starting_song, regular, face, 1.0 + extra_scale)
+	var metadata_origin := front.bpm_unit.global_position
+	var center := dial.bar_rect(starting_song).get_center()
 	var playback := front.song_preview.clock.player.get_stream_playback()
 	var press := InputEventScreenTouch.new()
 	press.position = transform * center
@@ -67,6 +146,8 @@ func drag_song_bar(front: FrontMenu, offsets: Array[int], stays_on_song: bool) -
 	Input.parse_input_event(press)
 	await process_frame
 	var last_offset := 0
+	var previous_distance := 1.0
+	var previous_scale := incoming.scale.x
 	for offset in offsets:
 		var drag := InputEventScreenDrag.new()
 		drag.position = transform * (center + Vector2(0, offset))
@@ -74,14 +155,52 @@ func drag_song_bar(front: FrontMenu, offsets: Array[int], stays_on_song: bool) -
 		last_offset = offset
 		Input.parse_input_event(drag)
 		await process_frame
+		var travel := dial._phase - start_phase
+		check_nameplate_zoom(front, next_song, regular, face, 1.0 + extra_scale * dial._focus_weight(1.0 - travel))
+		check_nameplate_zoom(front, starting_song, regular, face, 1.0 + extra_scale * dial._focus_weight(travel))
 		if stays_on_song:
 			check(playback != null and front.song_preview.clock.player.get_stream_playback() == playback, "Small drags within a song keep its current preview playing")
+		else:
+			var distance := absf(1.0 - travel)
+			var moving := nameplate_for(front, next_song)
+			if moving != null:
+				if extra_scale > 0.0:
+					check((previous_distance - distance) * (moving.scale.x - previous_scale) > 0.0,
+							"The incoming title grows on approach and shrinks on reversal at offset %d" % offset)
+				else:
+					check(is_equal_approx(moving.scale.x, previous_scale), "Zero enlargement keeps a moving nameplate at its original scale")
+				previous_scale = moving.scale.x
+			previous_distance = distance
 	if not stays_on_song:
 		check(front.song_preview.audio_path.is_empty(), "Dragging to another song silences the previous preview before release")
+		check(front.selected_track == next_song and front.song_title_label.text.replace("\n", " ") == front.tracks[next_song].title, "The song info follows the highlighted row while the drag is held")
+		check(front.bpm_value.text == str(roundi(front.tracks[next_song].bpm)) and front.bpm_unit.global_position == metadata_origin, "The held selection updates the tempo on its fixed baseline")
 	var release := InputEventScreenTouch.new()
 	release.position = transform * (center + Vector2(0, last_offset))
 	Input.parse_input_event(release)
-	await create_timer(0.75 if stays_on_song else 0.45).timeout
+	Input.flush_buffered_events()
+	if not stays_on_song:
+		var snap := dial._snap
+		check(snap != null, "Releasing between rows starts a snap")
+		if snap != null:
+			var distance_before := absf(start_phase + 1.0 - dial._phase)
+			snap.custom_step(0.045)
+			var remaining := absf(start_phase + 1.0 - dial._phase)
+			check(remaining > 0.0 and remaining < distance_before, "The snap advances toward the incoming row")
+			check_nameplate_zoom(front, next_song, regular, face, 1.0 + extra_scale * dial._focus_weight(remaining))
+			snap.custom_step(0.5)
+	var centered := starting_song if stays_on_song else next_song
+	var adjacent := next_song if stays_on_song else starting_song
+	check_nameplate_zoom(front, centered, regular, face, 1.0 + extra_scale)
+	check_nameplate_zoom(front, adjacent, regular, face, 1.0)
+	var centered_label := nameplate_for(front, centered)
+	var arrival := nameplate_geometry(centered_label) if centered_label != null else Vector3.ZERO
+	var dwell := create_timer(0.75 if stays_on_song else 0.45)
+	var held_size := true
+	while dwell.time_left > 0.0:
+		await process_frame
+		held_size = held_size and centered_label != null and nameplate_geometry(centered_label).is_equal_approx(arrival)
+	check(held_size, "The centered title holds its arrival size on every frame of the dwell")
 	if stays_on_song:
 		check(front.song_preview.clock.player.get_stream_playback() == playback, "Releasing a small drag does not restart the excerpt after the dwell")
 
@@ -138,17 +257,18 @@ func _run() -> void:
 	await create_timer(0.55).timeout
 	check(front.song_preview.audio_path == first.audio_path and front.song_preview.clock.player.playing, "The initial song starts after dwelling on the dial")
 	var original_title_box := front.song_title_label.get_global_rect()
-	var original_meta_origin := front.song_meta_label.global_position
+	var original_meta_origin := front.duration_label.global_position
 	front._set_title_text(front.song_title_label, "The Descent Loop")
 	await process_frame
 	await process_frame
-	check(front.song_title_label.get_global_rect() == original_title_box and front.song_meta_label.global_position == original_meta_origin, "A smaller one-line title keeps the slash and metadata at their original height")
-	front._set_title_text(front.song_title_label, "해가 지는 게 아쉬웠는데")
+	check(front.song_title_label.get_global_rect() == original_title_box and front.duration_label.global_position == original_meta_origin, "A one-line title keeps the title box and metadata in position")
+	var long_title := "해가 지는 게 아쉬웠는데 다시 돌아오는 길"
+	front._set_title_text(front.song_title_label, long_title)
 	await process_frame
 	await process_frame
-	check(front.song_title_label.get_visible_line_count() == 2 and front.song_title_label.text.split("\n")[-1] == "아쉬웠는데", "Both lines of the long Korean name are visible inside the song column")
+	check(front.song_title_label.get_visible_line_count() == 2 and front.song_title_label.text.replace("\n", " ") == long_title and front.duration_label.global_position == original_meta_origin, "A wrapped title fits above the metadata without moving it")
 	front._set_title_text(front.song_title_label, str(first.title))
-	check(front.bpm_value.text == str(roundi(first.bpm)) and front.song_meta_label.text.begins_with("BPM") and front.song_meta_label.text.contains(":"), "The dial's info shows a whole BPM and a minutes:seconds duration")
+	check(front.bpm_value.text == str(roundi(first.bpm)) and front.bpm_unit.text == "BPM" and front.meta_dot.text == "·" and front.duration_label.text.contains(":"), "The dial's info shows a whole BPM and a minutes:seconds duration")
 	check(front.cover.texture != null and front.cover.texture.resource_path == first.cover_path, "Opening the dial loads the initial selection's background")
 	front.records_directory = OS.get_temp_dir().path_join("rinner-record-test-%d" % Time.get_ticks_usec())
 	front._show_song_details(front.selected_track)
@@ -156,7 +276,9 @@ func _run() -> void:
 	for label: Label in front.best_record.find_children("*", "Label", true, false):
 		if label.is_visible_in_tree():
 			record_labels.append(label.text)
-	check(record_labels == PackedStringArray(["BEST RECORD", "RANK", "—", "SCORE", "—", "ACCURACY", "—"]), "The record shows rank, score and accuracy in order, including empty values")
+	check(record_labels == PackedStringArray(["BEST RECORD", "—", "—", "—"]) and not front.rank_glow.visible, "An unplayed chart shows the heading and three empty values without a rank glow")
+	var empty_rank_font := front.record_rank.get_theme_font("font") as FontVariation
+	check(empty_rank_font.base_font == preload("res://assets/fonts/Geist.ttf") and empty_rank_font.variation_transform == Transform2D.IDENTITY, "The empty rank dash uses the original upright face")
 	var record_path: String = first.charts[front.selected_chart].path
 	var record_chart: Dictionary = TouchChart.read(record_path).chart
 	var perfect := RhythmSession.new(record_chart)
@@ -166,10 +288,19 @@ func _run() -> void:
 	for run: RhythmSession in [missed, perfect, missed]:
 		front.BestRecords.save_run(record_path, run, front.records_directory)
 	front._show_song_details(front.selected_track)
-	check(front.record_score.text == str(perfect.score) and front.record_accuracy.text == "100.0%" and front.record_rank.text == "S", "A higher score replaces a saved result and survives a lower-scoring replay")
+	check(front.record_score.text.replace(",", "") == str(perfect.score) and front.record_score.text.contains(",") and front.record_accuracy.text == "100.0%" and front.record_rank.text == "S", "A higher score replaces a saved result and survives a lower-scoring replay")
+	var earned_rank_font := front.record_rank.get_theme_font("font") as FontVariation
+	check(earned_rank_font.base_font == preload("res://assets/fonts/Geist-Italic.ttf"), "An earned rank uses the italic font face")
 	await process_frame
-	for value: Label in [front.record_rank, front.record_score, front.record_accuracy]:
+	for value: Label in [front.record_score, front.record_accuracy]:
 		check(value.horizontal_alignment == HORIZONTAL_ALIGNMENT_RIGHT and is_equal_approx(value.get_global_rect().end.x, front.best_record.get_global_rect().end.x), "Record values end at the right edge of the panel")
+	check(front.record_rank.horizontal_alignment == HORIZONTAL_ALIGNMENT_LEFT and is_equal_approx(front.record_rank.global_position.x, front.record_values.global_position.x) and front.rank_glow.visible, "The glowing rank begins at the left edge of the score column")
+	front.record_score.text = "111,111"
+	var six_digit_width := front.record_score.get_minimum_size().x
+	for score in ["180,600", "888,888"]:
+		front.record_score.text = score
+		check(is_equal_approx(front.record_score.get_minimum_size().x, six_digit_width), "Six-digit scores retain the same width beside the rank: " + score)
+	front._show_song_details(front.selected_track)
 	for filename in DirAccess.get_files_at(front.records_directory):
 		DirAccess.remove_absolute(front.records_directory.path_join(filename))
 	DirAccess.remove_absolute(front.records_directory)
@@ -190,7 +321,7 @@ func _run() -> void:
 	await create_timer(0.35).timeout
 	check(front.song_preview.audio_path == front.tracks[1].audio_path, "Dwelling starts only the final selection")
 	await drag_song_bar(front, [-13, 11, 0], true)
-	await drag_song_bar(front, [-15, -30, -45, -60, -75], false)
+	await drag_song_bar(front, [-15, -30, -45, -60, -75, -45], false)
 	check(app.current_view == front and front.selected_track > 1 and front.screen == "songs", "Dragging a song bar rotates the dial without launching on release")
 	app._notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)
 	check(front.song_preview.audio_path.is_empty(), "Leaving song select cancels its music immediately")
@@ -206,18 +337,19 @@ func _run() -> void:
 		quit(1)
 		return
 	check(player.chart.title == "The Descent Loop" and player.state == "playing" and player.clock.running and not player.menu.visible, "The selected song immediately plays without another Start screen")
-	check(player.show_song_select and player.song_select_button.visible, "The pause menu provides a route back to song selection")
-	player._pause()
 	player.size = Vector2(320, 568)
-	player._show_settings()
 	await process_frame
+	await touch(player.hud.pause_button, player.hud.pause_button.size * 0.5)
+	var sheet := player.pause_sheet
+	check(sheet.actions.is_visible_in_tree() and sheet.title_label.text == player.chart.title and sheet.select_button.is_visible_in_tree(), "Pausing identifies the current song and offers song selection")
+	await touch(sheet.settings_button, sheet.settings_button.size * 0.5)
 	await process_frame
-	var pause_card := player.menu_surface.find_children("*", "PanelContainer", true, false)[0] as Control
 	var pause_bounds := Rect2(Vector2.ZERO, player.size).grow(0.1)
-	check(pause_bounds.encloses(player.menu_scroller.get_global_rect()) and (pause_bounds.encloses(pause_card.get_global_rect()) or player.menu_scroller.get_v_scroll_bar().max_value > player.menu_scroller.get_v_scroll_bar().page), "The expanded pause menu fits or scrolls within a small phone")
-	player.menu_scroller.ensure_control_visible(player.song_select_button)
+	check(sheet.settings_view.is_visible_in_tree() and pause_bounds.encloses(sheet.options_scroller.get_global_rect()) and pause_bounds.encloses(sheet.back_button.get_global_rect()), "A small phone keeps pause settings and the route back on screen")
+	await touch(sheet.back_button, sheet.back_button.size * 0.5)
 	await process_frame
-	await touch(player.song_select_button, player.song_select_button.size * 0.5)
+	check(sheet.actions.is_visible_in_tree() and player.state == "paused", "Leaving settings returns to the paused actions")
+	await touch(sheet.select_button, sheet.select_button.size * 0.5)
 	await process_frame
 	await process_frame
 	check(app.current_view is FrontMenu and not is_instance_valid(player), "Returning to song selection frees the player and its audio")
@@ -285,7 +417,7 @@ func _run() -> void:
 	for dimensions in [Vector2(320, 568), Vector2(390, 844), Vector2(960, 540)]:
 		front.size = dimensions
 		await process_frame
-		check(not front.song_title_label.get_global_rect().intersects(front.best_record.get_global_rect()) and not front.song_meta_label.get_global_rect().intersects(front.best_record.get_global_rect()), "Song information and best records have separate reading areas at %dx%d" % [dimensions.x, dimensions.y])
+		check(not front.song_title_label.get_global_rect().intersects(front.best_record.get_global_rect()) and not front.song_metadata.get_global_rect().intersects(front.best_record.get_global_rect()), "Song information and best records have separate reading areas at %dx%d" % [dimensions.x, dimensions.y])
 		var badge := front.dial.diamond_rect(yoake)
 		check(badge.has_area() and not front.dial.bar_rect(yoake).intersects(badge) and Rect2(Vector2.ZERO, front.dial.size).encloses(badge), "The difficulty target fits beside the playable song bar at %dx%d" % [dimensions.x, dimensions.y])
 	front.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -309,11 +441,37 @@ func _run() -> void:
 	await process_frame
 	player = app.current_view as PlayerView
 	check(player != null and player.initial_path == hard.path and player.session.notes.size() == int(hard.notes) and player.clock.running, "Touching the song name starts the chosen hard chart and its audio directly")
-	app._show_front(true)
+	await key(KEY_ESCAPE)
+	sheet = player.pause_sheet
+	check(player.state == "paused" and sheet.resume_button.has_focus(), "Escape opens pause with Resume ready for the keyboard")
+	await key(KEY_ENTER)
+	check(player.state == "playing" and player.clock.running, "Enter immediately resumes the song after Escape")
+	await key(KEY_ESCAPE)
+	for action in [sheet.restart_button, sheet.select_button, sheet.settings_button, sheet.resume_button]:
+		await key(KEY_TAB)
+		check(action.has_focus(), "Tab reaches each pause action and cycles back to Resume")
+	await key(KEY_DOWN)
+	check(sheet.restart_button.has_focus(), "Down reaches Restart from Resume")
+	await key(KEY_RIGHT)
+	check(sheet.select_button.has_focus(), "Right moves from Restart to Select")
+	await key(KEY_DOWN)
+	check(sheet.settings_button.has_focus(), "Down moves from Select to settings")
+	await key(KEY_ENTER)
+	check(sheet.settings_view.is_visible_in_tree(), "Enter opens settings from the focused gear")
+	await key(KEY_ESCAPE)
+	check(sheet.actions.is_visible_in_tree() and sheet.settings_button.has_focus(true) and player.state == "paused", "Escape visibly focuses the gear while the song stays paused")
+	await key(KEY_RIGHT)
+	check(sheet.select_button.has_focus(), "Right moves from the gear to Select")
+	await key(KEY_ENTER)
 	await process_frame
 	await process_frame
 	front = app.current_view as FrontMenu
-	check(front.selected_track == yoake and front.selected_chart == 1, "Returning from gameplay restores both the song and its last played chart")
+	check(front != null and front.selected_track == yoake and front.selected_chart == 1, "Keyboard Select restores both the song and its last played chart")
+	if front == null:
+		app.queue_free()
+		await process_frame
+		quit(1)
+		return
 	await key(KEY_LEFT)
 	check(front.selected_track == yoake and front.selected_chart == 0, "Left selects the first chart without moving to another song")
 	await key(KEY_RIGHT)
@@ -322,6 +480,7 @@ func _run() -> void:
 	await key(KEY_ENTER)
 	player = app.current_view as PlayerView
 	check(player != null and player.initial_path == standard.path and player.session.notes.size() == int(standard.notes) and standard.notes != hard.notes and player.clock.running, "Keyboard confirmation starts the exact chart selected with the arrow keys")
+	await check_repeated_select_tap(app)
 	app.queue_free()
 	await process_frame
 	var invalid := FrontMenu.new()
@@ -337,7 +496,7 @@ func _run() -> void:
 	await touch(invalid.dial, invalid.dial.diamond_rect(0).get_center())
 	check(invalid.selected_chart == -1 and launches.is_empty(), "Tapping the diamond on an unavailable song leaves it unplayable")
 	await touch(invalid.dial, invalid.dial.bar_rect(0).get_center())
-	check(not str(invalid.tracks[0].error).is_empty() and launches.is_empty() and not invalid.song_meta_label.text.is_empty(), "An unavailable song shows an explanation and tapping it cannot start play")
+	check(not str(invalid.tracks[0].error).is_empty() and launches.is_empty() and invalid.song_status.is_visible_in_tree() and not invalid.song_status.text.is_empty(), "An unavailable song shows an explanation and tapping it cannot start play")
 	invalid.queue_free()
 	await process_frame
 	var empty := FrontMenu.new()

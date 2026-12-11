@@ -4,28 +4,38 @@ extends Control
 signal play_requested(chart_path: String)
 
 const DESIGN_SIZE := Vector2(540, 960)
-const SONG_TITLE_SIZE := 30
-const WRAPPED_TITLE_SIZE := 26
 const BACKDROP_SHADER = preload("res://scripts/ui/game_backdrop.gdshader")
 const COVER_SHADER = preload("res://scripts/ui/song_cover.gdshader")
 
 const BestRecords = preload("res://scripts/core/best_records.gd")
+const Difficulty = preload("res://scripts/ui/chart_difficulty.gd")
 
 var records_directory := BestRecords.DIRECTORY
 var record_score: Label
 var record_rank: Label
+var rank_glow := TextureRect.new()
 var record_accuracy: Label
 var initial_chart := ""
 var songs_root := SongLibrary.ROOT
 var screen := "title"
 var tracks: Array[Dictionary] = []
 var dial := preload("res://scripts/ui/song_dial.gd").new()
-var song_info := VBoxContainer.new()
+var song_info := Control.new()
 var song_title_label: Label
+var _title_units := 1
 var song_metadata := HBoxContainer.new()
 var bpm_value: Label
-var song_meta_label: Label
+var bpm_unit: Label
+var meta_dot: Label
+var duration_label: Label
+var difficulty_dot: Label
+var difficulty_label: Label
+var long_level_label: Label
+var song_status: Label
+var song_rule := ColorRect.new()
 var best_record := VBoxContainer.new()
+var record_values := VBoxContainer.new()
+var _layout: GuiLayout
 var _info_theme := Theme.new()
 var _compact_info_type := false
 var cover_layer := Control.new()
@@ -43,6 +53,7 @@ var title_art := TextureRect.new()
 var title_music := AudioStreamPlayer.new()
 var song_preview := preload("res://scripts/ui/song_preview.gd").new()
 var title_music_enabled := true
+var song_preview_enabled := true
 var _sky_intro: Tween
 var _sky_intro_seconds := 9.0
 var start_in_library := false
@@ -82,6 +93,7 @@ func _ready() -> void:
 		var charts: Array[Dictionary] = [entry.duplicate()]
 		entry["charts"] = charts
 		tracks.append(entry)
+	_layout = GuiLayout.read(gui_layout_path)
 	_build_title()
 	add_child(song_preview)
 	_preview_dwell.one_shot = true
@@ -113,7 +125,7 @@ func _build_title() -> void:
 	title_material.set_shader_parameter("nebula_columns", preload("res://assets/ui/title_volume.png"))
 	title_material.set_shader_parameter("lens_glare", preload("res://assets/ui/title_glare.png"))
 	title_art.material = title_material
-	apply_title_layout(GuiLayout.read(gui_layout_path))
+	apply_title_layout(_layout)
 	title_art.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	title_art.stretch_mode = TextureRect.STRETCH_SCALE
 	title_art.texture_repeat = CanvasItem.TEXTURE_REPEAT_DISABLED
@@ -151,9 +163,29 @@ func replay_sky_intro() -> void:
 	_sky_intro.tween_property(title_material, "shader_parameter/sky_reveal", 1.0, _sky_intro_seconds)
 
 
+func apply_song_layout(layout: GuiLayout) -> void:
+	_layout = layout
+	dial.apply_nameplate_layout(layout)
+	_title_units = GuiLayout.font_layout_units(layout.song_title_size_pt, layout.song_title_spacing)
+	var spacing := roundi(layout.song_title_spacing * _title_units)
+	song_title_label.scale = Vector2.ONE / _title_units
+	song_title_label.add_theme_constant_override("shadow_offset_y", _title_units)
+	song_title_label.add_theme_constant_override("shadow_outline_size", _title_units)
+	song_title_label.add_theme_font_override("font", _select_display_font(layout.song_title_weight, spacing))
+	song_rule.material.set_shader_parameter("stroke_scale", layout.song_rule_thickness_percent / 100.0)
+	_refresh_song_title()
+	_tint_rank()
+
+
+func _reload_layout() -> void:
+	var saved := GuiLayout.read(gui_layout_path)
+	apply_title_layout(saved)
+	apply_song_layout(saved)
+
+
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_APPLICATION_FOCUS_IN and is_node_ready() and title_music_enabled:
-		apply_title_layout(GuiLayout.read(gui_layout_path))
+		_reload_layout()
 
 
 func _build_library() -> void:
@@ -164,6 +196,7 @@ func _build_library() -> void:
 	_build_library_header()
 	_build_song_info()
 	_build_best_record()
+	apply_song_layout(_layout)
 	_set_info_type(false)
 	library_view.add_child(dial)
 	dial.position = Vector2(0, 535)
@@ -198,10 +231,7 @@ func _build_library_header() -> void:
 	library_header.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	library_header.color = dial.NEUTRAL
 	dial.accent_color_changed.connect(library_header.set_color)
-	var accents := ShaderMaterial.new()
-	accents.shader = preload("res://scripts/ui/song_select_header.gdshader")
-	accents.set_shader_parameter("rect_size", library_header.size)
-	library_header.material = accents
+	_style_select_rule(library_header, false)
 	library_view.add_child(library_header)
 	var brand := _label(library_header, "RINNER", &"SelectBrand", Color("fbf9ff"))
 	brand.position.y = 19
@@ -213,50 +243,80 @@ func _build_library_header() -> void:
 	_shadow_caption(caption)
 
 
+func _style_select_rule(rect: ColorRect, fade_right_only: bool) -> void:
+	var accents := ShaderMaterial.new()
+	accents.shader = preload("res://scripts/ui/song_select_header.gdshader")
+	accents.set_shader_parameter("rect_size", rect.size)
+	accents.set_shader_parameter("fade_right_only", fade_right_only)
+	rect.material = accents
+
+
 func _build_best_record() -> void:
 	best_record.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	best_record.alignment = BoxContainer.ALIGNMENT_CENTER
-	best_record.add_theme_constant_override("separation", 5)
+	best_record.add_theme_constant_override("separation", 0)
 	library_view.add_child(best_record)
-	var header := HBoxContainer.new()
-	header.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	header.add_theme_constant_override("separation", 9)
-	best_record.add_child(header)
-	var heading := _label(header, "BEST RECORD", &"RecordHeading", Color("f3f3fa"))
-	heading.text_overrun_behavior = TextServer.OVERRUN_NO_TRIMMING
+	var heading := _label(best_record, "BEST RECORD", &"RecordHeading", Color("d5dae5"))
+	heading.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_shadow_caption(heading)
-	var rule := Panel.new()
-	rule.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	rule.custom_minimum_size.y = 2.4
-	rule.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	rule.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	var light := StyleBoxFlat.new()
-	light.bg_color = Color("a6c9d2bd")
-	light.shadow_color = Color("65eee077")
-	light.shadow_size = 4
-	rule.add_theme_stylebox_override("panel", light)
-	header.add_child(rule)
-	var rows := GridContainer.new()
-	rows.columns = 2
-	rows.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	rows.add_theme_constant_override("h_separation", 6)
-	rows.add_theme_constant_override("v_separation", best_record.get_theme_constant("separation"))
-	best_record.add_child(rows)
-	record_rank = _add_record_value(rows, "RANK")
-	record_score = _add_record_value(rows, "SCORE")
-	record_accuracy = _add_record_value(rows, "ACCURACY")
+	record_values.size_flags_horizontal = Control.SIZE_SHRINK_END
+	record_values.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	record_values.add_theme_constant_override("separation", -2)
+	best_record.add_child(record_values)
+	record_score = _label(record_values, "—", &"RecordScore", Color("f4f6fd"))
+	record_score.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	record_score.text_overrun_behavior = TextServer.OVERRUN_NO_TRIMMING
+	record_score.accessibility_description = "최고 점수"
+	_shadow_caption(record_score)
+	var row := HBoxContainer.new()
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_theme_constant_override("separation", 6)
+	record_values.add_child(row)
+	record_rank = _label(row, "—", &"EmptyRecordRank", Color.WHITE)
+	record_rank.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	record_rank.text_overrun_behavior = TextServer.OVERRUN_NO_TRIMMING
+	record_rank.accessibility_description = "랭크"
+	var falloff := Gradient.new()
+	falloff.offsets = PackedFloat32Array([0, 0.35, 0.7, 1])
+	falloff.colors = PackedColorArray([Color(1, 1, 1, 0.4), Color(1, 1, 1, 0.23), Color(1, 1, 1, 0.04), Color(1, 1, 1, 0)])
+	var halo := GradientTexture2D.new()
+	halo.gradient = falloff
+	halo.fill = GradientTexture2D.FILL_RADIAL
+	halo.fill_from = Vector2(0.5, 0.5)
+	halo.fill_to = Vector2(1, 0.5)
+	rank_glow.texture = halo
+	rank_glow.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	rank_glow.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	rank_glow.show_behind_parent = true
+	record_rank.add_child(rank_glow)
+	rank_glow.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+	rank_glow.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	rank_glow.grow_vertical = Control.GROW_DIRECTION_BOTH
+	rank_glow.custom_minimum_size = Vector2(39, 35)
+	record_accuracy = _label(row, "—", &"RecordAccuracy", Color("d8dce6"))
+	record_accuracy.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	record_accuracy.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	record_accuracy.accessibility_description = "정확도"
+	_shadow_caption(record_accuracy)
 
 
-func _add_record_value(rows: GridContainer, caption: String) -> Label:
-	var label := _label(rows, caption, &"RecordCaption", Color("d6d9e6"))
-	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
-	label.text_overrun_behavior = TextServer.OVERRUN_NO_TRIMMING
-	_shadow_caption(label)
-	var value := _label(rows, "—", &"RecordValue", Color("f4f6fd"))
-	value.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	value.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	_shadow_caption(value)
-	return value
+func _tint_rank() -> void:
+	var ink := Color("b5bdcd")
+	match record_rank.text:
+		"S": ink = _layout.one_beat_color
+		"A": ink = _layout.two_beat_color
+		"B": ink = GameGrid.VIOLET
+		"C": ink = GameGrid.TEAL
+	rank_glow.visible = record_rank.text != "—"
+	rank_glow.modulate = ink
+	record_rank.add_theme_color_override("font_color", ink.lerp(Color.WHITE, 0.16) if rank_glow.visible else ink)
+
+
+func _score_text(score: int) -> String:
+	var digits := str(score)
+	for index in range(digits.length() - 3, 0, -3):
+		digits = digits.insert(index, ",")
+	return digits
 
 
 func _build_cover_layer() -> void:
@@ -276,31 +336,46 @@ func _build_cover_layer() -> void:
 
 
 func _show_song_details(index: int, changed_chart: int = -1) -> void:
-	if index != selected_track:
+	if _settled_song >= 0 and index != _settled_song:
 		_stop_song_preview()
 	selected_track = index
 	selected_chart = dial.chart_index(index)
 	best_record.visible = selected_chart >= 0
-	bpm_value.visible = selected_chart >= 0
+	song_metadata.visible = selected_chart >= 0
+	long_level_label.hide()
+	song_rule.visible = selected_chart >= 0
+	song_status.visible = selected_chart < 0
+	_refresh_song_title()
 	if index < 0 or tracks.is_empty():
-		_set_title_text(song_title_label, "등록된 곡이 없어요")
-		song_meta_label.text = ""
+		song_status.text = ""
 		return
 	var song := tracks[index]
-	_set_title_text(song_title_label, str(song.title))
 	if selected_chart < 0:
-		song_meta_label.text = str(song.error)
+		song_status.text = str(song.error)
 		return
 	var chart: Dictionary = song.charts[selected_chart]
 	if changed_chart >= 0 and _settled_song == index and _preview_dwell.is_stopped() and song_preview.audio_path != chart.audio_path:
 		_play_settled_preview()
 	var record := BestRecords.read_record(chart.path, records_directory)
-	record_score.text = str(record.score) if not record.is_empty() else "—"
+	record_score.text = _score_text(record.score) if not record.is_empty() else "—"
+	record_rank.theme_type_variation = &"EmptyRecordRank" if record.is_empty() else &"RecordRank"
 	record_rank.text = BestRecords.rank_for(record.accuracy) if not record.is_empty() else "—"
 	record_accuracy.text = "%.1f%%" % record.accuracy if not record.is_empty() else "—"
+	_tint_rank()
 	var seconds := ceili(chart.duration)
 	bpm_value.text = str(roundi(chart.bpm))
-	song_meta_label.text = "BPM    /    %d:%02d" % [seconds / 60, seconds % 60]
+	duration_label.text = "%d:%02d" % [seconds / 60, seconds % 60]
+	var difficulty := Difficulty.index_of(chart)
+	difficulty_dot.visible = difficulty >= 0
+	difficulty_label.visible = difficulty >= 0
+	if difficulty >= 0:
+		difficulty_label.text = Difficulty.LABELS[difficulty]
+		difficulty_label.add_theme_color_override("font_color", Difficulty.COLORS[difficulty])
+	var level := Difficulty.level_of(chart)
+	if level > Difficulty.MAX_BADGE_LEVEL:
+		long_level_label.text = "Lv. %d" % level
+		long_level_label.add_theme_color_override("font_color", Difficulty.COLORS[difficulty] if difficulty >= 0 else AppStyle.TEXT)
+		long_level_label.show()
 
 
 func _on_dial_settled(index: int) -> void:
@@ -310,7 +385,7 @@ func _on_dial_settled(index: int) -> void:
 
 
 func _wait_for_preview(index: int) -> void:
-	if _settled_song == index:
+	if not song_preview_enabled or _settled_song == index:
 		return
 	_settled_song = index
 	if dial.chart_index(index) >= 0:
@@ -380,60 +455,74 @@ func _build_back(view: Control, back: Button) -> void:
 
 
 func _build_song_info() -> void:
-	song_info.position = Vector2(70, 408)
-	song_info.size = Vector2(242, 132)
+	song_info.position = Vector2(38, 396)
+	song_info.size = Vector2(286, 126)
 	song_info.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	song_info.alignment = BoxContainer.ALIGNMENT_CENTER
-	song_info.add_theme_constant_override("separation", 7)
 	library_view.add_child(song_info)
 	song_title_label = _label(song_info, "", &"Label", Color("f8f8fd"))
-	var title_font := AppStyle.game_font(335, 2)
-	song_title_label.add_theme_font_override("font", title_font)
-	# A smaller one-line title keeps the same line box as a full-size title.
-	song_title_label.custom_minimum_size.y = title_font.get_height(SONG_TITLE_SIZE)
+	# Reserve room above the fixed baseline for two lines at the largest editor size.
+	song_title_label.position.y = -32
+	song_title_label.oversampling_with_scale = CanvasItem.OVERSAMPLING_WITH_SCALE_ENABLED
 	song_title_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	song_title_label.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
 	song_title_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	song_title_label.max_lines_visible = 2
 	song_title_label.add_theme_constant_override("line_spacing", 0)
 	_shadow_caption(song_title_label)
+	song_rule.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	song_rule.position.y = 82
+	song_rule.size = Vector2(song_info.size.x, 12)
+	song_rule.color = dial.NEUTRAL
+	song_rule.self_modulate.a = 0.65
+	_style_select_rule(song_rule, true)
+	song_info.add_child(song_rule)
+	dial.accent_color_changed.connect(song_rule.set_color)
+
+	# The metadata row has its own baseline even when the title wraps above it.
+	song_metadata.position.y = 94
 	song_metadata.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	song_info.add_child(song_metadata)
 	bpm_value = _label(song_metadata, "", &"SongMetadata", Color("d8dce6"))
 	bpm_value.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	bpm_value.text_overrun_behavior = TextServer.OVERRUN_NO_TRIMMING
-	_shadow_caption(bpm_value)
-	song_meta_label = _label(song_metadata, "", &"SongMetadata", Color("d8dce6"))
-	song_meta_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	song_meta_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
-	_shadow_caption(song_meta_label)
-	song_info.draw.connect(_draw_song_slash)
-	song_title_label.item_rect_changed.connect(song_info.queue_redraw)
+	bpm_unit = _label(song_metadata, "BPM", &"SongMetadata", Color("d8dce6"))
+	meta_dot = _label(song_metadata, "·", &"SongMetadata", Color("919bab"))
+	duration_label = _label(song_metadata, "", &"SongMetadata", Color("d8dce6"))
+	duration_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	difficulty_dot = _label(song_metadata, "·", &"SongMetadata", Color("919bab"))
+	difficulty_label = _label(song_metadata, "", &"SongMetadata", Color.WHITE)
+	for label: Label in [bpm_value, bpm_unit, meta_dot, duration_label, difficulty_dot, difficulty_label]:
+		label.text_overrun_behavior = TextServer.OVERRUN_NO_TRIMMING
+		_shadow_caption(label)
+	long_level_label = _label(song_info, "", &"SongMetadata", AppStyle.TEXT)
+	long_level_label.position.y = 119
+	long_level_label.size.x = song_info.size.x
+	long_level_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	long_level_label.hide()
+	_shadow_caption(long_level_label)
+	song_status = _label(song_info, "", &"SongMetadata", Color("d8dce6"))
+	song_status.position = song_metadata.position
+	song_status.size.x = song_info.size.x
+	song_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_shadow_caption(song_status)
 
 
-func _draw_song_slash() -> void:
-	var middle := song_title_label.position.y + song_title_label.size.y * 0.5
-	var points := PackedVector2Array([Vector2(-32, middle + 20), Vector2(-15, middle - 22)])
-	for width in [8.0, 4.0, 1.7]:
-		var alpha := 0.07 if width > 2.0 else 1.0
-		var colors := PackedColorArray([Color(GameGrid.TEAL, alpha), Color(GameGrid.VIOLET, alpha)])
-		song_info.draw_polyline_colors(points, colors, width, true)
+func _refresh_song_title() -> void:
+	var title := str(tracks[selected_track].title) if selected_track >= 0 else "등록된 곡이 없어요"
+	_set_title_text(song_title_label, title)
 
 
 func _set_title_text(label: Label, title: String) -> void:
 	# Keep the gutter between the song and its record, including on a two-line title.
-	var font := label.get_theme_font("font") as FontVariation
-	font.spacing_glyph = 2
-	var width := font.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, SONG_TITLE_SIZE).x
-	var spare_per_glyph := floori((song_info.size.x - width) / maxi(1, title.length()))
-	font.spacing_glyph += clampi(spare_per_glyph, 0, 5)
+	var font := label.get_theme_font("font")
 	label.text = title
-	for candidate in range(SONG_TITLE_SIZE, WRAPPED_TITLE_SIZE - 1, -1):
-		if font.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, candidate).x <= song_info.size.x:
-			label.add_theme_font_size_override("font_size", candidate)
+	var size_units := roundi(_layout.song_title_size_pt * GuiLayout.PIXELS_PER_POINT * _title_units)
+	var wrap_size := size_units - 3 * _title_units
+	for candidate in range(size_units, wrap_size - 1, -_title_units):
+		label.add_theme_font_size_override("font_size", candidate)
+		label.size = Vector2(song_info.size.x, 114) * _title_units
+		if label.get_line_count() == 1:
 			return
-	var wrap_size := WRAPPED_TITLE_SIZE
-	label.add_theme_font_size_override("font_size", wrap_size)
-	var best_width := song_info.size.x + 1.0
+	var best_width := label.size.x + 1.0
 	var space := title.find(" ")
 	while space >= 0:
 		var left := title.left(space).strip_edges()
@@ -467,27 +556,44 @@ func _label(parent: Control, text: String, style: StringName, color: Color) -> L
 
 func _set_info_type(compact: bool) -> void:
 	_compact_info_type = compact
-	# At phone resolution, widen the column so the larger glyphs and full values fit.
-	best_record.position = Vector2(344 if compact else 369, 419)
-	best_record.size = Vector2(174 if compact else 137, 112)
-	_set_label_style(&"RecordHeading", 18 if compact else 14, 535 if compact else 480, 1)
-	_set_label_style(&"RecordCaption", 18 if compact else 13, 465 if compact else 345, 1)
-	_set_label_style(&"RecordValue", 19 if compact else 15, 560 if compact else 510, 0)
-	_set_label_style(&"SongMetadata", 18 if compact else 15, 455 if compact else 335, 1 if compact else 2)
+	best_record.position = Vector2(358, 418)
+	best_record.size = Vector2(148, 104)
+	_set_label_style(&"RecordHeading", 17 if compact else 13, AppStyle.game_font(495, 1))
+	var score_face := _select_display_font(325 if compact else 250)
+	score_face.opentype_features = {TextServerManager.get_primary_interface().name_to_tag("tnum"): 1}
+	_set_label_style(&"RecordScore", 29 if compact else 26, score_face)
+	var rank_weight := 360 if compact else 305
+	var rank_size := 24 if compact else 21
+	_set_label_style(&"RecordRank", rank_size, _select_display_font(rank_weight, 0, preload("res://assets/fonts/Geist-Italic.ttf")))
+	_set_label_style(&"EmptyRecordRank", rank_size, _select_display_font(rank_weight))
+	_set_label_style(&"RecordAccuracy", 19 if compact else 16, AppStyle.game_font(455))
+	var score_font := _info_theme.get_font("font", &"RecordScore")
+	var score_size := _info_theme.get_font_size("font_size", &"RecordScore")
+	record_values.custom_minimum_size.x = ceilf(score_font.get_string_size("888,888", HORIZONTAL_ALIGNMENT_LEFT, -1, score_size).x)
+	_set_label_style(&"SongMetadata", 18 if compact else 15, AppStyle.game_font(455 if compact else 390, 1))
 	var font := _info_theme.get_font("font", &"SongMetadata")
 	var font_size := _info_theme.get_font_size("font_size", &"SongMetadata")
 	var number_width := 0.0
 	for digit in "0123456789":
 		number_width = maxf(number_width, font.get_string_size(digit.repeat(3), HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x)
 	bpm_value.custom_minimum_size.x = ceilf(number_width)
-	song_metadata.add_theme_constant_override("separation", roundi(font.get_string_size(" ", HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x))
-	_set_label_style(&"SelectBrand", 20 if compact else 17, 350 if compact else 320, 10 if compact else 11)
-	_set_label_style(&"SelectCaption", 15 if compact else 9, 430 if compact else 365, 3 if compact else 5)
+	song_metadata.add_theme_constant_override("separation", 5)
+	_set_label_style(&"SelectBrand", 20 if compact else 17, AppStyle.game_font(350 if compact else 320, 10 if compact else 11))
+	_set_label_style(&"SelectCaption", 15 if compact else 9, AppStyle.game_font(430 if compact else 365, 3 if compact else 5))
 
 
-func _set_label_style(style: StringName, font_size: int, weight: int, spacing: int) -> void:
+func _select_display_font(weight: int, spacing: int = 0, base: Font = preload("res://assets/fonts/Geist.ttf")) -> FontVariation:
+	var face := FontVariation.new()
+	face.base_font = base
+	face.variation_opentype = {TextServerManager.get_primary_interface().name_to_tag("wght"): float(weight)}
+	face.spacing_glyph = spacing
+	face.fallbacks = [AppStyle.game_font(weight, spacing)]
+	return face
+
+
+func _set_label_style(style: StringName, font_size: int, font: Font) -> void:
 	_info_theme.set_type_variation(style, &"Label")
-	_info_theme.set_font("font", style, AppStyle.game_font(weight, spacing))
+	_info_theme.set_font("font", style, font)
 	_info_theme.set_font_size("font_size", style, font_size)
 
 
@@ -504,6 +610,7 @@ func _layout_ui() -> void:
 	stage.scale = Vector2.ONE * factor
 	stage.position = (size - DESIGN_SIZE * factor) * 0.5
 	var pixel_scale := factor * get_viewport().get_stretch_transform().get_scale().y
+	dial.set_title_pixel_scale(pixel_scale)
 	if (pixel_scale < 0.8) != _compact_info_type:
 		_set_info_type(pixel_scale < 0.8)
 	back_button.position = -stage.position / factor + Vector2(0, 6)

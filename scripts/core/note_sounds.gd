@@ -69,7 +69,7 @@ func prepare_demo_mix(music: AudioStream, times: PackedFloat64Array, end: float,
 	var sound := config.sound as AudioStreamWAV
 	if sound == null or sound.format != AudioStreamWAV.FORMAT_16_BITS:
 		return
-	var rate := _music_rate(music, sound.mix_rate)
+	var rate := music_rate(music, sound.mix_rate)
 	var last_frame := floori(end * rate)
 	var clap := _clap_pcm(sound, rate)
 	if clap.is_empty():
@@ -130,7 +130,7 @@ func disable_auto_track() -> void:
 
 # Independent resamplers at different source rates round their playback
 # increments differently. Match the song rate so long previews stay locked.
-func _music_rate(music: AudioStream, fallback: int) -> int:
+static func music_rate(music: AudioStream, fallback: int) -> int:
 	if music is AudioStreamWAV:
 		return music.mix_rate
 	if music is AudioStreamOggVorbis and music.packet_sequence != null:
@@ -153,6 +153,15 @@ func _music_rate(music: AudioStream, fallback: int) -> int:
 				var divisions: Array[int] = [2, 0, 1, 0] # MPEG 2.5, reserved, 2, 1
 				return rate >> divisions[version]
 	return fallback
+
+
+# AudioStreamPlaybackResampled advances by a 16.16 source-frame increment.
+# Convert a rise measured on the output clock back to its chart timestamp:
+# the preview's source-rate clap stem will undergo the same resampling.
+static func source_seconds_per_mix_second(music: AudioStream, mix_rate: float) -> float:
+	var source_rate := music_rate(music, roundi(mix_rate))
+	var ratio := source_rate / mix_rate
+	return floorf(ratio * 65536.0) / (65536.0 * ratio)
 
 
 func _clap_pcm(sound: AudioStreamWAV, rate: int) -> PackedByteArray:
