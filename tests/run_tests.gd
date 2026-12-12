@@ -273,7 +273,9 @@ func _run() -> void:
 	auto_player.clock._paused_seconds = auto_player.stream.get_length()
 	auto_player.clock.player.finished.emit()
 	auto_player._process(0.0)
-	check(auto_player.state == "finished" and auto_player.hud.auto_badge.visible and auto_player.menu.visible, "AUTO shows the result after the song ends")
+	var auto_result := auto_player.result_screen
+	check(auto_player.state == "finished" and auto_result.is_visible_in_tree() and auto_result.heading_label.text.contains("AUTO")
+			and auto_result.score_label.text == "35,000", "AUTO identifies its completed run in the result after the song ends")
 	auto_player._start()
 	check(auto_player.auto_mode and auto_player.session.score == 0 and is_equal_approx(auto_player.clock._origin_seconds, 9.8), "Restarting AUTO resets its score and retries the same selected pattern")
 	auto_player.queue_free()

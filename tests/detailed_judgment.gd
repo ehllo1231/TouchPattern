@@ -104,7 +104,7 @@ func _run() -> void:
 	check(player.detailed_judgment and not player.timing_readout.visible and player.timing_readout.value_label.text.is_empty(), "Restart clears the old error while keeping the option")
 	player._judged("PERFECT", 0, 25.0)
 	player._finish()
-	check(not player.timing_readout.visible and player.menu_results.visible, "Finishing clears detail feedback before results")
+	check(not player.timing_readout.visible and player.result_screen.is_visible_in_tree(), "Finishing clears detail feedback before results")
 	player.queue_free()
 	await process_frame
 	player = make_player()

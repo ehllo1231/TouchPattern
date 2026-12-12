@@ -25,9 +25,18 @@ const MIN_DIAL_TITLE_PT := 10.5
 const MAX_DIAL_TITLE_PT := 20.0
 const DEFAULT_DIAL_TITLE_ZOOM_PERCENT := 8
 const MAX_DIAL_TITLE_ZOOM_PERCENT := 30
+const MIN_DIAL_LEVEL_SCALE := 50
+const MAX_DIAL_LEVEL_SCALE := 150
+const MIN_SONG_RANK_SCALE := 50
+const MAX_SONG_RANK_SCALE := 150
 const PAUSE_PARTS: Array[StringName] = [&"restart_icon", &"restart_text", &"select_icon", &"select_text"]
 const MIN_PAUSE_SCALE := 50.0
 const MAX_PAUSE_SCALE := 200.0
+
+# Offsets use the result board's design pixels in either orientation.
+@export_storage var result_offsets: Dictionary[StringName, Vector2] = {}
+@export_storage var result_sizes: Dictionary[StringName, float] = {}
+@export var result_rank_reflection := true
 
 # Displacements are relative to each element's responsive anchor in the pause panel.
 @export var pause_restart_icon_offset := Vector2.ZERO
@@ -70,6 +79,9 @@ var song_title_size: int:
 @export_range(25, 400, 5) var song_rule_thickness_percent := 100:
 	set(value):
 		song_rule_thickness_percent = clampi(value, 25, 400)
+@export_range(MIN_SONG_RANK_SCALE, MAX_SONG_RANK_SCALE, 1) var song_rank_scale_percent := 100:
+	set(value):
+		song_rank_scale_percent = clampi(value, MIN_SONG_RANK_SCALE, MAX_SONG_RANK_SCALE)
 
 @export_range(100, 900, 5) var dial_title_weight := 325:
 	set(value):
@@ -83,6 +95,9 @@ var song_title_size: int:
 @export_range(0, MAX_DIAL_TITLE_ZOOM_PERCENT, 1) var dial_title_zoom_percent := DEFAULT_DIAL_TITLE_ZOOM_PERCENT:
 	set(value):
 		dial_title_zoom_percent = clampi(value, 0, MAX_DIAL_TITLE_ZOOM_PERCENT)
+@export_range(MIN_DIAL_LEVEL_SCALE, MAX_DIAL_LEVEL_SCALE, 1) var dial_level_scale_percent := 100:
+	set(value):
+		dial_level_scale_percent = clampi(value, MIN_DIAL_LEVEL_SCALE, MAX_DIAL_LEVEL_SCALE)
 
 @export_color_no_alpha var four_beat_color := GameGrid.VIOLET
 @export_color_no_alpha var two_beat_color := GameGrid.CORAL
@@ -152,6 +167,15 @@ var diamond_fade_beats := 2.0
 @export_range(0, WARNING_LEAD_BEATS, 0.05) var warning_gap_beats := 1.0:
 	set(value):
 		warning_gap_beats = clampf(value, 0.0, WARNING_LEAD_BEATS) if is_finite(value) else 1.0
+
+
+func rank_color(rank: String) -> Color:
+	match rank:
+		"S": return one_beat_color
+		"A": return two_beat_color
+		"B": return GameGrid.VIOLET
+		"C": return GameGrid.TEAL
+		_: return Color("b5bdcd")
 
 
 func pause_offset(part: StringName) -> Vector2:

@@ -48,9 +48,9 @@ func _ready() -> void:
 
 
 func _return_to_library(tap_position: Vector2) -> void:
+	var key := (current_view as PlayerView).select_confirm_key
 	_show_front(true)
-	if tap_position.is_finite():
-		(current_view as FrontMenu).dial.ignore_repeated_return_tap(tap_position)
+	(current_view as FrontMenu).dial.ignore_repeated_return_input(tap_position, key)
 
 
 func _show_front(songs: bool = false) -> void:

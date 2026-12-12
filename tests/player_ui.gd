@@ -29,6 +29,43 @@ func touch_at(control: Control, point: Vector2, index: int = 0) -> void:
 	await send_touch(control, point, index, false)
 
 
+func result_touch(button: Button, index: int, down: bool) -> void:
+	var touch := InputEventScreenTouch.new()
+	touch.position = button.get_global_rect().get_center()
+	touch.index = index
+	touch.pressed = down
+	# Dispatch the native event without also synthesizing a mouse click.
+	root.push_input(touch, true)
+	await process_frame
+
+
+func check_result_touch_recovery() -> void:
+	var results := preload("res://scripts/ui/result_screen.gd").new()
+	root.add_child(results)
+	results.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var session := RhythmSession.new(TouchChart.read(TouchChart.SAMPLE).chart)
+	results.present("Touch test", 2, "", session, GuiLayout.new())
+	var actions: Array[String] = []
+	results.restart_requested.connect(func(): actions.append("Restart"))
+	results.select_requested.connect(func(): actions.append("Select"))
+	for first: Button in [results.select_button, results.restart_button]:
+		var other: Button = results.restart_button if first == results.select_button else results.select_button
+		for first_to_lift: int in [0, 1]:
+			await result_touch(first, 0, true)
+			await result_touch(other, 1, true)
+			await result_touch(first if first_to_lift == 0 else other, first_to_lift, false)
+			await result_touch(other if first_to_lift == 0 else first, 1 - first_to_lift, false)
+			check(actions.is_empty(), "Overlapping result contacts commit neither action, first release %d" % first_to_lift)
+			await result_touch(first, 0, true)
+			await result_touch(first, 0, false)
+			check(actions == [first.accessibility_name],
+					"The first fresh tap on %s works when its previous touch lifted %s" % [
+						first.accessibility_name, "first" if first_to_lift == 0 else "last"])
+			actions.clear()
+	results.queue_free()
+	await process_frame
+
+
 func key(code: Key) -> void:
 	for down in [true, false]:
 		var event := InputEventKey.new()
@@ -286,11 +323,34 @@ func _run() -> void:
 	await touch_at(sheet.restart_button, sheet.restart_button.size * 0.5)
 	check(player.state == "playing" and player.clock.running and player.session.score == 0 and not player.menu.visible, "Restart on the pause sheet starts a fresh playthrough")
 	player._finish()
-	check(player.menu.visible and player.menu_results.visible and player.progress.value == 100.0 and player.menu_results.text.count("MISS") == 1 and player.menu_results.text.ends_with("MISS 0"), "Results stay in the end menu with one unified MISS count")
-	player._start()
-	check(player.session.score == 0 and not player.menu.visible and player.input_pad.feedback.kinds == ["", "", "", ""], "Restart clears all score and effect state")
+	var results := player.result_screen
+	check(results.is_visible_in_tree() and not player.menu.visible and not player.stage.visible and player.progress.value == 100.0 and results.count_labels.MISS.text == "0", "The full-screen result replaces the stage and shows the session's MISS count")
+	check(not results.restart_button.has_focus(true), "Arriving from a touch leaves the result buttons visually idle")
+	await key(KEY_RIGHT)
+	check(results.select_button.has_focus(), "The result's second action can be selected with the arrow keys")
+	await send_touch(results.restart_button, results.restart_button.size * 0.5, 0, true)
+	await send_touch(results.select_button, results.select_button.size * 0.5, 1, true)
+	await send_touch(results.restart_button, results.restart_button.size * 0.5, 0, false)
+	await send_touch(results.select_button, results.select_button.size * 0.5, 1, false)
+	check(player.state == "finished" and results.is_visible_in_tree(), "Overlapping Restart and Select touches leave the result open")
+	await touch_at(results.restart_button, results.restart_button.size * 0.5)
+	check(player.state == "playing" and player.session.score == 0 and player.stage.visible and not results.visible and player.input_pad.feedback.kinds == ["", "", "", ""], "Tapping Restart on the result restores the stage and clears the run")
+	await key(KEY_U)
+	player._finish()
+	check(results.restart_button.has_focus() and not results.restart_button.has_focus(true), "Keyboard play enters results with no visible Restart marks")
+	await key(KEY_RIGHT)
+	check(results.select_button.has_focus(true), "Navigating after entry reveals the chosen result action")
+	await key(KEY_LEFT)
+	check(results.restart_button.has_focus(true), "Returning to Restart by hand reveals its focus")
+	await key(KEY_ENTER)
+	check(player.state == "playing" and not results.visible, "The keyboard still restarts the song")
+	player._finish()
+	check(not results.restart_button.has_focus(true), "Reentering results clears the previous visible selection")
+	await key(KEY_ENTER)
+	check(player.state == "playing", "Enter works directly on the visually idle entry screen")
 	player.queue_free()
 	await process_frame
+	await check_result_touch_recovery()
 	await check_direct_launch()
 	await create_timer(0.15).timeout
 	print("Player UI: %d checks, %d failures" % [checks, failures.size()])

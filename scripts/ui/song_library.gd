@@ -10,6 +10,13 @@ const HIGHLIGHT_LENGTH := 20.0
 const PREVIEW_LENGTH := PREVIEW_LEAD_IN + HIGHLIGHT_LENGTH
 
 
+static func display_title(directory: String, chart_title: String, library_root: String = ROOT) -> String:
+	var folder := ProjectSettings.localize_path(directory).trim_suffix("/")
+	if folder.begins_with(ProjectSettings.localize_path(library_root).trim_suffix("/") + "/"):
+		return folder.get_file()
+	return chart_title
+
+
 static func cover_path(directory: String) -> String:
 	for filename in ["cover.png", "cover.webp", "cover.jpg", "cover.jpeg"]:
 		var path := directory.path_join(filename)
@@ -82,7 +89,7 @@ static func tracks(directory: String = ROOT) -> Array[Dictionary]:
 				break
 		var song := representative.duplicate()
 		song["id"] = name.to_lower().replace(" ", "_")
-		song["title"] = name if folder != directory else str(representative.title)
+		song["title"] = display_title(folder, str(representative.title), directory)
 		song["directory"] = folder
 		song["charts"] = charts
 		result.append(song)

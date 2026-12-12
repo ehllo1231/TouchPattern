@@ -8,6 +8,7 @@ signal manual_hit_confirmed(event: InputEvent)
 const KEY_CELLS := {KEY_U: 0, KEY_I: 1, KEY_J: 2, KEY_K: 3}
 const DESIGN_SIZE := Vector2(540, 960)
 const BACKDROP_SHADER = preload("res://scripts/ui/game_backdrop.gdshader")
+const ResultScreen = preload("res://scripts/ui/result_screen.gd")
 
 var initial_path := TouchChart.SAMPLE
 var initial_phrase := -1
@@ -58,8 +59,6 @@ var detail_label: Label
 var menu := Control.new()
 var menu_surface := Control.new()
 var menu_scroller := ScrollContainer.new()
-var menu_heading: Label
-var menu_results: Label
 var menu_error: Label
 var start_button: Button
 var settings_button: Button
@@ -68,7 +67,9 @@ var settings_panel := VBoxContainer.new()
 var timing_spin := SpinBox.new()
 var av_sync_spin := SpinBox.new()
 var pause_sheet := preload("res://scripts/ui/pause_sheet.gd").new()
+var result_screen: ResultScreen
 var _select_tap_position := Vector2.INF
+var select_confirm_key: Key = KEY_NONE
 var menu_dim := ColorRect.new()
 var _pause_backdrop := Control.new()
 var _pause_blur_material := ShaderMaterial.new()
@@ -191,7 +192,7 @@ func _build_menu() -> void:
 	var brand := AppStyle.label("R I N N E R", 13, GameGrid.VIOLET)
 	brand.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	summary_column.add_child(brand)
-	menu_heading = AppStyle.label("리듬을 기억하세요", 28, Color("eee7fa"))
+	var menu_heading := AppStyle.label("RINNER", 28, Color("eee7fa"))
 	menu_heading.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	summary_column.add_child(menu_heading)
 	title_label = AppStyle.label("", 20)
@@ -202,11 +203,6 @@ func _build_menu() -> void:
 	detail_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	detail_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	summary_column.add_child(detail_label)
-	menu_results = AppStyle.label("", 16, GameGrid.TEAL)
-	menu_results.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	menu_results.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	menu_results.visible = false
-	summary_column.add_child(menu_results)
 	menu_error = AppStyle.label("", 15, AppStyle.RED)
 	menu_error.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	menu_error.visible = false
@@ -220,12 +216,13 @@ func _build_menu() -> void:
 	summary_column.add_child(settings_panel)
 	_build_settings()
 	song_select_button = _menu_button("곡 선택으로", _return_to_songs)
+	song_select_button.gui_input.connect(_track_select_input.bind(song_select_button))
 	song_select_button.visible = show_song_select
 	summary_column.add_child(song_select_button)
 	menu_surface.add_child(pause_sheet)
 	pause_sheet.resume_button.pressed.connect(_toggle)
 	pause_sheet.restart_button.pressed.connect(_start)
-	pause_sheet.select_button.gui_input.connect(_track_select_input)
+	pause_sheet.select_button.gui_input.connect(_track_select_input.bind(pause_sheet.select_button))
 	pause_sheet.select_button.pressed.connect(_return_to_songs)
 	pause_sheet.settings_button.pressed.connect(_show_settings)
 	pause_sheet.back_button.pressed.connect(_show_settings)
@@ -357,6 +354,8 @@ func _build_settings() -> void:
 
 func apply_gui_layout(layout: GuiLayout) -> void:
 	gui_layout = layout
+	if result_screen != null:
+		result_screen.apply_gui_layout(layout)
 	pause_sheet.apply_gui_layout(layout)
 	repeat_indicators.apply_layout(layout)
 	demo_pad.size = Vector2.ONE * layout.demo_grid_size
@@ -465,12 +464,16 @@ func _reset_session(listening_session: RhythmSession = null) -> void:
 
 
 func _start() -> void:
-	if chart.is_empty() or stream == null:
+	if chart.is_empty() or stream == null or state == "leaving":
 		return
+	state = "playing"
+	if result_screen != null:
+		result_screen.hide()
+	stage.show()
+	_select_tap_position = Vector2.INF
 	_reset_session()
 	_last_time = _start_seconds - 0.000001
 	_last_sound_time = _last_time
-	state = "playing"
 	var music: AudioStream = note_sounds.demo_mix if note_sounds.demo_mix != null else stream
 	hud.show()
 	clock.start(music, _start_seconds, _music_end_seconds(), TouchChart.audio_fade_out_seconds(chart, stream.get_length()))
@@ -498,13 +501,14 @@ func _toggle() -> void:
 
 
 func _pause() -> void:
-	if state == "playing":
-		clock.pause()
-		note_sounds.stop()
-		state = "paused"
-		demo_pad.visuals_paused = true
-		input_pad.visuals_paused = true
-		timing_readout.visuals_paused = true
+	if state != "playing":
+		return
+	clock.pause()
+	note_sounds.stop()
+	state = "paused"
+	demo_pad.visuals_paused = true
+	input_pad.visuals_paused = true
+	timing_readout.visuals_paused = true
 	_show_menu()
 
 
@@ -521,16 +525,7 @@ func _show_menu() -> void:
 		if settings_panel.get_parent() != summary_column:
 			settings_panel.reparent(summary_column, false)
 			summary_column.move_child(settings_panel, settings_button.get_index() + 1)
-		if state == "finished":
-			menu_heading.text = "연주 완료" if auto_mode else "플레이 완료"
-			start_button.text = "다시 플레이"
-		else:
-			menu_heading.text = "RINNER"
-			start_button.text = "시작하기"
 	pause_sheet.visible = paused
-	menu_results.visible = state == "finished"
-	if state == "finished":
-		menu_results.text = "%06d  ·  최대 콤보 %d\n정확도 %.1f%%\n\nPERFECT %d  ·  GOOD %d  ·  OK %d\nMISS %d" % [session.score, session.max_combo, session.accuracy(), session.counts.PERFECT, session.counts.GOOD, session.counts.OK, session.counts.MISS]
 	settings_panel.hide()
 	menu_scroller.scroll_vertical = 0
 	menu.show()
@@ -720,38 +715,65 @@ func _update_stats() -> void:
 
 
 func _finish() -> void:
+	if state != "playing":
+		return
+	state = "finished"
 	clock.stop()
 	note_sounds.stop()
 	if save_best_record and not auto_mode and not preview_mode and _session_start_beat == -INF:
 		preload("res://scripts/core/best_records.gd").save_run(chart_path, session)
-	state = "finished"
+	input_pad.interactive = false
 	timing_readout.clear()
 	_set_phase("complete")
 	progress.value = 100.0
-	_show_menu()
+	menu.hide()
+	stage.hide()
+	if result_screen == null:
+		result_screen = ResultScreen.new()
+		result_screen.hide()
+		add_child(result_screen)
+		result_screen.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		result_screen.restart_requested.connect(_start)
+		result_screen.select_requested.connect(_return_to_songs)
+		result_screen.select_button.gui_input.connect(_track_select_input.bind(result_screen.select_button))
+	result_screen.select_button.visible = show_song_select
+	var directory := chart_path.get_base_dir()
+	var song_title := SongLibrary.display_title(directory, TouchChart.playback_title(chart))
+	result_screen.present(song_title, SongLibrary.Difficulty.index_of(chart), SongLibrary.cover_path(directory),
+			session, gui_layout, auto_mode)
 
 
 func _message(text: String, color: Color) -> void:
-	_pause()
+	if state == "ready":
+		_show_menu()
+	else:
+		_pause()
 	menu_error.text = text
 	menu_error.add_theme_color_override("font_color", color)
 	menu_error.show()
 
 
-func _track_select_input(event: InputEvent) -> void:
+func _track_select_input(event: InputEvent, button: Button) -> void:
 	if event is InputEventScreenTouch or (event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT):
-		_select_tap_position = pause_sheet.select_button.get_global_transform_with_canvas() * event.position
+		_select_tap_position = button.get_global_transform_with_canvas() * event.position
+		select_confirm_key = KEY_NONE
 	elif event is InputEventKey or event is InputEventJoypadButton:
 		_select_tap_position = Vector2.INF
+		if event is InputEventKey:
+			select_confirm_key = event.physical_keycode if event.physical_keycode != KEY_NONE else event.keycode
+		else:
+			select_confirm_key = KEY_NONE
 
 
 func _return_to_songs() -> void:
-	var tap_position := _select_tap_position if state == "paused" else Vector2.INF
+	if not show_song_select or state not in ["ready", "paused", "finished"]:
+		return
+	var tap_position := _select_tap_position
 	_select_tap_position = Vector2.INF
 	clock.stop()
 	note_sounds.stop()
 	input_pad.interactive = false
-	state = "ready"
+	state = "leaving"
 	song_select_requested.emit(tap_position)
 
 
@@ -773,7 +795,11 @@ func _show_settings() -> void:
 
 
 func back() -> void:
-	if state == "paused" and pause_sheet.settings_view.visible:
+	if state == "finished":
+		_select_tap_position = Vector2.INF
+		select_confirm_key = KEY_NONE
+		_return_to_songs()
+	elif state == "paused" and pause_sheet.settings_view.visible:
 		_show_settings()
 	elif state == "paused":
 		_toggle()
@@ -818,7 +844,10 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	elif preview_mode:
 		return
 	elif key == KEY_SPACE:
-		_toggle()
+		# A focused result button uses ui_accept on release. Do not restart
+		# playback underneath it while its Space press is still held.
+		if state != "finished":
+			_toggle()
 	elif key == KEY_R:
 		_start()
 	elif key == KEY_ESCAPE:

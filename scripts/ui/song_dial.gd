@@ -26,14 +26,27 @@ const ARC_SHADER := preload("res://scripts/ui/song_dial_arc.gdshader")
 const HALO_RADIUS := 26.0
 const COLOR_FADE_SECONDS := 0.60
 const NEUTRAL := Color("b7b7c6")
+const LEVEL_FONT_SIZE := 40
+
+class LevelText:
+	var glyphs := PackedInt32Array()
+	var positions := PackedVector2Array()
+	var bounds := Rect2()
+
 
 var selected := -1
+var preview_level := 0:
+	set(value):
+		preview_level = value
+		queue_redraw()
 var _titles := PackedStringArray()
 var _charts: Array[Array] = []
 var _selected_charts := PackedInt32Array()
 var _panels: Array[ColorRect] = []
 var _labels: Array[Label] = []
-var _level_font := AppStyle.game_font(500)
+var _level_font := AppStyle.display_font(370)
+var _level_texts: Dictionary[String, LevelText] = {}
+var _level_scale := 1.0
 var _title_weight := 325
 var _title_units := 1
 var _title_font_size := 18
@@ -57,11 +70,18 @@ var _pressed_at := 0
 var _press_phase := 0.0
 var _pressed_target := Vector2i(-1, BAR_TARGET)
 var _dragged := false
-var _return_tap_point := Vector2.ZERO
-var _return_tap_until := 0
+var _return_tap_point := Vector2.INF
+var _return_key: Key = KEY_NONE
+var _return_input_until := 0
+var _repeat_return_press := false
 
 
 func _init() -> void:
+	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	var digits := _level_font.base_font.duplicate() as FontFile
+	digits.generate_mipmaps = true
+	digits.oversampling = 1.0
+	_level_font.base_font = digits
 	_title_font.base_font = _title_font_file
 	set_title_pixel_scale(_title_pixel_scale)
 	_arc_material.shader = ARC_SHADER
@@ -110,6 +130,10 @@ func _ready() -> void:
 
 
 func apply_nameplate_layout(layout: GuiLayout) -> void:
+	var level_scale := layout.dial_level_scale_percent / 100.0
+	if _level_scale != level_scale:
+		_level_scale = level_scale
+		queue_redraw()
 	var units := GuiLayout.font_layout_units(layout.dial_title_size_pt, layout.dial_title_spacing)
 	var font_size := roundi(layout.dial_title_size_pt * GuiLayout.PIXELS_PER_POINT * units)
 	var spacing := roundi(layout.dial_title_spacing * units)
@@ -314,6 +338,10 @@ func index_at(point: Vector2) -> int:
 	return _target_at(point).x
 
 
+func is_diamond_at(point: Vector2) -> bool:
+	return _target_at(point).y == DIAMOND_TARGET
+
+
 func _focus_weight(distance: float) -> float:
 	return 1.0 - smoothstep(0.0, 0.88, absf(distance))
 
@@ -411,7 +439,7 @@ func _draw() -> void:
 		var accent := Color("807c88")
 		var level: Variant = null
 		if chart >= 0:
-			level = _charts[song][chart].get("difficulty_level")
+			level = preview_level if preview_level > 0 else _charts[song][chart].get("difficulty_level")
 			accent = _chart_color(song, chart).lerp(_accent_color, focus)
 		_draw_diamond(_chart_cell(_slot_rect(slot)), accent, focus if chart >= 0 else 0.0, level, opacity)
 
@@ -443,13 +471,46 @@ func _draw_diamond(cell: Rect2, accent: Color, focus: float, level: Variant, opa
 		draw_line(at - Vector2(4, 0), at + Vector2(4, 0), ink, line_width, true)
 	else:
 		var number := str(level) if int(level) <= Difficulty.MAX_BADGE_LEVEL else "…"
-		var font_size := maxi(10, roundi(radius * 0.89))
-		var text_width := _level_font.get_string_size(number, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
-		if text_width > radius * 1.30:
-			font_size = maxi(1, floori(font_size * radius * 1.30 / text_width))
-		var baseline := (_level_font.get_ascent(font_size) - _level_font.get_descent(font_size)) * 0.5
-		var text_origin := Vector2(cell.position.x, at.y + baseline)
-		draw_string(_level_font, text_origin, number, HORIZONTAL_ALIGNMENT_CENTER, cell.size.x, font_size, ink)
+		# Preserve the fine strokes of the smaller, unselected digits.
+		ink.a *= lerpf(1.3, 1.0, focus)
+		_draw_level(number, at, radius, ink)
+
+
+func _measure_level(number: String) -> LevelText:
+	# Use the visible glyph bounds, excluding side bearings and line spacing.
+	var text := TextServerManager.get_primary_interface()
+	var face := _level_font.get_rids()[0]
+	var size_key := Vector2i(LEVEL_FONT_SIZE, 0)
+	var label := LevelText.new()
+	var pen := Vector2.ZERO
+	for i in number.length():
+		var glyph := text.font_get_glyph_index(face, LEVEL_FONT_SIZE, number.unicode_at(i), 0)
+		var offset := text.font_get_glyph_offset(face, size_key, glyph)
+		var rect := Rect2(pen + offset, text.font_get_glyph_size(face, size_key, glyph))
+		label.bounds = rect if i == 0 else label.bounds.merge(rect)
+		label.glyphs.append(glyph)
+		label.positions.append(pen)
+		pen.x += text.font_get_glyph_advance(face, LEVEL_FONT_SIZE, glyph).x
+	return label
+
+
+func _draw_level(number: String, center: Vector2, radius: float, ink: Color) -> void:
+	if not _level_texts.has(number):
+		_level_texts[number] = _measure_level(number)
+	var label := _level_texts[number]
+	var size_px := label.bounds.size
+	var factor := minf(radius * 0.94 / LEVEL_FONT_SIZE, radius * 1.30 / size_px.x)
+	if number != "…":
+		# The corners of a centered rectangle reach the diamond at w + h = 2r.
+		# Keep the default fit, allowing extra zoom only where the edges have room.
+		var limit := maxf(factor, 1.84 * radius / (size_px.x + size_px.y))
+		factor = minf(factor * _level_scale, limit)
+	draw_set_transform(center - label.bounds.get_center() * factor, 0.0, Vector2.ONE * factor)
+	var text := TextServerManager.get_primary_interface()
+	var face := _level_font.get_rids()[0]
+	for i in label.glyphs.size():
+		text.font_draw_glyph(face, get_canvas_item(), LEVEL_FONT_SIZE, label.positions[i], label.glyphs[i], ink)
+	draw_set_transform_matrix(Transform2D.IDENTITY)
 
 
 func _gui_input(event: InputEvent) -> void:
@@ -459,8 +520,6 @@ func _gui_input(event: InputEvent) -> void:
 	# finger only, so releasing it cannot also activate the song as a mouse tap.
 	if event is InputEventMouse and event.device == InputEvent.DEVICE_ID_EMULATION:
 		return
-	if event is InputEventKey or event is InputEventJoypadButton:
-		_return_tap_until = 0
 	if event is InputEventMouseButton:
 		if event.button_index == MOUSE_BUTTON_LEFT:
 			if event.pressed:
@@ -468,7 +527,7 @@ func _gui_input(event: InputEvent) -> void:
 			else:
 				_end_pointer(MOUSE_POINTER, event.position, event.canceled)
 		elif event.pressed and event.button_index in [MOUSE_BUTTON_WHEEL_DOWN, MOUSE_BUTTON_WHEEL_UP]:
-			_return_tap_until = 0
+			_return_input_until = 0
 			move_selection(1 if event.button_index == MOUSE_BUTTON_WHEEL_DOWN else -1)
 		else:
 			return
@@ -488,15 +547,42 @@ func _gui_input(event: InputEvent) -> void:
 	elif event.is_action_pressed("ui_right", true) or event.is_action_pressed("ui_left", true):
 		step_chart(1 if event.is_action_pressed("ui_right", true) else -1)
 	elif event.is_action_pressed("ui_accept"):
+		# The listener may replace this node with the player synchronously.
+		accept_event()
 		activated.emit(selected)
+		return
 	else:
 		return
 	accept_event()
 
 
-func ignore_repeated_return_tap(viewport_point: Vector2) -> void:
-	_return_tap_point = get_global_transform_with_canvas().affine_inverse() * viewport_point
-	_return_tap_until = Time.get_ticks_msec() + RETURN_DOUBLE_TAP_MS
+func ignore_repeated_return_input(viewport_point: Vector2, key: Key) -> void:
+	if not viewport_point.is_finite() and key == KEY_NONE:
+		return
+	_return_tap_point = viewport_point
+	_return_key = key
+	# Library layout and its first render can take longer than a double tap.
+	# Protect the handoff immediately, then start the interval on its first frame.
+	_return_input_until = -1
+	await get_tree().process_frame
+	if _return_input_until == -1:
+		_return_input_until = Time.get_ticks_msec() + RETURN_DOUBLE_TAP_MS
+
+
+func _in_return_window() -> bool:
+	return _return_input_until < 0 or Time.get_ticks_msec() < _return_input_until
+
+
+func _input(event: InputEvent) -> void:
+	if _return_input_until == 0 or not event.is_pressed():
+		return
+	if event is InputEventKey:
+		var key: Key = event.physical_keycode if event.physical_keycode != KEY_NONE else event.keycode
+		if key == _return_key and _in_return_window():
+			get_viewport().set_input_as_handled()
+		_return_input_until = 0
+	elif event is InputEventJoypadButton:
+		_return_input_until = 0
 
 
 func _begin_pointer(pointer: int, point: Vector2) -> void:
@@ -506,8 +592,9 @@ func _begin_pointer(pointer: int, point: Vector2) -> void:
 	_pointer = pointer
 	_press_position = point
 	_pressed_at = Time.get_ticks_msec()
-	if point.distance_to(_return_tap_point) > DRAG_SLOP:
-		_return_tap_until = 0
+	var viewport_point := get_global_transform_with_canvas() * point
+	_repeat_return_press = _in_return_window() and viewport_point.distance_to(_return_tap_point) <= DRAG_SLOP
+	_return_input_until = 0
 	_press_phase = _phase
 	_pressed_target = _target_at(point)
 	_dragged = false
@@ -533,13 +620,11 @@ func _end_pointer(pointer: int, point: Vector2, canceled: bool) -> void:
 		return
 	_move_pointer(pointer, point)
 	_pointer = NO_POINTER
-	var repeated_tap := Time.get_ticks_msec() < _return_tap_until and point.distance_to(_return_tap_point) <= DRAG_SLOP
-	_return_tap_until = 0
 	if canceled:
 		_select_slot(_destination, true)
 	elif _dragged:
 		_select_slot(roundi(_phase), true)
-	elif not repeated_tap and _pressed_target.x >= 0 and _pressed_target == _target_at(point) and Time.get_ticks_msec() - _pressed_at <= MAX_TAP_MS:
+	elif not _repeat_return_press and _pressed_target.x >= 0 and _pressed_target == _target_at(point) and Time.get_ticks_msec() - _pressed_at <= MAX_TAP_MS:
 		_tap_target(_pressed_target)
 	else:
 		_select_slot(_destination, true)

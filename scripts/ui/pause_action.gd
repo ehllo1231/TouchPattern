@@ -9,6 +9,7 @@ const ICON_SCALES := [0.86, 0.82, 0.82, 0.86]
 const CAPTION_SCALE := 0.88
 
 var _kind := 0
+var _uppercase_caption := false
 var _caption := Label.new()
 var _neon := ShaderMaterial.new()
 var _icon := ColorRect.new()
@@ -40,17 +41,23 @@ func _init() -> void:
 	resized.connect(queue_redraw)
 
 
-func configure(action: String) -> void:
+func configure(action: String, uppercase_caption := false) -> void:
 	_kind = ACTIONS.find(action)
+	_uppercase_caption = uppercase_caption
 	assert(_kind >= 0, "Unknown pause action " + action)
 	_caption.visible = action != "settings"
 	if _caption.visible:
 		var primary := action == "resume"
 		var face := AppStyle.game_font(295, 3) if primary else AppStyle.game_font(310, 4)
+		if uppercase_caption:
+			face = AppStyle.display_font(350, 6)
 		face.variation_transform = Transform2D.IDENTITY.scaled(Vector2(1.06, 1.0))
 		var ink := Color("f0eaf9") if primary else Color("ccd1dc")
 		var light := Color(0.73, 0.58, 1.0, 0.35) if primary else Color(0.89, 0.90, 0.97, 0.20)
-		_caption.text = action.capitalize()
+		if uppercase_caption:
+			ink = Color("f5f3ff")
+			light.a = 0.045
+		_caption.text = action.to_upper() if uppercase_caption else action.capitalize()
 		_caption.label_settings = AppStyle.neon_label_settings(face, 22, ink, light)
 	accessibility_name = "소리 · 타이밍 설정" if action == "settings" else action.capitalize()
 	_neon.set_shader_parameter("kind", _kind)
@@ -80,6 +87,8 @@ func set_part_layout(is_text: bool, factor: float, offset: Vector2) -> void:
 
 
 func _caption_font_size() -> int:
+	if _uppercase_caption:
+		return maxi(1, roundi(13.0 * _unit()))
 	return maxi(1, roundi((21.5 if _kind == 0 else 18.5) * _unit() * CAPTION_SCALE))
 
 
@@ -136,3 +145,9 @@ func _draw() -> void:
 		_caption.size = Vector2(size.x, style.font.get_height(font_size))
 		_caption.pivot_offset = Vector2(_caption.size.x * 0.5, ascent - font_size * 0.40)
 		_caption.scale = Vector2.ONE * _text_scale
+		if _uppercase_caption and focus_visible:
+			var underline_y := baseline + _text_offset.y + 7.0 * base_unit
+			var half_width := 23.0 * base_unit
+			var middle := size.x * 0.5 + _text_offset.x
+			draw_line(Vector2(middle - half_width, underline_y), Vector2(middle + half_width, underline_y),
+				Color("d2baff"), 2.4 * base_unit, true)

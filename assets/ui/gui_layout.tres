@@ -4,6 +4,27 @@
 
 [resource]
 script = ExtResource("1")
+result_offsets = Dictionary[StringName, Vector2]({
+&"PERFECT_count": Vector2(0, -1),
+&"combo_heading": Vector2(0, -1),
+&"score": Vector2(1, 6),
+&"score_heading": Vector2(0, 7)
+})
+result_sizes = Dictionary[StringName, float]({
+&"GOOD_count": 27.0,
+&"MISS_count": 27.0,
+&"OK_count": 27.0,
+&"PERFECT_count": 27.0,
+&"accuracy": 27.0,
+&"combo": 27.0,
+&"score": 52.0
+})
+result_rank_reflection = false
+pause_restart_text_offset = Vector2(2, -7)
+pause_select_icon_offset = Vector2(4, -3)
+pause_select_text_offset = Vector2(7, -7)
+pause_restart_text_scale = 89.0
+pause_select_text_scale = 89.0
 title_frame_percent = 150.0
 title_tile_outline_percent = 114.0
 title_nebula_percent = 99.0
@@ -14,6 +35,7 @@ title_breath_percent = 28.0
 song_title_weight = 330
 song_title_spacing = 1.5
 song_rule_thickness_percent = 145
+song_rank_scale_percent = 80
 dial_title_weight = 390
 dial_title_spacing = 0.0
 dial_title_zoom_percent = 12

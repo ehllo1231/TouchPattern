@@ -130,7 +130,7 @@ func _test_mode(automatic: bool) -> void:
 		await process_frame
 		player._process(0.0)
 	check(player.state == "finished" and natural_ends.size() == 1 and player.finished_seconds >= player.stream.get_length(), "Results wait for natural playback and the audible end of the song")
-	check(player.menu_results.visible and player.session.score == 1000 and player.session.counts.PERFECT == 1 and player.progress.value == 100.0 and not player.clock.running, "The outro ends with the original score and complete progress")
+	check(player.result_screen.is_visible_in_tree() and player.result_screen.score_label.text == "1,000" and player.session.counts.PERFECT == 1 and player.progress.value == 100.0 and not player.clock.running, "The outro ends with the original score and complete progress")
 	if not automatic:
 		# Music may finish before the compensated deadline. Do not lose late hits.
 		player.offset_ms = 250.0

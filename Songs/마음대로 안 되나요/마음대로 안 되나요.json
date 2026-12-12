@@ -36,6 +36,8 @@
 			"bpm": 76.016
 		}
 	],
+	"difficulty": "easy",
+	"difficulty_level": 4,
 	"effects": [
 		{
 			"brightness_max": 18.0,

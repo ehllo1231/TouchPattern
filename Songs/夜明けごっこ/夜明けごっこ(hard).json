@@ -3,6 +3,8 @@
 	"audio": "夜明けごっこ.mp3",
 	"audio_end_beat": 241.0,
 	"bpm": 142.021,
+	"difficulty": "hard",
+	"difficulty_level": 7,
 	"effects": [
 		{
 			"brightness_max": 20.0,

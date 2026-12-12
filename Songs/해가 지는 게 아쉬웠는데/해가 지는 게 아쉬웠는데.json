@@ -896,6 +896,8 @@
 			"bpm": 96.553
 		}
 	],
+	"difficulty": "easy",
+	"difficulty_level": 3.0,
 	"format_version": 1.0,
 	"grid": {
 		"columns": 2.0,

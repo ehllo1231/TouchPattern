@@ -2,6 +2,8 @@
 	"artist": "",
 	"audio": "Electric Dreams.mp3",
 	"bpm": 117.97,
+	"difficulty": "normal",
+	"difficulty_level": 6,
 	"format_version": 1.0,
 	"grid": {
 		"columns": 2.0,
@@ -887,15 +889,15 @@
 			"notes": [
 				{
 					"beat": 0.0,
-					"cell": 0
+					"cell": 0.0
 				},
 				{
 					"beat": 0.75,
-					"cell": 0
+					"cell": 0.0
 				},
 				{
 					"beat": 1.5,
-					"cell": 1
+					"cell": 1.0
 				}
 			],
 			"response_beat": 252.0,

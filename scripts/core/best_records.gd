@@ -1,6 +1,7 @@
 extends RefCounted
 
 const DIRECTORY := "user://best_records"
+const RANK_MINIMUMS := {"S": 95, "A": 90, "B": 80, "C": 70, "D": 0}
 
 
 static func read_record(chart_path: String, directory := DIRECTORY) -> Dictionary:
@@ -36,12 +37,7 @@ static func save_run(chart_path: String, session: RhythmSession, directory := DI
 
 
 static func rank_for(accuracy: float) -> String:
-	if accuracy >= 95:
-		return "S"
-	if accuracy >= 90:
-		return "A"
-	if accuracy >= 80:
-		return "B"
-	if accuracy >= 70:
-		return "C"
+	for rank: String in RANK_MINIMUMS:
+		if accuracy >= RANK_MINIMUMS[rank]:
+			return rank
 	return "D"

@@ -1292,6 +1292,8 @@
 			"bpm": 140.922
 		}
 	],
+	"difficulty": "hard",
+	"difficulty_level": 9.0,
 	"format_version": 1.0,
 	"grid": {
 		"columns": 2.0,
@@ -2339,27 +2341,209 @@
 		},
 		{
 			"length_beats": 4.0,
-			"notes": [],
+			"notes": [
+				{
+					"beat": 0.0,
+					"cell": 2.0
+				},
+				{
+					"beat": 0.75,
+					"cell": 3.0
+				},
+				{
+					"beat": 1.0,
+					"cell": 0.0,
+					"repeat_group": 1.0
+				},
+				{
+					"beat": 1.25,
+					"cell": 0.0,
+					"repeat_group": 1.0
+				},
+				{
+					"beat": 1.75,
+					"cell": 1.0,
+					"repeat_group": 2.0
+				},
+				{
+					"beat": 2.0,
+					"cell": 1.0,
+					"repeat_group": 2.0
+				},
+				{
+					"beat": 2.5,
+					"cell": 2.0,
+					"repeat_group": 3.0
+				},
+				{
+					"beat": 3.0,
+					"cell": 2.0,
+					"repeat_group": 3.0
+				},
+				{
+					"beat": 3.25,
+					"cell": 2.0,
+					"repeat_group": 3.0
+				}
+			],
 			"response_beat": 204.0,
 			"show_beat": 200.0
 		},
 		{
 			"length_beats": 4.0,
-			"notes": [],
+			"notes": [
+				{
+					"beat": 0.5,
+					"cell": 1.0
+				},
+				{
+					"beat": 0.75,
+					"cell": 3.0
+				},
+				{
+					"beat": 1.5,
+					"cell": 1.0
+				},
+				{
+					"beat": 1.75,
+					"cell": 3.0
+				},
+				{
+					"beat": 2.5,
+					"cell": 2.0
+				},
+				{
+					"beat": 3.0,
+					"cell": 2.0
+				},
+				{
+					"beat": 3.25,
+					"cell": 3.0
+				},
+				{
+					"beat": 3.5,
+					"cell": 1.0
+				},
+				{
+					"beat": 3.75,
+					"cell": 0.0
+				}
+			],
 			"response_beat": 212.0,
 			"show_beat": 208.0
 		},
 		{
-			"length_beats": 4.0,
-			"notes": [],
-			"response_beat": 220.0,
+			"length_beats": 2.0,
+			"notes": [
+				{
+					"beat": 0.0,
+					"cell": 0.0
+				},
+				{
+					"beat": 0.5,
+					"cell": 0.0
+				},
+				{
+					"beat": 0.75,
+					"cell": 1.0
+				},
+				{
+					"beat": 1.0,
+					"cell": 2.0
+				},
+				{
+					"beat": 1.5,
+					"cell": 2.0
+				},
+				{
+					"beat": 1.75,
+					"cell": 3.0
+				}
+			],
+			"response_beat": 218.0,
 			"show_beat": 216.0
+		},
+		{
+			"length_beats": 2.0,
+			"notes": [
+				{
+					"beat": 0.0,
+					"cell": 0.0
+				},
+				{
+					"beat": 0.25,
+					"cell": 2.0
+				},
+				{
+					"beat": 0.5,
+					"cell": 0.0
+				},
+				{
+					"beat": 0.75,
+					"cell": 2.0
+				},
+				{
+					"beat": 1.0,
+					"cell": 1.0
+				},
+				{
+					"beat": 1.25,
+					"cell": 3.0
+				},
+				{
+					"beat": 1.5,
+					"cell": 1.0
+				},
+				{
+					"beat": 1.75,
+					"cell": 3.0
+				}
+			],
+			"response_beat": 222.0,
+			"show_beat": 220.0
+		},
+		{
+			"length_beats": 4.0,
+			"notes": [
+				{
+					"beat": 0.75,
+					"cell": 1.0
+				},
+				{
+					"beat": 1.0,
+					"cell": 0.0
+				},
+				{
+					"beat": 1.75,
+					"cell": 1.0
+				},
+				{
+					"beat": 2.0,
+					"cell": 0.0
+				},
+				{
+					"beat": 2.75,
+					"cell": 3.0
+				},
+				{
+					"beat": 3.0,
+					"cell": 2.0
+				}
+			],
+			"response_beat": 228.0,
+			"show_beat": 224.0
 		},
 		{
 			"length_beats": 4.0,
 			"notes": [],
-			"response_beat": 228.0,
-			"show_beat": 224.0
+			"response_beat": 236.0,
+			"show_beat": 232.0
+		},
+		{
+			"length_beats": 4.0,
+			"notes": [],
+			"response_beat": 244.0,
+			"show_beat": 240.0
 		}
 	],
 	"title": "JAKDU"

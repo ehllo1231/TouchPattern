@@ -83,6 +83,29 @@ func check_difficulty_fade(front: FrontMenu, song: int) -> void:
 	check(front.library_header.color.is_equal_approx(GameGrid.TEAL) and front.song_rule.color.is_equal_approx(GameGrid.TEAL), "Reversing the fade returns the header and title rule to teal")
 
 
+func header_top_center(front: FrontMenu) -> Vector2:
+	var bounds := front.library_header.get_global_rect()
+	return Vector2(bounds.get_center().x, bounds.position.y)
+
+
+func check_cover_header(front: FrontMenu, shared_index: int, default_index: int) -> void:
+	# At 360 px wide the default 9:16 cover is 640 px tall; Shared is 600 px tall.
+	front.size = Vector2(360, 820)
+	front.dial.select_index(default_index, false)
+	check(header_top_center(front).is_equal_approx(Vector2(180, 90)), "The heading starts at the top center of the fitted default cover on a tall screen")
+	front.dial.select_index(shared_index, false)
+	front._cover_fade.custom_step(0.11)
+	var opacity := front.cover.modulate.a
+	check(opacity > 0.0 and opacity < 1.0 and header_top_center(front).is_equal_approx(Vector2(180, lerpf(90, 110, opacity))), "The heading follows the two artwork edges during a crossfade")
+	front._cover_fade.custom_step(0.22)
+	check(header_top_center(front).is_equal_approx(Vector2(180, 110)), "Selecting a different aspect ratio anchors the heading to the new picture")
+	front.dial.select_chart(shared_index, 1, false)
+	check(header_top_center(front).is_equal_approx(Vector2(180, 110)), "Difficulty changes preserve the shared picture's heading position")
+	front.size = Vector2(820, 360)
+	check(header_top_center(front).is_equal_approx(Vector2(410, 0)), "Resizing to landscape keeps the heading centered between the side margins")
+	front.size = Vector2(540, 960)
+
+
 func remove_tree(directory: String) -> void:
 	for file in DirAccess.get_files_at(directory):
 		DirAccess.remove_absolute(directory.path_join(file))
@@ -146,13 +169,16 @@ func _run() -> void:
 	var mixed_index := -1
 	var five_index := -1
 	var single_index := -1
+	var shared_index := -1
 	var authored_index := -1
 	for candidate in front.tracks.size():
 		match front.tracks[candidate].directory.get_file():
 			"Mixed": mixed_index = candidate
 			"Five": five_index = candidate
 			"Other": single_index = candidate
+			"Shared": shared_index = candidate
 			"Authored": authored_index = candidate
+	check_cover_header(front, shared_index, single_index)
 	var launched: Array[String] = []
 	front.play_requested.connect(func(path: String) -> void: launched.append(path))
 	var five_charts: Array = front.tracks[five_index].charts

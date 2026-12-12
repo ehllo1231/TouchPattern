@@ -34,6 +34,22 @@ static func game_font(weight: int = 450, spacing: int = 0) -> FontVariation:
 	return font
 
 
+static func display_font(weight: int, spacing: int = 0, base: Font = preload("res://assets/fonts/Geist.ttf")) -> FontVariation:
+	var face := FontVariation.new()
+	face.base_font = base
+	face.variation_opentype = {TextServerManager.get_primary_interface().name_to_tag("wght"): float(weight)}
+	face.spacing_glyph = spacing
+	face.fallbacks = [game_font(weight, spacing)]
+	return face
+
+
+static func score_text(score: int) -> String:
+	var digits := str(score)
+	for index in range(digits.length() - 3, 0, -3):
+		digits = digits.insert(index, ",")
+	return digits
+
+
 static func make_theme() -> Theme:
 	var result := Theme.new()
 	result.default_font = game_font()

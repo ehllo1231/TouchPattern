@@ -25,7 +25,7 @@ func touch(control: Control, position: Vector2) -> void:
 		await process_frame
 
 
-func key(code: int) -> void:
+func key(code: int, settle_seconds: float = 0.42) -> void:
 	for pressed in [true, false]:
 		var event := InputEventKey.new()
 		event.physical_keycode = code
@@ -33,7 +33,8 @@ func key(code: int) -> void:
 		event.pressed = pressed
 		Input.parse_input_event(event)
 		await process_frame
-	await create_timer(0.42).timeout
+	if settle_seconds > 0.0:
+		await create_timer(settle_seconds).timeout
 	await process_frame
 
 
@@ -89,6 +90,43 @@ func song_index(front: FrontMenu, title: String) -> int:
 		if front.tracks[index].title == title:
 			return index
 	return -1
+
+
+func finish_for_return(app: Control, path: String) -> PlayerView:
+	app._play_song(path)
+	var player := app.current_view as PlayerView
+	player.save_best_record = false
+	player._finish()
+	await process_frame
+	return player
+
+
+func check_result_handoff(app: Control, path: String) -> void:
+	for point: Vector2 in [Vector2(389, 835), Vector2(389, 881)]:
+		var player := await finish_for_return(app, path)
+		await touch(player, point)
+		await process_frame
+		var front := app.current_view as FrontMenu
+		check(front != null, "The result Select icon and caption both open the library")
+		if front == null:
+			return
+		var original := front.selected_track
+		await create_timer(0.095).timeout
+		await touch(front, point)
+		check(app.current_view == front and front.selected_track == original, "A repeated tap at the old result control preserves the restored choice")
+	for confirmation: Key in [KEY_ENTER, KEY_SPACE]:
+		var player := await finish_for_return(app, path)
+		player.result_screen.select_button.grab_focus(true)
+		await key(confirmation, 0.1)
+		var front := app.current_view as FrontMenu
+		check(front != null, "Result Select accepts Enter and Space")
+		if front == null:
+			return
+		await key(confirmation, 0.0)
+		check(app.current_view == front, "An immediate repeat of the same confirmation leaves the library open")
+		if app.current_view == front:
+			await key(confirmation, 0.0)
+			check(app.current_view is PlayerView and app.current_view.state == "playing", "A subsequent fresh confirmation starts the song exactly once")
 
 
 func select_song(front: FrontMenu, title: String) -> void:
@@ -272,12 +310,14 @@ func _run() -> void:
 	check(front.cover.texture != null and front.cover.texture.resource_path == first.cover_path, "Opening the dial loads the initial selection's background")
 	front.records_directory = OS.get_temp_dir().path_join("rinner-record-test-%d" % Time.get_ticks_usec())
 	front._show_song_details(front.selected_track)
+	await process_frame
+	var empty_score_y := front.record_score.global_position.y
 	var record_labels := PackedStringArray()
 	for label: Label in front.best_record.find_children("*", "Label", true, false):
 		if label.is_visible_in_tree():
 			record_labels.append(label.text)
-	check(record_labels == PackedStringArray(["BEST RECORD", "—", "—", "—"]) and not front.rank_glow.visible, "An unplayed chart shows the heading and three empty values without a rank glow")
-	var empty_rank_font := front.record_rank.get_theme_font("font") as FontVariation
+	check(record_labels == PackedStringArray(["BEST RECORD", "—", "—", "—"]) and not front.rank_art.is_visible_in_tree(), "An unplayed chart shows the heading and three empty values without a rank")
+	var empty_rank_font := front.empty_rank.get_theme_font("font") as FontVariation
 	check(empty_rank_font.base_font == preload("res://assets/fonts/Geist.ttf") and empty_rank_font.variation_transform == Transform2D.IDENTITY, "The empty rank dash uses the original upright face")
 	var record_path: String = first.charts[front.selected_chart].path
 	var record_chart: Dictionary = TouchChart.read(record_path).chart
@@ -288,13 +328,19 @@ func _run() -> void:
 	for run: RhythmSession in [missed, perfect, missed]:
 		front.BestRecords.save_run(record_path, run, front.records_directory)
 	front._show_song_details(front.selected_track)
-	check(front.record_score.text.replace(",", "") == str(perfect.score) and front.record_score.text.contains(",") and front.record_accuracy.text == "100.0%" and front.record_rank.text == "S", "A higher score replaces a saved result and survives a lower-scoring replay")
-	var earned_rank_font := front.record_rank.get_theme_font("font") as FontVariation
-	check(earned_rank_font.base_font == preload("res://assets/fonts/Geist-Italic.ttf"), "An earned rank uses the italic font face")
+	check(front.record_score.text.replace(",", "") == str(perfect.score) and front.record_score.text.contains(",") and front.record_accuracy.text == "100.0%" and front.record_rank == "S", "A higher score replaces a saved result and survives a lower-scoring replay")
+	var grade_material := front.rank_art.material as ShaderMaterial
+	check(front.rank_art.is_visible_in_tree() and not front.empty_rank.visible and front.rank_art.texture == preload("res://assets/ui/result_grades.svg"), "An earned rank replaces the dash with the result artwork")
+	check(grade_material.shader == preload("res://scripts/ui/result_grade.gdshader") and grade_material.get_shader_parameter("select_glow") == true
+			and grade_material.get_shader_parameter("show_reflection") == false, "Song select adds a neon glow to the result lettering without a floor reflection")
 	await process_frame
+	check(is_equal_approx(front.record_score.global_position.y, empty_score_y), "Swapping the dash for rank art keeps the score on the same line")
 	for value: Label in [front.record_score, front.record_accuracy]:
 		check(value.horizontal_alignment == HORIZONTAL_ALIGNMENT_RIGHT and is_equal_approx(value.get_global_rect().end.x, front.best_record.get_global_rect().end.x), "Record values end at the right edge of the panel")
-	check(front.record_rank.horizontal_alignment == HORIZONTAL_ALIGNMENT_LEFT and is_equal_approx(front.record_rank.global_position.x, front.record_values.global_position.x) and front.rank_glow.visible, "The glowing rank begins at the left edge of the score column")
+	check(is_equal_approx(front.rank_slot.global_position.x, front.record_values.global_position.x)
+			and front.rank_art.get_global_rect().get_center().distance_to(front.rank_slot.get_global_rect().get_center()) < 1.0
+			and front.rank_art.get_global_rect().end.x < front.record_accuracy.get_global_rect().end.x - front.record_accuracy.get_minimum_size().x,
+			"The scaled rank stays centered in its slot on the left and clears the accuracy text")
 	front.record_score.text = "111,111"
 	var six_digit_width := front.record_score.get_minimum_size().x
 	for score in ["180,600", "888,888"]:
@@ -380,21 +426,21 @@ func _run() -> void:
 	while player.state == "playing" and Time.get_ticks_msec() < limit:
 		await process_frame
 	check(player.state == "finished" and player.session.counts.PERFECT == note_count and player.session.score == note_count * 1000 and player.session.counts.MISS == 0, "Electric Dreams decodes, judges all authored notes, and plays through its outro to results")
-	check(player.menu_results.visible and player.song_select_button.visible, "Results retain the song selection route")
+	var results := player.result_screen
+	check(results.is_visible_in_tree() and results.select_button.is_visible_in_tree(), "Results retain the song selection route")
+	check(results.song_label.text == "Electric Dreams" and results.score_label.text.replace(",", "") == str(player.session.score)
+			and results.accuracy_label.text == "100.0%" and results.combo_label.text.replace(",", "") == str(note_count)
+			and results.count_labels.PERFECT.text.replace(",", "") == str(note_count), "The result labels show the completed song and actual run")
 	player.size = Vector2(320, 568)
-	player._show_settings()
 	await process_frame
 	await process_frame
-	var result_card := player.menu_surface.find_children("*", "PanelContainer", true, false)[0] as Control
 	var result_bounds := Rect2(Vector2.ZERO, player.size).grow(0.1)
-	check(result_bounds.encloses(player.menu_scroller.get_global_rect()) and (result_bounds.encloses(result_card.get_global_rect()) or player.menu_scroller.get_v_scroll_bar().max_value > player.menu_scroller.get_v_scroll_bar().page), "The expanded result menu fits or scrolls within a small phone")
-	player.menu_scroller.ensure_control_visible(player.song_select_button)
-	await process_frame
-	await touch(player.song_select_button, player.song_select_button.size * 0.5)
+	check(results.get_rect().size.is_equal_approx(player.size) and result_bounds.encloses(results.restart_button.get_global_rect()) and result_bounds.encloses(results.select_button.get_global_rect()), "The full-screen result and its two actions fit a small phone")
+	await touch(results.select_button, results.select_button.size * 0.5)
 	await process_frame
 	await process_frame
 	front = app.current_view as FrontMenu
-	check(front != null and front.tracks.size() == discovered.size() and front.screen == "songs", "Results return to the complete discovered song selection")
+	check(front != null and front.tracks.size() == discovered.size() and front.screen == "songs" and front.selected_track == song_index(front, "Electric Dreams"), "Results return to the played song on the complete song selection")
 	if front != null:
 		var next := (front.selected_track + 1) % front.tracks.size()
 		await key(KEY_DOWN)
@@ -481,6 +527,7 @@ func _run() -> void:
 	player = app.current_view as PlayerView
 	check(player != null and player.initial_path == standard.path and player.session.notes.size() == int(standard.notes) and standard.notes != hard.notes and player.clock.running, "Keyboard confirmation starts the exact chart selected with the arrow keys")
 	await check_repeated_select_tap(app)
+	await check_result_handoff(app, hard.path)
 	app.queue_free()
 	await process_frame
 	var invalid := FrontMenu.new()

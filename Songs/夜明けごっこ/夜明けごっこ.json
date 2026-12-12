@@ -3,6 +3,8 @@
 	"audio": "夜明けごっこ.mp3",
 	"audio_end_beat": 241.0,
 	"bpm": 142.021,
+	"difficulty": "normal",
+	"difficulty_level": 5,
 	"fade_out_seconds": 1.0,
 	"format_version": 1.0,
 	"grid": {

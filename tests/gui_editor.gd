@@ -361,6 +361,7 @@ func _run() -> void:
 	await check_palette(reopened)
 	check_repeat_settings(reopened)
 	await check_pause_editing(reopened)
+	await check_result_editing(reopened)
 	editor.queue_free()
 	reopened.queue_free()
 	await process_frame
@@ -370,7 +371,7 @@ func _run() -> void:
 	quit(0 if failures.is_empty() else 1)
 
 
-func mouse_event_at(point: Vector2, held: bool, motion := false) -> void:
+func mouse_event_at(point: Vector2, held: bool, motion := false, shift := false) -> void:
 	var event: InputEventMouse
 	if motion:
 		event = InputEventMouseMotion.new()
@@ -380,6 +381,7 @@ func mouse_event_at(point: Vector2, held: bool, motion := false) -> void:
 		button.pressed = held
 		event = button
 	event.position = point
+	event.shift_pressed = shift
 	event.global_position = point
 	event.button_mask = MOUSE_BUTTON_MASK_LEFT if held else 0
 	root.push_input(event, true)
@@ -436,6 +438,99 @@ func check_pause_editing(editor: GuiEditor) -> void:
 	check(not sheet.is_visible_in_tree() and not canvas.is_visible_in_tree(), "Leaving pause removes the overlay and editor picking")
 
 
+func check_result_editing(editor: GuiEditor) -> void:
+	pick(editor.screen_select, GuiEditor.Screen.RESULT)
+	pick(editor.size_select, 0)
+	await process_frame
+	var canvas := editor.result_canvas
+	var screen := editor.result_preview
+	var inspector := editor.result_settings
+	var to_window := canvas.get_global_transform_with_canvas()
+	for part in screen.PART_NAMES:
+		var point := to_window * canvas.part_bounds(part).get_center()
+		await mouse_event_at(point, true)
+		await mouse_event_at(point, false)
+		check(canvas.selected == part and inspector.details.visible, "Result preview picks " + str(part))
+		if canvas.selected == part:
+			var bounds := screen.part_rect(part)
+			inspector.size_spin.value += 2.0
+			check(screen.part_rect(part).size.x > bounds.size.x, "Inspector resizes result " + str(part))
+			inspector.reset.pressed.emit()
+	var acc := screen.part_rect(&"accuracy")
+	var combo := screen.part_rect(&"combo")
+	var point := to_window * canvas.part_bounds(&"accuracy").get_center()
+	var end := point + Vector2(24, 6)
+	await mouse_event_at(point, true)
+	await mouse_event_at(end, true, true, true)
+	await mouse_event_at(end + Vector2(0, 32), true, true, true)
+	await mouse_event_at(end, false)
+	var offset: Vector2 = editor.layout.result_offsets[&"accuracy"]
+	check(offset.x > 1 and offset.y == 0 and screen.accuracy_label.text.ends_with("%") and screen.part_rect(&"combo") == combo,
+			"Shift locks the accuracy and percent sign together on the first drag axis")
+	var arrow := InputEventKey.new()
+	arrow.keycode = KEY_DOWN
+	arrow.pressed = true
+	root.push_input(arrow, true)
+	arrow.pressed = false
+	root.push_input(arrow, true)
+	check(screen.part_rect(&"accuracy").position.is_equal_approx(acc.position + offset + Vector2.DOWN),
+			"An arrow moves the selected result by one design pixel")
+	pick(inspector.parts, screen.PART_NAMES.keys().find(&"rank") + 1)
+	inspector.size_spin.value = 180
+	var grade_rect := screen.part_rect(&"rank")
+	inspector.reflection.button_pressed = false
+	check(screen.part_rect(&"rank") == grade_rect and screen.rank_art.material.get_shader_parameter("show_reflection") == false
+			and screen.rank_art.material.get_shader_parameter("reserve_reflection_space") == true,
+			"Switching off the reflection keeps the main letter in the same frame")
+	editor._save()
+	var saved := GuiLayout.read(editor.layout_path)
+	check(not editor.unsaved and saved.result_sizes[&"rank"] == 180
+			and saved.result_offsets[&"accuracy"] == offset + Vector2.DOWN and not saved.result_rank_reflection,
+			"Saved result sizes, movement and reflection survive a fresh load")
+	var entry := inspector.size_spin.get_line_edit()
+	entry.grab_focus()
+	entry.text = "175"
+	entry.text_changed.emit(entry.text)
+	var save_key := InputEventKey.new()
+	save_key.keycode = KEY_S
+	save_key.ctrl_pressed = true
+	save_key.pressed = true
+	root.push_input(save_key, true)
+	save_key.pressed = false
+	root.push_input(save_key, true)
+	saved = GuiLayout.read(editor.layout_path)
+	check(saved.result_sizes[&"rank"] == 175 and not editor.unsaved, "Ctrl+S commits the pending result size without Enter")
+	entry.release_focus()
+	var game := PlayerView.new()
+	game.gui_layout_path = editor.layout_path
+	game.save_best_record = false
+	root.add_child(game)
+	game.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	game._start()
+	game._finish()
+	await process_frame
+	check(game.result_screen.part_size(&"rank") == 175 and not game.result_screen.rank_art.material.get_shader_parameter("show_reflection"),
+			"The gameplay finish screen reads the editor's saved layout")
+	var game_result := game.result_screen
+	saved.result_offsets[&"restart_text"] = Vector2(195, -108)
+	game.apply_gui_layout(saved)
+	var moved_caption := game_result.part_rect(&"restart_text").get_center()
+	check(game_result._action_at(moved_caption) == game_result.restart_button
+			and game_result._action_at(game_result.restart_button.position + game_result.restart_button.icon_center_in_target()) == game_result.restart_button,
+			"Moving the restart caption preserves the visible icon and the caption as separate hit targets")
+	game.queue_free()
+	pick(editor.size_select, 3)
+	await process_frame
+	point = to_window * canvas.part_bounds(&"rank").get_center()
+	await mouse_event_at(point, true)
+	await mouse_event_at(point, false)
+	check(canvas.selected == &"rank" and not editor.unsaved, "Landscape result preview uses the same editable geometry")
+	var other_setting := editor.layout.song_title_size_pt
+	editor.reset_button.pressed.emit()
+	check(editor.layout.result_offsets.is_empty() and editor.layout.result_sizes.is_empty() and editor.layout.result_rank_reflection
+			and editor.layout.song_title_size_pt == other_setting, "Result reset restores only this screen")
+
+
 func check_nameplates(menu: FrontMenu, points: float, tracking: float, weight: int, zoom_percent: int = 8) -> void:
 	var tag := TextServerManager.get_primary_interface().name_to_tag("wght")
 	var matched := 0
@@ -477,6 +572,61 @@ func check_dial_preview(editor: GuiEditor, zoom_percent: int) -> void:
 	dial.settled.disconnect(on_settled)
 
 
+func check_song_rank(editor: GuiEditor) -> void:
+	var menu := editor.title_preview
+	await process_frame
+	var center := menu.rank_art.get_global_rect().get_center()
+	var point := editor.preview_frame.get_global_transform_with_canvas() * center
+	await mouse_event_at(point, true)
+	await mouse_event_at(point, false)
+	check(editor.rank_settings.is_visible_in_tree(), "Clicking the miniature rank opens its inspector")
+	var position := menu.record_accuracy.global_position
+	var original_size := menu.rank_art.size
+	for choice in editor.rank_choices.get_buttons():
+		await mouse_event_at(choice.get_global_rect().get_center(), true)
+		await mouse_event_at(choice.get_global_rect().get_center(), false)
+		check(choice.button_pressed and menu.record_rank == choice.accessibility_name.left(1) and not editor.unsaved,
+				"Previewing %s selects its grade without editing records or settings" % choice.accessibility_name)
+	editor.size_sliders.song_rank_scale_percent.value = 150
+	await process_frame
+	check(menu.rank_art.size.is_equal_approx(original_size * 1.5) and menu.rank_art.get_global_rect().get_center().distance_to(center) < 1.0
+			and menu.record_accuracy.global_position == position, "The rank grows around its center without moving the accuracy")
+	editor.size_spins.song_rank_scale_percent.value = 125
+	editor._save()
+	check(GuiLayout.read(layout_path).song_rank_scale_percent == 125 and not editor.unsaved, "Saving persists the song rank size")
+	editor.reset_button.pressed.emit()
+	check(menu.rank_art.size == original_size and editor.layout.dial_title_zoom_percent == 30, "Rank reset restores only the rank size")
+	editor._save()
+	editor.song_sections.current_tab = 0
+
+
+func check_level_size(editor: GuiEditor) -> void:
+	var dial := editor.title_preview.dial
+	var bounds := dial.diamond_rect(dial.selected)
+	var point := editor.preview_frame.get_global_transform_with_canvas() * dial.get_global_transform_with_canvas() * bounds.get_center()
+	await mouse_event_at(point, true)
+	await mouse_event_at(point, false)
+	check(editor.level_settings.is_visible_in_tree() and not editor.unsaved, "Clicking a difficulty diamond opens the number size inspector")
+	for button in editor.level_choices.get_buttons():
+		await mouse_event_at(button.get_global_rect().get_center(), true)
+		await mouse_event_at(button.get_global_rect().get_center(), false)
+		check(button.button_pressed and dial.preview_level == button.text.to_int() and not editor.unsaved,
+				"Previewing %s leaves the layout unchanged" % button.text)
+	var slider: HSlider = editor.size_sliders.dial_level_scale_percent
+	var field: SpinBox = editor.size_spins.dial_level_scale_percent
+	slider.value = 125
+	check(is_equal_approx(dial._level_scale, 1.25) and field.value == 125 and dial.diamond_rect(dial.selected) == bounds
+			and editor.unsaved, "The slider scales the numbers without moving or resizing the diamond")
+	field.value = 80
+	editor._save()
+	check(GuiLayout.read(layout_path).dial_level_scale_percent == 80 and slider.value == 80 and not editor.unsaved, "Saving persists the typed difficulty size")
+	editor.reset_button.pressed.emit()
+	check(slider.value == 100 and dial._level_scale == 1.0 and editor.layout.dial_title_zoom_percent == 30, "Reset restores only the difficulty size")
+	editor._save()
+	editor.song_sections.current_tab = 0
+	check(dial.preview_level == 0 and not editor.unsaved, "Leaving the inspector restores real chart levels")
+
+
 func check_song_settings(editor: GuiEditor) -> void:
 	pick(editor.screen_select, GuiEditor.Screen.SONG_SELECT)
 	var menu := editor.title_preview
@@ -490,6 +640,8 @@ func check_song_settings(editor: GuiEditor) -> void:
 	pick(editor.preview_song, short_index)
 	check(menu.selected_track == short_index and title.text == menu.tracks[short_index].title and not editor.unsaved, "Choosing a preview song changes the title without editing the layout")
 	check(not menu.song_preview_enabled and menu._preview_dwell.is_stopped(), "Browsing the editor library leaves preview audio idle")
+	await check_song_rank(editor)
+	await check_level_size(editor)
 	check(not editor.dial_preview_button.is_visible_in_tree(), "Dial playback belongs to the nameplate tab")
 	editor.song_sections.current_tab = 1
 	var zoom_field: SpinBox = editor.size_spins.dial_title_zoom_percent

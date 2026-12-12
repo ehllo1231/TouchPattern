@@ -1,7 +1,7 @@
 class_name GuiEditor
 extends Control
 
-enum Screen { GAME, TITLE, TRANSITION, SONG_SELECT, PAUSE }
+enum Screen { GAME, TITLE, TRANSITION, SONG_SELECT, PAUSE, RESULT }
 
 const PREVIEW_SIZES := [Vector2i(540, 960), Vector2i(390, 844), Vector2i(768, 1024), Vector2i(960, 540)]
 const TRANSITIONS := [Vector2i(4, 2), Vector2i(2, 4), Vector2i(4, 1), Vector2i(2, 1), Vector2i(1, 2), Vector2i(1, 4)]
@@ -60,7 +60,14 @@ var pause_scale_slider := HSlider.new()
 var pause_percent := AppStyle.label("", 16)
 var pause_reset: Button
 var pause_canvas := preload("res://scripts/ui/pause_edit_canvas.gd").new()
+var result_canvas := preload("res://scripts/ui/result_edit_canvas.gd").new()
+var result_settings := preload("res://scripts/ui/result_edit_inspector.gd").new()
+var result_preview := preload("res://scripts/ui/result_screen.gd").new()
 var song_sections := TabContainer.new()
+var rank_settings := VBoxContainer.new()
+var level_settings := VBoxContainer.new()
+var level_choices := ButtonGroup.new()
+var rank_choices := ButtonGroup.new()
 var preview_song := OptionButton.new()
 var dial_preview_button: Button
 var status := AppStyle.label("", 13, AppStyle.MUTED)
@@ -133,6 +140,7 @@ func _build_ui() -> void:
 	screen_select.add_item("전환 화면")
 	screen_select.add_item("곡 선택 화면")
 	screen_select.add_item("일시정지 화면")
+	screen_select.add_item("리절트 화면")
 	screen_select.custom_minimum_size.y = 44
 	screen_select.item_selected.connect(_show_screen)
 	inspector.add_child(screen_select)
@@ -196,6 +204,11 @@ func _build_ui() -> void:
 	_build_song_settings()
 	inspector.add_child(pause_settings)
 	_build_pause_settings()
+	result_settings.canvas = result_canvas
+	inspector.add_child(result_settings)
+	result_canvas.edited.connect(_refresh_dirty)
+	result_settings.pending_edit.connect(_refresh_dirty.bind(true))
+	result_settings.size_spin.get_line_edit().focus_exited.connect(_refresh_dirty, CONNECT_DEFERRED)
 	var preview_column := VBoxContainer.new()
 	preview_column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	body.add_child(preview_column)
@@ -236,6 +249,7 @@ func _build_ui() -> void:
 	preview_area.clip_contents = true
 	preview_panel.add_child(preview_area)
 	preview_area.resized.connect(_layout_preview)
+	preview_area.gui_input.connect(_song_preview_input)
 	_build_repeat_transport(preview_column)
 	status.custom_minimum_size.y = 24
 	status.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
@@ -559,18 +573,25 @@ func _build_song_settings() -> void:
 	var content := StyleBoxEmpty.new()
 	content.content_margin_top = 14
 	song_sections.add_theme_stylebox_override("panel", content)
-	song_sections.add_theme_stylebox_override("tab_selected", AppStyle.box(Color("263c47"), 8, AppStyle.MINT))
-	song_sections.add_theme_stylebox_override("tab_unselected", AppStyle.box(Color("192638"), 8, AppStyle.LINE))
+	var active := AppStyle.box(Color("263c47"), 8, AppStyle.MINT)
+	var inactive := AppStyle.box(Color("192638"), 8, AppStyle.LINE)
+	for style in [active, inactive]:
+		style.content_margin_left = 8
+		style.content_margin_right = 8
+	song_sections.add_theme_stylebox_override("tab_selected", active)
+	song_sections.add_theme_stylebox_override("tab_unselected", inactive)
 	song_sections.add_theme_color_override("font_selected_color", AppStyle.MINT)
 	song_settings.add_child(song_sections)
 	var info := VBoxContainer.new()
 	var plates := VBoxContainer.new()
 	info.add_theme_constant_override("separation", 14)
 	plates.add_theme_constant_override("separation", 8)
-	for section in [info, plates]:
+	for section in [info, plates, rank_settings, level_settings]:
 		song_sections.add_child(section)
 	song_sections.set_tab_title(0, "곡 정보")
 	song_sections.set_tab_title(1, "다이얼 네임판")
+	song_sections.set_tab_title(2, "랭크")
+	song_sections.set_tab_title(3, "난이도")
 	_add_control(info, "song_title_weight", "곡명 글자 두께", AppStyle.TEXT, 100, 900, 10, "")
 	_add_control(info, "song_title_size_pt", "곡명 글자 크기", AppStyle.TEXT, GuiLayout.MIN_SONG_TITLE_PT, GuiLayout.MAX_SONG_TITLE_PT, 0.1, "pt")
 	_add_control(info, "song_title_spacing", "곡명 자간", AppStyle.TEXT, -1, 6, 0.1, "px")
@@ -583,6 +604,99 @@ func _build_song_settings() -> void:
 	dial_preview_button.focus_mode = Control.FOCUS_ALL
 	dial_preview_button.tooltip_text = "누를 때마다 다음 곡이 중앙으로 한 칸 이동합니다."
 	plates.add_child(dial_preview_button)
+	_build_rank_settings()
+	_build_level_settings()
+
+
+func _build_level_settings() -> void:
+	level_settings.add_theme_constant_override("separation", 12)
+	_add_control(level_settings, "dial_level_scale_percent", "난이도 숫자 크기", AppStyle.TEXT,
+			GuiLayout.MIN_DIAL_LEVEL_SCALE, GuiLayout.MAX_DIAL_LEVEL_SCALE, 1, "%")
+	level_settings.add_child(_hint("숫자가 마름모를 벗어나면 자동으로 줄어듭니다."))
+	level_settings.add_child(AppStyle.label("숫자 미리보기", 14, AppStyle.MUTED))
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 6)
+	level_settings.add_child(row)
+	for level: int in [0, 7, 12, 888]:
+		var choice := AppStyle.button("곡 레벨" if level == 0 else str(level), func() -> void:
+			title_preview.dial.preview_level = level
+		)
+		choice.focus_mode = FOCUS_ALL
+		choice.toggle_mode = true
+		choice.button_group = level_choices
+		choice.button_pressed = level == 0
+		choice.size_flags_horizontal = SIZE_EXPAND_FILL
+		choice.custom_minimum_size.y = 40
+		choice.add_theme_stylebox_override("pressed", AppStyle.box(Color("19323d"), 8, AppStyle.MINT))
+		choice.add_theme_color_override("font_pressed_color", AppStyle.MINT)
+		row.add_child(choice)
+		if level == 0:
+			level_settings.hidden.connect(func() -> void:
+				choice.button_pressed = true
+				title_preview.dial.preview_level = 0
+			)
+
+
+func _build_rank_settings() -> void:
+	rank_settings.add_theme_constant_override("separation", 10)
+	_add_control(rank_settings, "song_rank_scale_percent", "랭크 크기", AppStyle.TEXT,
+			GuiLayout.MIN_SONG_RANK_SCALE, GuiLayout.MAX_SONG_RANK_SCALE, 1, "%")
+	rank_settings.add_child(AppStyle.label("정확도별 랭크 미리보기", 14, AppStyle.MUTED))
+	var upper := 100
+	for rank: String in FrontMenu.BestRecords.RANK_MINIMUMS:
+		var lower: int = FrontMenu.BestRecords.RANK_MINIMUMS[rank]
+		var caption := "%d%% 이상" % lower
+		if rank == "D":
+			caption = "%d%% 미만" % upper
+		elif rank != "S":
+			caption += "  ·  %d%% 미만" % upper
+		var choice := Button.new()
+		choice.text = caption
+		choice.alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		choice.accessibility_name = rank + "  " + caption
+		choice.custom_minimum_size.y = 44
+		choice.toggle_mode = true
+		choice.button_group = rank_choices
+		choice.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		choice.add_theme_stylebox_override("pressed", AppStyle.box(Color("19323d"), 8, AppStyle.MINT))
+		choice.add_theme_color_override("font_pressed_color", AppStyle.MINT)
+		var art := preload("res://scripts/ui/result_art.gd").new()
+		choice.add_child(art)
+		art.size = Vector2(32, 32)
+		art.position = Vector2(12, 6)
+		# S and A follow the current palette, including unsaved color edits.
+		rank_settings.visibility_changed.connect(func() -> void:
+			if rank_settings.is_visible_in_tree():
+				art.set_select_grade(rank, layout.rank_color(rank))
+		)
+		var sample := 100.0 if rank == "S" else (lower + upper) * 0.5
+		choice.pressed.connect(func() -> void: title_preview.preview_accuracy = sample)
+		choice.button_pressed = rank == "S"
+		rank_settings.add_child(choice)
+		upper = lower
+	title_preview.preview_accuracy = 100.0
+
+
+func _song_preview_input(event: InputEvent) -> void:
+	if not song_settings.visible or not event is InputEventMouse:
+		return
+	var point: Vector2 = preview_frame.get_transform().affine_inverse() * event.position
+	var dial := title_preview.dial
+	var local := dial.get_global_transform_with_canvas().affine_inverse() * point
+	var over_level := dial.is_diamond_at(local)
+	var art := title_preview.rank_art
+	var over_rank := art.is_visible_in_tree() and art.get_global_rect().grow(7.0 / preview_frame.scale.x).has_point(point)
+	preview_area.mouse_default_cursor_shape = CURSOR_POINTING_HAND if over_level or over_rank else CURSOR_ARROW
+	if not event is InputEventMouseButton or event.button_index != MOUSE_BUTTON_LEFT or not event.pressed:
+		return
+	if over_level:
+		song_sections.current_tab = level_settings.get_index()
+		size_sliders.dial_level_scale_percent.grab_focus()
+		preview_area.accept_event()
+	elif over_rank:
+		song_sections.current_tab = rank_settings.get_index()
+		size_sliders.song_rank_scale_percent.grab_focus()
+		preview_area.accept_event()
 
 
 func _build_pause_settings() -> void:
@@ -724,6 +838,16 @@ func _build_preview() -> void:
 	preview_area.add_child(pause_canvas)
 	pause_canvas.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	player_preview.pause_sheet.item_rect_changed.connect(pause_canvas.queue_redraw)
+	result_preview.hide()
+	preview_viewport.add_child(result_preview)
+	result_preview.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	result_preview.set_process_input(false)
+	result_canvas.screen = result_preview
+	result_canvas.frame = preview_frame
+	result_canvas.layout = layout
+	preview_area.add_child(result_canvas)
+	result_canvas.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	result_preview.resized.connect(result_canvas.queue_redraw)
 	_layout_preview()
 
 
@@ -742,9 +866,11 @@ func _layout_preview() -> void:
 	preview_frame.scale = Vector2.ONE * factor
 	preview_frame.position = preview_area.size * 0.5 - bounds.get_center() * factor
 	pause_canvas.queue_redraw()
+	result_canvas.queue_redraw()
 
 
 func _show_screen(index: int) -> void:
+	preview_area.mouse_default_cursor_shape = CURSOR_ARROW
 	repeat_playing = false
 	repeat_transport.hide()
 	repeat_zoom.button_pressed = false
@@ -754,13 +880,16 @@ func _show_screen(index: int) -> void:
 	song_settings.visible = index == Screen.SONG_SELECT
 	pause_settings.visible = index == Screen.PAUSE
 	pause_canvas.visible = pause_settings.visible
+	result_settings.visible = index == Screen.RESULT
+	result_canvas.visible = result_settings.visible
+	result_preview.visible = result_settings.visible
 	preview_song.visible = song_settings.visible
 	cue_beat_label.visible = game_settings.visible
 	phase_select.visible = game_settings.visible
 	direction_select.visible = transition_settings.visible
 	tempo_row.visible = game_settings.visible or transition_settings.visible
 	player_preview.visible = tempo_row.visible or pause_settings.visible
-	title_preview.visible = not player_preview.visible
+	title_preview.visible = title_settings.visible or song_settings.visible
 	if song_settings.visible:
 		title_preview.apply_song_layout(layout)
 		title_preview.show_library(false)
@@ -773,6 +902,10 @@ func _show_screen(index: int) -> void:
 	preview_beat = 0.0
 	set_process(game_settings.visible)
 	player_preview.set_pause_preview(pause_settings.visible)
+	if result_settings.visible:
+		_show_result_preview()
+		result_settings.sync()
+		return
 	if pause_settings.visible:
 		_sync_pause_details()
 		return
@@ -783,6 +916,25 @@ func _show_screen(index: int) -> void:
 		player_preview.transition_warning.hide()
 		player_preview.demo_pad.clear()
 		_show_palette()
+
+
+func _show_result_preview() -> void:
+	if not result_preview.song_label.text.is_empty():
+		result_preview.apply_gui_layout(layout)
+		return
+	var sample_title := "First Echo"
+	var cover_path := SongLibrary.DEFAULT_COVER
+	for track in title_preview.tracks:
+		if track.cover_path != SongLibrary.DEFAULT_COVER:
+			sample_title = track.title
+			cover_path = track.cover_path
+			if track.charts.size() > 1:
+				break
+	var sample := RhythmSession.new(TouchChart.read(TouchChart.SAMPLE).chart)
+	sample.counts = {"PERFECT": 177, "GOOD": 6, "OK": 1, "MISS": 1}
+	sample.score = 181600
+	sample.max_combo = 128
+	result_preview.present(sample_title, 2, cover_path, sample, layout, false, false)
 
 
 func _select_phase(index: int) -> void:
@@ -925,6 +1077,9 @@ func _sync_controls() -> void:
 
 func _values() -> Dictionary:
 	var values := {"diamond_fade_points": layout.fade_points().duplicate(), "title_sky_quality": layout.title_sky_quality}
+	values.result_offsets = layout.result_offsets.duplicate()
+	values.result_sizes = layout.result_sizes.duplicate()
+	values.result_rank_reflection = layout.result_rank_reflection
 	for part: StringName in GuiLayout.PAUSE_PARTS:
 		values[part] = [layout.pause_offset(part), layout.pause_scale(part)]
 	for key in REPEAT_LAYOUT_KEYS:
@@ -944,6 +1099,8 @@ func _refresh_dirty(pending_number := false) -> void:
 
 
 func _save() -> void:
+	if result_settings.visible and result_settings.size_spin.get_line_edit().has_focus():
+		result_settings.size_spin.apply()
 	for spin in size_spins.values():
 		if spin.get_line_edit().has_focus():
 			spin.apply()
@@ -963,7 +1120,14 @@ func _reset() -> void:
 	var defaults := GuiLayout.new()
 	if title_settings.visible:
 		layout.title_sky_quality = defaults.title_sky_quality
-	var section: Control = [game_settings, title_settings, transition_settings, song_settings, pause_settings][screen_select.selected]
+	var section: Control = [game_settings, title_settings, transition_settings, song_settings, pause_settings, result_settings][screen_select.selected]
+	if result_settings.visible:
+		result_settings.size_spin.get_line_edit().release_focus()
+		layout.result_offsets.clear()
+		layout.result_sizes.clear()
+		layout.result_rank_reflection = true
+		result_canvas.refresh()
+		return
 	if pause_settings.visible:
 		for part: StringName in GuiLayout.PAUSE_PARTS:
 			layout.set_pause_offset(part, Vector2.ZERO)

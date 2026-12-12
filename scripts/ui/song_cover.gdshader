@@ -3,6 +3,7 @@ render_mode unshaded;
 
 uniform vec2 view_size = vec2(540.0, 960.0);
 uniform vec2 stage_size = vec2(540.0, 960.0);
+uniform vec2 art_size = vec2(540.0, 960.0);
 uniform bool is_default = false;
 varying vec4 tint;
 
@@ -11,8 +12,6 @@ void vertex() {
 }
 
 void fragment() {
-	vec2 scale = view_size * TEXTURE_PIXEL_SIZE;
-	vec2 art_size = vec2(min(scale.x, scale.y)) / TEXTURE_PIXEL_SIZE;
 	vec2 p = (UV - 0.5) * view_size;
 	vec2 art_uv = p / art_size + 0.5;
 	// Extend only the margin outside the fitted artwork into a soft, dark field.
