@@ -58,15 +58,26 @@ func _ready() -> void:
 	auto_badge.position = Vector2(455, 25)
 	add_child(auto_badge)
 	progress.position = Vector2(SIDE_MARGIN, 133)
+	progress.step = 0.0
 	progress.show_percentage = false
 	progress.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	progress.add_theme_stylebox_override("background", _track_style(Color("393248")))
 	_fill = _track_style(accent)
 	_fill.shadow_color = Color(accent, 0.13)
 	_fill.shadow_size = 5
-	progress.add_theme_stylebox_override("fill", _fill)
+	# ProgressBar rounds the fill to whole pixels. Draw the same antialiased
+	# style at its fractional width so even a long song moves every frame.
+	progress.add_theme_stylebox_override("fill", StyleBoxEmpty.new())
+	progress.draw.connect(_draw_progress_fill)
+	_fill.changed.connect(progress.queue_redraw)
 	add_child(progress)
 	progress.size = Vector2(size.x - 2.0 * SIDE_MARGIN, 6)
+
+
+func _draw_progress_fill() -> void:
+	var width := progress.size.x * progress.ratio
+	if width > 0.0:
+		progress.draw_style_box(_fill, Rect2(0, 0, width, progress.size.y))
 
 
 func _track_style(color: Color) -> StyleBoxFlat:

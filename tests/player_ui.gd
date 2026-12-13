@@ -224,12 +224,33 @@ func check_direct_launch() -> void:
 	await process_frame
 
 
+func check_smooth_progress() -> void:
+	var hud := GameHUD.new()
+	hud.size = Vector2(540, 160)
+	root.add_child(hud)
+	var tip := Vector2i(hud.progress.get_global_rect().get_center())
+	var previous := 0.0
+	# Sample inside one pixel, 0.22 to 0.35 px past halfway on a four-minute song.
+	for frame in range(8, 14):
+		var ratio := 0.5 + frame / (240.0 * 60.0)
+		hud.progress.ratio = ratio
+		check(is_equal_approx(hud.progress.ratio, ratio), "Progress preserves fractional song time")
+		if DisplayServer.get_name() != "headless":
+			await RenderingServer.frame_post_draw
+			var light := root.get_texture().get_image().get_pixelv(tip).get_luminance()
+			check(light > previous, "The fill brightens the next pixel on each frame")
+			previous = light
+	hud.queue_free()
+	await process_frame
+
+
 func _run() -> void:
 	check(TouchChart.playback_title({"title": "Evening Light", "audio": "music/take01.mp3"}) == "Evening Light",
 			"An authored title takes precedence over the audio filename")
 	check(TouchChart.playback_title({"title": TouchChart.DEFAULT_TITLE, "audio": "music/Evening Light.mp3"}) == "Evening Light",
 			"A chart editor placeholder resolves to the audio title during playback")
 	root.size = Vector2i(540, 960)
+	await check_smooth_progress()
 	var player := PlayerView.new()
 	player.show_song_select = true
 	# Exercise the default geometry independently of the locally saved GUI layout.
