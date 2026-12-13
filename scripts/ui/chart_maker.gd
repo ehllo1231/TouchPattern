@@ -76,6 +76,7 @@ var _beat_analysis_button: Button
 var _beat_analysis_cancelled := false
 var _beat_analysis_phase := 0.0
 var _initial_grid_analysis := false
+var _fixed_draft := false
 var _initial_grid_phrases: Array = []
 var audio_edit := LineEdit.new()
 var show_spin := SpinBox.new()
@@ -219,9 +220,11 @@ func _build_ui() -> void:
 	variable_bpm_check.tooltip_text = "패턴에서 반복되는 정박 위치로 구간 BPM을 찾아요. 기존 구간 BPM이 음원에 더 잘 맞으면 유지해요."
 	bpm_controls.add_child(variable_bpm_check)
 	_field(fields, "BPM", bpm_controls)
+	variable_bpm_check.add_theme_stylebox_override("hover_pressed", variable_bpm_check.get_theme_stylebox("pressed"))
 	_setup_spin(offset_spin, -600, 600, 0.001)
 	offset_spin.suffix = " 초"
-	offset_spin.custom_minimum_size.x = 105
+	# Keep the sign and integer part visible alongside milliseconds and the unit.
+	offset_spin.custom_minimum_size.x = 148
 	var offset_controls := HBoxContainer.new()
 	offset_controls.add_child(offset_spin)
 	offset_align_button = AppStyle.button("미세 보정", _start_beat_analysis.bind(true))
@@ -237,6 +240,7 @@ func _build_ui() -> void:
 		if not _updating:
 			_cancel_beat_analysis()
 			_stop_preview()
+			_fixed_draft = false
 			chart.bpm = value
 			_refresh_song_times()
 			_mark_dirty()
@@ -246,6 +250,7 @@ func _build_ui() -> void:
 		if not _updating:
 			_cancel_offset_alignment()
 			_stop_preview()
+			_fixed_draft = false
 			chart.offset_seconds = value
 			_refresh_song_times()
 			_mark_dirty()
@@ -304,8 +309,8 @@ func _build_ui() -> void:
 	snap.select(2)
 	snap.item_selected.connect(func(index: int) -> void:
 		timeline.snap = snap.get_item_id(index)
-		timeline.queue_redraw()
 	)
+	snap.tooltip_text = "셋잇단 구간은 유지하고, 나머지 칸과 드래그할 눈금의 간격을 바꿔요."
 	_field(phrase_fields, "격자", snap)
 	var timeline_card := AppStyle.card()
 	timeline_card.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -317,10 +322,13 @@ func _build_ui() -> void:
 	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.scroll_horizontal_by_default = true
+	scroll.get_h_scroll_bar().value_changed.connect(timeline.set_scroll_offset)
 	stage.add_child(scroll)
 	timeline.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	timeline.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	timeline.note_toggled.connect(_toggle_note)
+	timeline.triplet_edit_requested.connect(_edit_triplet)
 	scroll.add_child(timeline)
 	var timing_column := VBoxContainer.new()
 	timing_column.custom_minimum_size.x = 112
@@ -366,6 +374,7 @@ func _build_ui() -> void:
 	note_sound_check.toggled.connect(note_sounds.set_enabled)
 	note_sounds.enabled_changed.connect(note_sound_check.set_pressed_no_signal)
 	transport.add_child(note_sound_check)
+	note_sound_check.add_theme_stylebox_override("hover_pressed", note_sound_check.get_theme_stylebox("pressed"))
 	note_volume = NoteVolumeControl.new(note_sounds)
 	transport.add_child(note_volume)
 	auto_mode_check.text = "AUTO"
@@ -505,6 +514,7 @@ func _load_chart(path: String) -> bool:
 	_stop_preview()
 	_cancel_beat_analysis()
 	chart = result.chart
+	_fixed_draft = false
 	variable_bpm_check.button_pressed = _needs_initial_grid() or not chart.get("bpm_changes", []).is_empty()
 	chart_path = path
 	selected = 0
@@ -614,8 +624,33 @@ func _change_length(value: float) -> void:
 			length_spin.set_value_no_signal(float(phrase.length_beats))
 			_status("쉬기를 해제하고 줄일 구간의 노트를 먼저 지워 주세요." if phrase.get("rest", false) else "줄일 구간에 노트가 있어요. 먼저 해당 노트를 지워 주세요.", true)
 			return
+	for group: Dictionary in phrase.get("triplets", []):
+		if group.end_beat > value:
+			length_spin.set_value_no_signal(float(phrase.length_beats))
+			_status("쉬기를 해제하고 줄일 구간의 셋잇단을 먼저 해제해 주세요." if phrase.get("rest", false) else "줄일 구간에 셋잇단이 있어요. 위 눈금의 괄호를 우클릭해 해제해 주세요.", true)
+			return
 	_change_phrase("length_beats", value)
 	timeline.set_phrase(phrase)
+
+
+func _edit_triplet(span: Dictionary, remove: bool) -> void:
+	var phrase: Dictionary = chart.phrases[selected]
+	var groups: Array = phrase.get("triplets", [])
+	if remove:
+		groups.erase(span)
+	else:
+		if timeline.overlaps_triplet(span.start_beat, span.end_beat):
+			_status("이미 셋잇단이 있는 구간이에요. 바꾸려면 위 눈금의 괄호를 우클릭해 먼저 해제해 주세요.", true)
+			return
+		groups.append(span)
+		groups.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a.start_beat < b.start_beat)
+	if groups.is_empty():
+		phrase.erase("triplets")
+	else:
+		phrase.triplets = groups
+	timeline.queue_redraw()
+	_refresh_strip()
+	_mark_dirty()
 
 
 func _toggle_note(beat: float, cell: int) -> void:
@@ -782,6 +817,7 @@ func _new_chart() -> void:
 	chart = {"format_version": 1, "title": TouchChart.DEFAULT_TITLE, "artist": "", "bpm": DEFAULT_BPM, "offset_seconds": 0.0, "audio": audio, "grid": {"rows": 2, "columns": 2}, "phrases": [{"show_beat": 4.0, "response_beat": 8.0, "length_beats": 4.0, "notes": []}]}
 	# A new document has no destination until the user confirms a save.
 	chart_path = ""
+	_fixed_draft = false
 	variable_bpm_check.button_pressed = true
 	selected = 0
 	_refresh()
@@ -795,6 +831,7 @@ func _set_audio(path: String) -> void:
 		return
 	_stop_preview()
 	_cancel_beat_analysis()
+	_fixed_draft = false
 	chart.audio = path
 	audio_edit.text = path
 	_mark_dirty()
@@ -830,6 +867,7 @@ func _refresh_song_times() -> void:
 
 
 func _set_tempos(initial_bpm: float, changes: Array) -> void:
+	_fixed_draft = false
 	if absf(float(chart.bpm) - initial_bpm) < 0.0000001 and TouchChart.same_bpm_changes(chart.get("bpm_changes", []), changes):
 		return
 	_stop_preview()
@@ -872,20 +910,22 @@ func _pattern_pulse_phase() -> float:
 func _needs_initial_grid() -> bool:
 	if float(chart.offset_seconds) != 0.0 or not chart.get("bpm_changes", []).is_empty():
 		return false
-	# A draft can already contain the author's quarter-note test pattern.
-	# A custom tempo or offbeat notes still belong to the authored timeline.
+	# A new draft can contain a run of test claps. A pickup, a gap or a
+	# custom tempo still belongs to the authored timeline.
 	for phrase in chart.phrases:
 		if TouchChart.playable_notes(phrase).is_empty():
 			continue
-		if chart.bpm != DEFAULT_BPM or not is_equal_approx(phrase.show_beat, roundf(phrase.show_beat)) or not is_equal_approx(phrase.response_beat, roundf(phrase.response_beat)):
+		if chart.bpm != DEFAULT_BPM and not _fixed_draft:
+			return false
+		if not is_equal_approx(phrase.show_beat, roundf(phrase.show_beat)) or not is_equal_approx(phrase.response_beat, roundf(phrase.response_beat)):
 			return false
 		var beats := {}
 		for note in phrase.notes:
 			beats[float(note.beat)] = true
-		# A freshly saved draft may have just one clap, or several cells on
-		# the same beat. Count distinct quarter notes, not input events.
+		# Count distinct positions so chords do not affect the interval.
+		var step := 0.5 if beats.has(0.5) else 1.0
 		for i in beats.size():
-			if not beats.has(float(i)):
+			if not beats.has(i * step):
 				return false
 	return true
 
@@ -897,7 +937,10 @@ func _start_beat_analysis(aligning_offset: bool) -> void:
 		bpm_spin.apply()
 	if offset_spin.get_line_edit().has_focus():
 		offset_spin.apply()
-	_stop_preview()
+	# A no-op or cancelled analysis should not discard a paused audition.
+	# _set_tempos and the offset setter stop it if the grid actually changes.
+	if not _preview_paused:
+		_stop_preview()
 	var audio := TouchChart.load_audio(TouchChart.audio_path(chart, chart_path))
 	if audio == null:
 		_status("음원을 열 수 없어요. 음원 경로를 확인해 주세요.", true)
@@ -926,8 +969,16 @@ func _start_beat_analysis(aligning_offset: bool) -> void:
 	variable_bpm_check.disabled = true
 	tempo_list_button.disabled = true
 	offset_align_button.disabled = true
-	_beat_analysis_button.text = "분석 중 · 0%"
+	# Progress must not move the spin arrows under a click or long press.
+	_beat_analysis_button.custom_minimum_size.x = _beat_analysis_button.size.x
+	_beat_analysis_button.add_theme_color_override("font_disabled_color", AppStyle.MUTED)
+	_show_analysis_progress(0)
 	_status("현재 오프셋 주변의 박자를 찾고 있어요." if aligning_offset else "음원에서 BPM을 찾고 있어요. 분석이 끝나면 BPM 칸에 입력해요.")
+
+
+func _show_analysis_progress(percent: int) -> void:
+	var format_text := "%d%%" if _beat_analysis_button == offset_align_button else "분석 %d%%"
+	_beat_analysis_button.text = format_text % percent
 
 
 func _cancel_beat_analysis() -> void:
@@ -946,11 +997,12 @@ func _poll_beat_analysis() -> void:
 	if _beat_analysis_thread == null:
 		return
 	if _beat_analysis_thread.is_alive():
-		_beat_analysis_button.text = "분석 중 · %d%%" % _beat_detector.progress()
+		_show_analysis_progress(_beat_detector.progress())
 		return
 	var result: Dictionary = _beat_analysis_thread.wait_to_finish()
 	var aligning_offset := _beat_analysis_button == offset_align_button
 	_beat_analysis_button.text = "미세 보정" if aligning_offset else "BPM 자동 찾기"
+	_beat_analysis_button.remove_theme_color_override("font_disabled_color")
 	_beat_analysis_button = null
 	_beat_analysis_thread = null
 	_beat_detector = null
@@ -971,7 +1023,7 @@ func _poll_beat_analysis() -> void:
 		return
 	if aligning_offset:
 		var before := float(chart.offset_seconds)
-		offset_spin.value = float(result.offset_seconds)
+		_apply_alignment(float(result.offset_seconds))
 		var after := float(chart.offset_seconds)
 		var change_ms := roundi((after - before) * 1000.0)
 		if change_ms == 0:
@@ -994,13 +1046,42 @@ func _poll_beat_analysis() -> void:
 	if result.get("kept_timing", false):
 		_status("현재 구간 BPM이 음원의 반복 박자에 더 잘 맞아 기존 타이밍을 유지했어요.")
 		return
+	# Trying fixed mode on a new draft gives us a tempo hint, but has
+	# not located beat zero yet. Preserve that distinction until an edit.
+	var fixed_hint := not variable_bpm_check.button_pressed and _needs_initial_grid()
 	_set_tempos(float(result.bpm), result.get("bpm_changes", []))
+	_fixed_draft = fixed_hint
 	if result.has("bpm_changes"):
 		_status("변속 분석 완료 · 시작 %.3f BPM, 변속 %d곳 · 구간 BPM에서 시작 박과 BPM을 확인하세요." % [float(result.bpm), result.bpm_changes.size()])
 	elif result.get("grid_drifts", false):
 		_status("고정 %.3f BPM에서는 구간에 따라 정박이 밀려요. 첫 박자 오프셋을 맞춘 뒤 ‘변속 고려’를 켜고 다시 찾아 주세요." % float(result.bpm))
 	else:
 		_status("BPM 자동 찾기 완료 · %.3f BPM을 입력했어요. 구간 듣기로 박자를 확인해 주세요." % float(result.bpm))
+
+
+# A fine offset translates every note equally. Keep a paused phrase on
+# its musical beat, including earlier judgments. Cursor previews and
+# explicit audio cuts have separate end times and use the normal restart.
+func _apply_alignment(offset: float) -> void:
+	if not _preview_paused or not is_finite(_preview_session.start_beat) or TouchChart.has_audio_end(chart):
+		offset_spin.value = offset
+		return
+	offset_spin.set_value_no_signal(offset)
+	var shift := offset_spin.value - float(chart.offset_seconds)
+	if absf(shift) < 0.000001:
+		return
+	chart.offset_seconds = offset_spin.value
+	_fixed_draft = false
+	_preview_follow_from += shift
+	_preview_end += shift
+	for note in _preview_session.notes:
+		note.time += shift
+	clock.shift_pause(shift)
+	playtest.shift_pause(shift)
+	_preview_notes_changed = true
+	_refresh_song_times()
+	_update_preview(clock.seconds())
+	_mark_dirty()
 
 
 func _confirm_offset(suggested: float) -> void:
@@ -1220,10 +1301,12 @@ func _refresh_edited_preview_notes(time: float) -> void:
 	# survive the edit. A note newly inserted behind the playhead has no input to judge.
 	var previous := {}
 	for note in _preview_session.notes:
-		previous.get_or_add(note.time, {})[note.cell] = note
+		# Offset translation and re-integrating the BPM map can differ
+		# by floating-point roundoff. Match the same source microsecond.
+		previous.get_or_add(roundi(note.time * 1000000.0), {})[note.cell] = note
 	_preview_session.notes.clear()
 	for note in edited.notes:
-		var existing: Dictionary = previous.get(note.time, {}).get(note.cell, {})
+		var existing: Dictionary = previous.get(roundi(note.time * 1000000.0), {}).get(note.cell, {})
 		if not existing.is_empty():
 			_preview_session.notes.append(existing)
 		elif note.time >= time:

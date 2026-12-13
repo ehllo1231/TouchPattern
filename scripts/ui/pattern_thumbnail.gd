@@ -1,6 +1,7 @@
 class_name PatternThumbnail
 extends Button
 
+const PatternGrid = preload("res://scripts/ui/pattern_grid.gd")
 const PIXELS_PER_BEAT := 40.0
 const HEADER_HEIGHT := 24.0
 const ROW_HEIGHT := 22.0
@@ -66,17 +67,24 @@ func _draw() -> void:
 		draw_rect(Rect2(0, y, size.x, ROW_HEIGHT), fill)
 		# Every section shares the same lane geometry, without inner margins.
 		draw_line(Vector2(0, y), Vector2(size.x, y), AppStyle.LINE, 1.0)
-	var first_tick := int(ceil(display_start_beat * 4.0 - 0.000001))
-	var last_tick := int(floor((display_start_beat + length) * 4.0 + 0.000001))
-	for tick in range(first_tick, last_tick + 1):
-		var x := (float(tick) / 4.0 - display_start_beat) * PIXELS_PER_BEAT
-		var color := Color("304456") if tick % 4 == 0 else Color("182837")
+	var grid := PatternGrid.new(phrase, 4, display_start_beat)
+	for beat in grid.ticks:
+		var x := beat * PIXELS_PER_BEAT
+		var song_beat := display_start_beat + beat
+		var color := Color("304456") if absf(song_beat - roundf(song_beat)) < 0.000001 else Color("182837")
 		draw_line(Vector2(x, HEADER_HEIGHT), Vector2(x, HEADER_HEIGHT + GRID_HEIGHT), color, 1.0)
 	if phrase.get("rest", false):
 		draw_string(font, Vector2(0, HEADER_HEIGHT + GRID_HEIGHT / 2.0 + 5), "쉬기", HORIZONTAL_ALIGNMENT_CENTER, size.x, 12, AppStyle.MUTED)
-	for note in TouchChart.playable_notes(phrase):
+	else:
+		for group: Dictionary in phrase.get("triplets", []):
+			var start := float(group.start_beat) * PIXELS_PER_BEAT
+			var end := float(group.end_beat) * PIXELS_PER_BEAT
+			draw_line(Vector2(start + 1, HEADER_HEIGHT), Vector2(end - 1, HEADER_HEIGHT), AppStyle.VIOLET, 2.0)
+	var notes := TouchChart.playable_notes(phrase)
+	for index in notes.size():
+		var note: Dictionary = notes[index]
 		var x := float(note.beat) * PIXELS_PER_BEAT
-		var width := maxf(1.0, minf(PIXELS_PER_BEAT / 4.0 - 2.0, size.x - x - 1.0))
+		var width := maxf(1.0, grid.spans[index] * PIXELS_PER_BEAT - 2.0)
 		var rect := Rect2(x + 1.0, HEADER_HEIGHT + int(note.cell) * ROW_HEIGHT + 4.0, width, ROW_HEIGHT - 8.0)
 		draw_style_box(AppStyle.box(AppStyle.CELLS[int(note.cell)], 2), rect)
 	var bottom := HEADER_HEIGHT + GRID_HEIGHT

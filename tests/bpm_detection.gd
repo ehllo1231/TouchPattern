@@ -113,7 +113,7 @@ func _run() -> void:
 	var reference_tracks := {
 		"res://assets/audio/first_echo.wav": 112.0,
 		"res://Songs/Electric Dreams/Electric Dreams.mp3": 117.97,
-		"res://Songs/The Descent Loop/The Descent Loop.mp3": 116.74,
+		"res://Songs/Jump Tape/Jump Tape.mp3": 122.0,
 		"res://Songs/夜明けごっこ/夜明けごっこ.mp3": 142.021,
 	}
 	for audio_path: String in reference_tracks:

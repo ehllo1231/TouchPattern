@@ -245,8 +245,8 @@ func drag_song_bar(front: FrontMenu, offsets: Array[int], stays_on_song: bool) -
 
 func _run() -> void:
 	root.size = Vector2i(540, 960)
-	var bundled := SongLibrary.track("res://Songs/The Descent Loop/The Descent Loop.json")
-	check(str(bundled.error).is_empty() and bundled.title == "The Descent Loop", "The real bundled song and authored chart load on a fresh install")
+	var bundled := SongLibrary.track("res://Songs/Neon Nights/Neon Nights (easy).json")
+	check(str(bundled.error).is_empty() and bundled.title == "Neon Nights", "The real bundled song and authored chart load on a fresh install")
 	check(OS.get_user_data_dir().replace("\\", "/").ends_with("/TouchPattern"), "Renaming RINNER preserves the existing charts and preferences directory")
 	var discovered := SongLibrary.tracks()
 	var app: Control = load("res://scenes/app.tscn").instantiate()
@@ -263,7 +263,7 @@ func _run() -> void:
 	var sky_layers := front.title_material.get_shader_parameter("nebula_columns") as TextureLayered
 	check(sky_layers != null and sky_layers.get_layered_type() == TextureLayered.LAYERED_TYPE_2D_ARRAY and sky_layers.get_layers() == 3, "The title material receives all three nebula depths as individual texture layers")
 	check(front.tracks.size() == discovered.size() and front.back_button.is_inside_tree(), "The dial loads every discovered song with a route back")
-	check(song_index(front, "Electric Dreams") >= 0 and song_index(front, "The Descent Loop") >= 0 and song_index(front, "夜明けごっこ") >= 0, "All three song folders appear without a fixed song list")
+	check(song_index(front, "Electric Dreams") >= 0 and song_index(front, "Neon Nights") >= 0 and song_index(front, "夜明けごっこ") >= 0, "All three song folders appear without a fixed song list")
 	for song in front.tracks:
 		for chart: Dictionary in song.charts:
 			check(str(chart.error).is_empty() and str(chart.path).begins_with("res://Songs/"), "Chart and audio load from Songs: " + str(chart.name))
@@ -296,7 +296,7 @@ func _run() -> void:
 	check(front.song_preview.audio_path == first.audio_path and front.song_preview.clock.player.playing, "The initial song starts after dwelling on the dial")
 	var original_title_box := front.song_title_label.get_global_rect()
 	var original_meta_origin := front.duration_label.global_position
-	front._set_title_text(front.song_title_label, "The Descent Loop")
+	front._set_title_text(front.song_title_label, "Neon Nights")
 	await process_frame
 	await process_frame
 	check(front.song_title_label.get_global_rect() == original_title_box and front.duration_label.global_position == original_meta_origin, "A one-line title keeps the title box and metadata in position")
@@ -374,7 +374,7 @@ func _run() -> void:
 	await create_timer(0.60).timeout
 	check(front.screen == "title" and front.song_preview.audio_path.is_empty(), "Android Back cancels the pending preview and returns to the title")
 	await key(KEY_ENTER)
-	await select_song(front, "The Descent Loop")
+	await select_song(front, "Neon Nights")
 	check(app.current_view is PlayerView, "Tapping the selected bar opens a real player")
 	var player := app.current_view as PlayerView
 	if player == null:
@@ -382,7 +382,7 @@ func _run() -> void:
 		await process_frame
 		quit(1)
 		return
-	check(player.chart.title == "The Descent Loop" and player.state == "playing" and player.clock.running and not player.menu.visible, "The selected song immediately plays without another Start screen")
+	check(player.chart.title == "Neon Nights" and player.state == "playing" and player.clock.running and not player.menu.visible, "The selected song immediately plays without another Start screen")
 	player.size = Vector2(320, 568)
 	await process_frame
 	await touch(player.hud.pause_button, player.hud.pause_button.size * 0.5)
@@ -400,7 +400,7 @@ func _run() -> void:
 	await process_frame
 	check(app.current_view is FrontMenu and not is_instance_valid(player), "Returning to song selection frees the player and its audio")
 	front = app.current_view as FrontMenu
-	check(front.screen == "songs" and not front.title_music.playing and not front._switching and front.tracks.size() == discovered.size() and front.selected_track == song_index(front, "The Descent Loop"), "Returning from play restores the current song on the reloaded dial")
+	check(front.screen == "songs" and not front.title_music.playing and not front._switching and front.tracks.size() == discovered.size() and front.selected_track == song_index(front, "Neon Nights"), "Returning from play restores the current song on the reloaded dial")
 	check(front.song_preview.audio_path.is_empty(), "Returning from play also waits before starting the restored song")
 	await create_timer(0.55).timeout
 	check(front.song_preview.audio_path == bundled.audio_path and front.song_preview.clock.player.playing, "The restored song plays after the dwell")

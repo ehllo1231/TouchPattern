@@ -235,7 +235,7 @@ static func _nearby_attack(peaks: Array[Vector2], predicted: float, period: floa
 	return predicted
 
 
-static func refine(candidate: Dictionary, bass: Array[Vector2], transients: Array[Vector2], octave_prior: float, samples: PackedVector2Array, rate: float, secondary: Array[Vector2] = [], report: Callable = Callable()) -> Dictionary:
+static func refine(candidate: Dictionary, bass: Array[Vector2], transients: Array[Vector2], octave_prior: float, samples: PackedVector2Array, rate: float, secondary: Array[Vector2] = [], report: Callable = Callable(), info: Dictionary = {}) -> Dictionary:
 	var points: Array[Vector2] = candidate.points
 	var corrected := _refine_regular_groove(points, transients)
 	var single_time := corrected
@@ -266,12 +266,14 @@ static func refine(candidate: Dictionary, bass: Array[Vector2], transients: Arra
 	else:
 		var steady := steady_waveform_grid(timing, samples, rate, report)
 		if not steady.is_empty():
+			info.steady = true
 			return steady
 		if not timing.bpm_changes.is_empty():
 			var matched := RepeatedDrumGrid.refine(corrected, samples, rate, bass, transients, report)
 			if not matched.is_empty():
 				var refined := _fit_intro(matched, bass, transients, samples, rate)
 				if not refined.is_empty():
+					info.repeated = true
 					return refined
 	return timing
 

@@ -136,7 +136,40 @@ func preview_error(maker: ChartMaker, exact: PackedFloat64Array, percentile: flo
 	return errors[ceili(percentile * errors.size()) - 1] if beat == exact.size() else INF
 
 
+# Generate unseen tempos without any song data. The bass arrives late but
+# votes on more beats than either set of treble transients. The first hat
+# may be on the offbeat, which must not become beat zero.
+func check_competition() -> void:
+	for bpm: float in [97.3, 127.8, 143.6]:
+		var bass: Array[Vector2] = []
+		var broad: Array[Vector2] = []
+		var hats: Array[Vector2] = []
+		var period := 60.0 / bpm
+		var duration := 72 * period
+		var first := 0.035
+		var delay := 0.086
+		for i in 72:
+			var quarter := first + period * i
+			bass.append(Vector2(quarter + delay, 1.0))
+			broad.append(Vector2(quarter, 1.0))
+			if i > 0:
+				hats.append(Vector2(quarter, 0.6))
+			hats.append(Vector2(quarter + period * 0.5, 1.0))
+		var late := {"bpm": bpm, "offset_seconds": first + delay, "bpm_changes": []}
+		var edges: Array[Vector2] = []
+		var high := {"peaks": hats, "edges": edges, "scale": 1.0, "rise": PackedFloat32Array()}
+		var detected := BpmDetector.new()._choose_grid(late, "mix", {}, bass, broad, high, bpm, duration, {}, 112.0)
+		check(absf(detected.offset_seconds - first) < 0.001, "Recover the missing first hat over a delayed bass at %s BPM" % bpm)
+		check(absf(TouchChart.beat_to_seconds(detected, 71.5) - first - 71.5 * period) < 0.001, "Last offbeat stays on its numbered pulse")
+		var shifts: Array[Dictionary] = [{"votes": 72, "delta": 0.0}, {"votes": 42, "delta": -delay}]
+		var chosen := BpmDetector.Competition.choose_shift(shifts, late, 0.0, duration, bass, broad, hats)
+		check(chosen.delta == -delay, "A single instrument cannot confirm its own delay")
+		chosen = BpmDetector.Competition.choose_shift(shifts, late, 0.0, duration, bass, [], [])
+		check(chosen.delta == 0.0, "The bass pulse is retained in the absence of competing attacks")
+
+
 func run() -> void:
+	check_competition()
 	# A pickup between grid lines gives no acoustic evidence for beat zero.
 	var points: Array[Vector2] = [Vector2(0, 0.2), Vector2(1, 0.7), Vector2(2, 1.2), Vector2(3, 1.7)]
 	var pickups: Array[Vector2] = [Vector2(0.42, 1), Vector2(1.7, 1)]
@@ -158,6 +191,13 @@ func run() -> void:
 		check(case.audio.save_to_wav(path) == OK, "Fixture can be loaded by the editor")
 		maker._new_chart()
 		maker._set_audio(path)
+		if variant == "layered":
+			maker._toggle_note(0, 0)
+			maker._toggle_note(1.0, 0)
+			maker._toggle_note(1.5, 0)
+			check(not maker._needs_initial_grid(), "A missing half-beat preserves authored timing")
+			maker._toggle_note(0.5, 0)
+			check(maker._needs_initial_grid(), "A draft with consecutive eighths still gets a first beat")
 		if variant == "ramp":
 			# The editor requires a note before saving. Reopening the first
 			# clap of a quarter-note draft must still initialize the whole grid.
@@ -198,12 +238,44 @@ func run() -> void:
 		print("Rendered %s P%d clap error %.3f ms" % [variant, roundi(100 * percentile), rendered])
 		check(rendered < limit, "Rendered claps follow the source beats: " + variant)
 		if variant == "steady":
+			maker._listen(true)
+			await create_timer(0.2).timeout
+			maker._toggle_preview()
+			var position := maker.clock.seconds()
+			maker.offset_align_button.pressed.emit()
+			while maker._beat_analysis_thread != null:
+				await process_frame
+			check(maker._preview_paused and is_equal_approx(position, maker.clock.seconds()), "An unchanged offset keeps the paused audition position")
+			maker._toggle_preview()
+			check(maker.clock.running, "Playback resumes after a no-op alignment")
+			maker._toggle_preview()
+			var beat := TouchChart.seconds_to_beat(maker.chart, maker.clock.seconds())
+			var last := maker._preview_end
+			var shift := 0.008
+			maker._apply_alignment(maker.chart.offset_seconds + shift)
+			check(maker._preview_paused and maker._preview_continuous and is_equal_approx(beat, TouchChart.seconds_to_beat(maker.chart, maker.clock.seconds())), "An offset correction keeps the paused musical beat")
+			check(is_equal_approx(maker._preview_end, last + shift), "The corrected continuous preview keeps its end beat")
+			maker._toggle_preview()
+			check(maker.clock.running and not maker._preview_notes_changed, "The corrected clap stream resumes")
 			maker._new_chart()
+			maker._toggle_note(0.0, 0)
+			maker._toggle_note(0.5, 0)
 			maker.variable_bpm_check.button_pressed = false
 			maker.bpm_find_button.pressed.emit()
 			while maker._beat_analysis_thread != null:
 				await process_frame
 			check(maker.chart.offset_seconds == 0.0 and not maker.chart.has("bpm_changes"), "Explicit fixed-tempo mode only changes BPM")
+			maker.variable_bpm_check.button_pressed = true
+			check(maker._needs_initial_grid(), "A fixed-tempo estimate on a draft is not an authored origin")
+			maker.bpm_find_button.pressed.emit()
+			while maker._beat_analysis_thread != null:
+				await process_frame
+			check(absf(maker.chart.offset_seconds - automatic) < 0.00051, "Returning to variable mode recovers the same origin")
+			maker._new_chart()
+			maker._toggle_note(0.0, 0)
+			maker._toggle_note(0.5, 0)
+			maker.bpm_spin.value = 121
+			check(not maker._needs_initial_grid(), "Explicit manual tempo retains the author's timing")
 			maker._new_chart()
 			maker.bpm_find_button.pressed.emit()
 			maker._toggle_note(0, 0)

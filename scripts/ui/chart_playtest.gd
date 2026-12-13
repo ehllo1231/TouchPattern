@@ -73,6 +73,12 @@ func stop_listening() -> void:
 		timing_readout.visuals_paused = true
 
 
+func shift_pause(delta: float) -> void:
+	_start_seconds = maxf(0.0, _start_seconds + delta)
+	_listen_end += delta
+	_last_time = maxf(0.0, _last_time + delta)
+
+
 func resume_listening() -> void:
 	state = "playing"
 	input_pad.interactive = not auto_mode

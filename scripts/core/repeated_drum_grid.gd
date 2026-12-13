@@ -6,6 +6,8 @@ extends RefCounted
 const LEAD := 10       # 2.5 ms before the attack
 const LENGTH := 170    # 42.5 ms at 4 kHz
 const SEARCH := 60     # 15 ms either side of the estimated beat
+const ATTACK := 96     # 24 ms including the lead
+const TIP := 28        # 7 ms including the lead
 
 
 static func refine(points: Array[Vector2], samples: PackedVector2Array, rate: float, bass: Array[Vector2], transients: Array[Vector2], report: Callable) -> Array[Vector2]:
@@ -51,7 +53,7 @@ static func refine(points: Array[Vector2], samples: PackedVector2Array, rate: fl
 			return []
 		var shape := _normalized(bands.slice(seeds[parity] - LEAD, seeds[parity] - LEAD + LENGTH))
 		var prior := 0.0
-		for iteration in 3:
+		for iteration in 2:
 			var shifts := PackedFloat64Array()
 			var examples: Array[PackedVector2Array] = []
 			for j in centers.size():
@@ -63,8 +65,6 @@ static func refine(points: Array[Vector2], samples: PackedVector2Array, rate: fl
 					shifts.append(match_info.x)
 					if iteration == 0:
 						examples.append(_normalized(bands.slice(matched - LEAD, matched - LEAD + LENGTH)))
-				if iteration == 2 and match_info.y >= 0.55:
-					updated[indices[j]].y = 2.0 * matched / rate
 			# The initial specimen includes the local mix. A median of strong
 			# matches removes unrelated instruments before the final phase fit.
 			var fraction := 0.35 if iteration == 0 else 0.7
@@ -74,6 +74,33 @@ static func refine(points: Array[Vector2], samples: PackedVector2Array, rate: fl
 			prior = (shifts[(shifts.size() - 1) >> 1] + shifts[shifts.size() >> 1]) * 0.5
 			if iteration == 0:
 				shape = _median_shape(examples)
+		# The full note identifies a repeating instrument. Measure its attack
+		# separately: the decay may contain several very similar cycles, and
+		# the average shift must not pull a late drum back by one cycle.
+		var attack := _normalized(shape.slice(0, ATTACK))
+		var tip := _normalized(shape.slice(0, TIP))
+		var next := -1
+		var later := -1
+		for j in range(centers.size() - 1, -1, -1):
+			if j % 8 == 0 and report.is_valid() and not report.call():
+				return []
+			var center := centers[j]
+			var hit := _locate(bands, center, attack)
+			if hit.y < 0.8:
+				hit = _locate(bands, center, shape, prior)
+			var matched := center + roundi(hit.x)
+			if hit.y >= 0.55:
+				updated[indices[j]].y = 2.0 * matched / rate
+			elif next >= 0 and later >= 0:
+				# A pickup can cover the body of the first drum in a run.
+				# Accept its brief onset only if the next two occurrences of
+				# this instrument predict the same time to within 2 ms.
+				var front := _locate(bands, center, tip)
+				var onset := center + roundi(front.x)
+				if front.y >= 0.8 and absi(onset - (2 * next - later)) <= 8:
+					updated[indices[j]].y = 2.0 * onset / rate
+			later = next
+			next = matched if hit.y >= 0.55 else -1
 	return updated
 
 
@@ -140,26 +167,29 @@ static func _median_shape(examples: Array[PackedVector2Array]) -> PackedVector2A
 	return _normalized(median)
 
 
-static func _locate(bands: PackedVector2Array, center: int, shape: PackedVector2Array, prior: float) -> Vector2:
+static func _locate(bands: PackedVector2Array, center: int, shape: PackedVector2Array, prior: float = NAN) -> Vector2:
 	var start := center - LEAD - SEARCH
+	var length := shape.size()
 	var power := Vector2.ZERO
-	for j in LENGTH:
+	for j in length:
 		power += bands[start + j] * bands[start + j]
 	var result := Vector2.ZERO
 	var best := -INF
 	for step in range(2 * SEARCH + 1):
 		var dot := Vector2.ZERO
-		for j in LENGTH:
+		for j in length:
 			dot += bands[start + j] * shape[j]
 		var correlation := 0.5 * (dot.x / sqrt(maxf(power.x, 0.0000000001)) + dot.y / sqrt(maxf(power.y, 0.0000000001)))
 		var shift := step - SEARCH
 		# Prefer nearby matches when the kick has several similar cycles.
 		# The observed median accounts for a different drum on alternate beats.
-		var score := correlation - 0.04 * ((shift - prior) / 16.0) ** 2
+		var score := correlation
+		if is_finite(prior):
+			score -= 0.04 * ((shift - prior) / 16.0) ** 2
 		if score > best:
 			best = score
 			result = Vector2(shift, correlation)
 		if step < 2 * SEARCH:
-			power += bands[start + LENGTH] * bands[start + LENGTH] - bands[start] * bands[start]
+			power += bands[start + length] * bands[start + length] - bands[start] * bands[start]
 			start += 1
 	return result

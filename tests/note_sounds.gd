@@ -73,7 +73,7 @@ func _test_synchronized_demo() -> void:
 	root.add_child(feedback)
 	feedback.config = feedback.config.duplicate()
 	feedback.config.sound = clap
-	feedback.volume_percent = 100.0
+	feedback.set_volume_percent(100.0, false)
 	feedback.prepare_demo_mix(music, PackedFloat64Array([3.0 * beat / rate, float(beat) / rate, float(beat) / rate]), music.get_length())
 	var mix := feedback.demo_mix.instantiate_playback()
 	for start in [0, beat * 2]:
@@ -88,7 +88,7 @@ func _test_synchronized_demo() -> void:
 				right = i
 		check(left >= 0 and right == left, "Music and demo transients share an output sample from start frame %d" % start)
 		if right >= 0:
-			check(absf(samples[right].x - samples[right].y) < 0.001, "Simultaneous demo cells produce one clap at full gain")
+			check(absf(samples[right].x * 1.3 - samples[right].y) < 0.00001, "Simultaneous demo cells produce one clap at full gain")
 		mix.stop()
 	feedback.set_enabled(false, false)
 	mix.start()
@@ -98,6 +98,24 @@ func _test_synchronized_demo() -> void:
 		music_peak = music_peak.max(sample)
 	check(music_peak.x > 0.1 and is_zero_approx(music_peak.y), "Muting synchronized claps preserves the music waveform")
 	mix.stop()
+	feedback.set_enabled(true, false)
+	feedback.prepare_demo_mix(music, PackedFloat64Array([float(beat) / rate]), music.get_length(), true, PackedFloat64Array([3.0 * beat / rate]))
+	var preview_mix := feedback.demo_mix.instantiate_playback()
+	# Identical impulses on the left (music) and right (clap) give a direct
+	# amplitude ratio. Check both the demo and the AUTO response at every step.
+	for percent in range(101):
+		feedback.set_volume_percent(percent, false)
+		var expected := 1.3 * percent / 100.0
+		check(is_equal_approx(feedback.player.volume_linear, expected), "Linear tap gain at %d%%" % percent)
+		preview_mix.start()
+		var frames := preview_mix.mix_audio(1.0, 3 * beat + 16)
+		preview_mix.stop()
+		for frame in [beat, 3 * beat]:
+			var peak := Vector2.ZERO
+			for i in range(frame, frame + 16):
+				peak = peak.max(frames[i])
+			check(absf(peak.x - 16000.0 / 32768.0) < 0.0001 and absf(peak.y - peak.x * expected) < 0.00001,
+				"Clap gain is linear and music unchanged at %d%%, frame %d" % [percent, frame])
 	# Preview must use the music rate even when the feedback asset and the
 	# output device use another rate, and demo feedback is disabled.
 	music.mix_rate = 48000 if rate != 48000 else 44100
@@ -235,7 +253,7 @@ func _test_volume() -> void:
 	feedback.played.connect(func(source: StringName) -> void: cues.append(source))
 	feedback.play_preview()
 	feedback.set_volume_percent(50.0)
-	check(feedback.player.playing and cues.size() == 1 and is_equal_approx(db_to_linear(feedback.player.volume_db), 0.5), "Changing volume immediately adjusts an active clap without restarting it")
+	check(feedback.player.playing and cues.size() == 1 and is_equal_approx(feedback.player.volume_linear, 0.65), "Changing volume immediately adjusts an active clap without restarting it")
 	feedback.set_volume_percent(0.0)
 	feedback.play_preview()
 	check(feedback.enabled and not feedback.player.playing and cues.size() == 1, "Zero volume silences current and future claps without changing the enable checkbox")
@@ -277,7 +295,7 @@ func _test_volume() -> void:
 				for sample in capture.get_buffer(frames):
 					peak = maxf(peak, maxf(absf(sample.x), absf(sample.y)))
 			peaks.append(peak)
-		check(peaks[0] > 0.001 and absf(peaks[1] / peaks[0] - 0.5) < 0.05, "The actual Windows audio waveform is halved at fifty percent volume")
+		check(peaks[0] > 0.001 and absf(peaks[1] / peaks[0] - 0.5) < 0.05, "The captured clap waveform is halved at fifty percent volume")
 		feedback.stop()
 		feedback.player.bus = &"Master"
 		AudioServer.remove_bus(bus)

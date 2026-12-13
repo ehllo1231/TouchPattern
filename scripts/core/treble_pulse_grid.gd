@@ -29,6 +29,15 @@ static func measure(audio: AudioStream, report: Callable) -> Dictionary:
 	if playback == null:
 		return {}
 	var levels := PackedFloat32Array()
+	# Preserve both sample boundaries for resolving the leading lobe of
+	# a transient. Phase tracking below uses fractional windows instead.
+	var nearest := PackedFloat32Array()
+	var complete := PackedFloat32Array()
+	var prev_complete := 0
+	var prev_nearest := 0
+	var carry_nearest := 0.0
+	var carry_complete := 0.0
+	var carry_shared := 0.0
 	var s1 := Vector2.ZERO
 	var s2 := Vector2.ZERO
 	var s3 := Vector2.ZERO
@@ -74,6 +83,20 @@ static func measure(audio: AudioStream, report: Callable) -> Dictionary:
 				# depending on which integer bucket received that sample.
 				var carry := power * (clock_frame - bin_end)
 				levels.append(sqrt(maxf(0.0, energy - carry) / (2.0 * bin_frames)))
+				var last := floori(bin_end)
+				var rounded := roundi(bin_end)
+				if bin_end - last == 0.5:
+					rounded = last + (last & 1)
+				var next_complete := power if last < clock_frame else 0.0
+				var next_nearest := power if rounded < clock_frame else 0.0
+				var whole := energy - carry_shared
+				complete.append(sqrt(maxf(0.0, whole + carry_complete - next_complete) / (2.0 * (last - prev_complete))))
+				nearest.append(sqrt(maxf(0.0, whole + carry_nearest - next_nearest) / (2.0 * (rounded - prev_nearest))))
+				prev_complete = last
+				prev_nearest = rounded
+				carry_complete = next_complete
+				carry_nearest = next_nearest
+				carry_shared = carry
 				energy = carry
 				bin_end = (levels.size() + 1) * bin_frames
 		remaining -= frames.size()
@@ -81,13 +104,10 @@ static func measure(audio: AudioStream, report: Callable) -> Dictionary:
 	# The last decoded MP3 frame can end just short of the advertised duration.
 	if remaining > ceili(0.025 * rate):
 		return {}
-	var rise := PackedFloat32Array()
-	rise.resize(levels.size())
+	var rise := _rises(levels)
 	var envelope := PackedFloat32Array()
 	var block := 0.0
 	for i in range(9, levels.size() - 1):
-		var delta := levels[i - 1] + levels[i] + levels[i + 1] - levels[i - 9] - levels[i - 8] - levels[i - 7]
-		rise[i] = maxf(0.0, delta / 3.0)
 		block = maxf(block, rise[i])
 		if i % 4 == 3:
 			envelope.append(block)
@@ -147,7 +167,16 @@ static func measure(audio: AudioStream, report: Callable) -> Dictionary:
 				var crossing := inverse_lerp(rise[edge - 1], rise[edge], value * 0.33)
 				time = maxf(top - 2.0, edge - 1 + clampf(crossing, 0.0, 1.0))
 		edges.append(Vector2(time * 0.001 * to_source, value))
-	return {"peaks": peaks, "edges": edges, "envelope": envelope}
+	return {"peaks": peaks, "edges": edges, "envelope": envelope,
+		"levels": nearest, "rise": _rises(nearest), "leading": _rises(complete), "scale": to_source}
+
+
+static func _rises(levels: PackedFloat32Array) -> PackedFloat32Array:
+	var rise := PackedFloat32Array()
+	rise.resize(levels.size())
+	for i in range(9, levels.size() - 1):
+		rise[i] = (levels[i - 1] + levels[i] + levels[i + 1] - levels[i - 9] - levels[i - 8] - levels[i - 7]) / 3.0
+	return rise
 
 
 static func _match(peaks: Array[Vector2], time: float, radius: float, spread: float) -> Vector2:
@@ -164,7 +193,7 @@ static func _match(peaks: Array[Vector2], time: float, radius: float, spread: fl
 	return best
 
 
-static func track(peaks: Array[Vector2], bpm: float, duration: float, current: Dictionary = {}, rises: Array[Vector2] = [], phase: float = 0.0) -> Dictionary:
+static func track(peaks: Array[Vector2], bpm: float, duration: float, current: Dictionary = {}, rises: Array[Vector2] = [], phase: float = 0.0, info: Dictionary = {}) -> Dictionary:
 	var period := 60.0 / bpm
 	var strongest := 0.0
 	var phasor := Vector2.ZERO
@@ -227,7 +256,10 @@ static func track(peaks: Array[Vector2], bpm: float, duration: float, current: D
 		beat += 1
 	if points.size() < 8:
 		return {}
-	return _fit_measured(points, period, inferred_origin, current, phase)
+	var result := _fit_measured(points, period, inferred_origin, current, phase)
+	if not result.is_empty():
+		info.locked_until = locked_until
+	return result
 
 
 # A single circular phase can cancel out as a performance speeds up or slows

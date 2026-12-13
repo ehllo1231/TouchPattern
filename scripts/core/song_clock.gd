@@ -142,6 +142,11 @@ func pause() -> void:
 	running = false
 
 
+func shift_pause(delta: float) -> void:
+	if not running:
+		_paused_seconds = maxf(0.0, _paused_seconds + delta)
+
+
 func resume(updated_mix: AudioStream = null) -> void:
 	var stream := updated_mix if updated_mix != null else player.stream
 	if stream != null:

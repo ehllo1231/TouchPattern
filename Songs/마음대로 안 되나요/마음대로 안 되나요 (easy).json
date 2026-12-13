@@ -1,0 +1,596 @@
+{
+	"artist": "",
+	"audio": "마음대로 안 되나요.mp3",
+	"bpm": 80.649,
+	"bpm_changes": [
+		{
+			"beat": 32.0,
+			"bpm": 80.417
+		},
+		{
+			"beat": 58.0,
+			"bpm": 80.941
+		},
+		{
+			"beat": 64.0,
+			"bpm": 80.494
+		},
+		{
+			"beat": 118.0,
+			"bpm": 80.723
+		},
+		{
+			"beat": 176.0,
+			"bpm": 80.979
+		},
+		{
+			"beat": 214.0,
+			"bpm": 80.071
+		},
+		{
+			"beat": 218.0,
+			"bpm": 78.493
+		},
+		{
+			"beat": 224.0,
+			"bpm": 76.016
+		}
+	],
+	"difficulty": "easy",
+	"difficulty_level": 2,
+	"effects": [
+		{
+			"brightness_max": 18.0,
+			"brightness_min": 9.0,
+			"end_beat": 90.0,
+			"rate": 10.0,
+			"size_max": 4.0,
+			"start_beat": 66.5,
+			"type": "snow",
+			"wind_y": 100.0
+		},
+		{
+			"brightness_max": 18.0,
+			"brightness_min": 9.0,
+			"end_beat": 120.0,
+			"rate": 10.0,
+			"size_max": 4.0,
+			"start_beat": 98.5,
+			"type": "snow",
+			"wind_x": 30.0,
+			"wind_y": 100.0
+		},
+		{
+			"brightness_max": 18.0,
+			"brightness_min": 9.0,
+			"end_beat": 183.0,
+			"rate": 12.0,
+			"size_max": 4.0,
+			"start_beat": 166.5,
+			"type": "snow",
+			"wind_x": -30.0,
+			"wind_y": 100.0
+		},
+		{
+			"brightness_max": 18.0,
+			"brightness_min": 9.0,
+			"end_beat": 220.0,
+			"rate": 15.0,
+			"size_max": 4.0,
+			"start_beat": 198.5,
+			"type": "snow",
+			"wind_x": 100.0,
+			"wind_y": 100.0
+		}
+	],
+	"format_version": 1.0,
+	"grid": {
+		"columns": 2.0,
+		"rows": 2.0
+	},
+	"offset_seconds": -0.288000000000011,
+	"phrases": [
+		{
+			"length_beats": 4,
+			"notes": [
+				{
+					"beat": 0,
+					"cell": 0
+				},
+				{
+					"beat": 1,
+					"cell": 1
+				}
+			],
+			"response_beat": 7,
+			"show_beat": 3
+		},
+		{
+			"length_beats": 4,
+			"notes": [
+				{
+					"beat": 0,
+					"cell": 2
+				},
+				{
+					"beat": 1,
+					"cell": 3
+				}
+			],
+			"response_beat": 15,
+			"show_beat": 11
+		},
+		{
+			"length_beats": 4,
+			"notes": [
+				{
+					"beat": 0,
+					"cell": 0
+				},
+				{
+					"beat": 1,
+					"cell": 1
+				},
+				{
+					"beat": 3,
+					"cell": 0
+				}
+			],
+			"response_beat": 23,
+			"show_beat": 19
+		},
+		{
+			"length_beats": 4,
+			"notes": [
+				{
+					"beat": 0,
+					"cell": 2
+				},
+				{
+					"beat": 1,
+					"cell": 3
+				},
+				{
+					"beat": 3,
+					"cell": 2
+				}
+			],
+			"response_beat": 31,
+			"show_beat": 27
+		},
+		{
+			"length_beats": 4,
+			"notes": [
+				{
+					"beat": 0,
+					"cell": 0
+				},
+				{
+					"beat": 3,
+					"cell": 2
+				}
+			],
+			"response_beat": 39,
+			"show_beat": 35
+		},
+		{
+			"length_beats": 4,
+			"notes": [
+				{
+					"beat": 0,
+					"cell": 1
+				},
+				{
+					"beat": 3,
+					"cell": 3
+				}
+			],
+			"response_beat": 47,
+			"show_beat": 43
+		},
+		{
+			"length_beats": 4,
+			"notes": [
+				{
+					"beat": 0,
+					"cell": 0
+				},
+				{
+					"beat": 1,
+					"cell": 1
+				},
+				{
+					"beat": 3,
+					"cell": 0
+				}
+			],
+			"response_beat": 55,
+			"show_beat": 51
+		},
+		{
+			"length_beats": 4,
+			"notes": [
+				{
+					"beat": 0,
+					"cell": 2
+				},
+				{
+					"beat": 2,
+					"cell": 3
+				}
+			],
+			"response_beat": 63,
+			"show_beat": 59
+		},
+		{
+			"length_beats": 4,
+			"notes": [
+				{
+					"beat": 0,
+					"cell": 0
+				},
+				{
+					"beat": 2,
+					"cell": 1
+				},
+				{
+					"beat": 3,
+					"cell": 3
+				}
+			],
+			"response_beat": 71,
+			"show_beat": 67
+		},
+		{
+			"length_beats": 4,
+			"notes": [
+				{
+					"beat": 0,
+					"cell": 3
+				},
+				{
+					"beat": 1,
+					"cell": 2
+				},
+				{
+					"beat": 2,
+					"cell": 0
+				},
+				{
+					"beat": 3,
+					"cell": 1
+				}
+			],
+			"response_beat": 79,
+			"show_beat": 75
+		},
+		{
+			"length_beats": 4,
+			"notes": [
+				{
+					"beat": 0,
+					"cell": 1
+				},
+				{
+					"beat": 2,
+					"cell": 0
+				},
+				{
+					"beat": 3,
+					"cell": 2
+				}
+			],
+			"response_beat": 87,
+			"show_beat": 83
+		},
+		{
+			"length_beats": 4,
+			"notes": [
+				{
+					"beat": 0,
+					"cell": 2
+				},
+				{
+					"beat": 1,
+					"cell": 3
+				},
+				{
+					"beat": 3,
+					"cell": 1
+				}
+			],
+			"response_beat": 95,
+			"show_beat": 91
+		},
+		{
+			"length_beats": 4,
+			"notes": [
+				{
+					"beat": 0,
+					"cell": 0
+				},
+				{
+					"beat": 2,
+					"cell": 1
+				},
+				{
+					"beat": 3,
+					"cell": 3
+				}
+			],
+			"response_beat": 103,
+			"show_beat": 99
+		},
+		{
+			"length_beats": 4,
+			"notes": [
+				{
+					"beat": 0,
+					"cell": 3
+				},
+				{
+					"beat": 1,
+					"cell": 2
+				},
+				{
+					"beat": 2,
+					"cell": 0
+				},
+				{
+					"beat": 3,
+					"cell": 1
+				}
+			],
+			"response_beat": 111,
+			"show_beat": 107
+		},
+		{
+			"length_beats": 4,
+			"notes": [
+				{
+					"beat": 0,
+					"cell": 1
+				},
+				{
+					"beat": 1,
+					"cell": 0
+				},
+				{
+					"beat": 3,
+					"cell": 2
+				}
+			],
+			"response_beat": 119,
+			"show_beat": 115
+		},
+		{
+			"length_beats": 4,
+			"notes": [
+				{
+					"beat": 0,
+					"cell": 2
+				},
+				{
+					"beat": 2,
+					"cell": 3
+				}
+			],
+			"response_beat": 127,
+			"show_beat": 123
+		},
+		{
+			"length_beats": 4,
+			"notes": [
+				{
+					"beat": 0,
+					"cell": 3
+				},
+				{
+					"beat": 2,
+					"cell": 2
+				},
+				{
+					"beat": 2.5,
+					"cell": 3
+				},
+				{
+					"beat": 3,
+					"cell": 2
+				}
+			],
+			"response_beat": 135,
+			"show_beat": 131
+		},
+		{
+			"length_beats": 4,
+			"notes": [
+				{
+					"beat": 0,
+					"cell": 1
+				},
+				{
+					"beat": 1,
+					"cell": 0
+				},
+				{
+					"beat": 2,
+					"cell": 1
+				},
+				{
+					"beat": 3,
+					"cell": 0
+				}
+			],
+			"response_beat": 143,
+			"show_beat": 139
+		},
+		{
+			"length_beats": 4,
+			"notes": [
+				{
+					"beat": 0,
+					"cell": 3
+				},
+				{
+					"beat": 2,
+					"cell": 2
+				},
+				{
+					"beat": 2.5,
+					"cell": 3
+				},
+				{
+					"beat": 3,
+					"cell": 2
+				}
+			],
+			"response_beat": 151,
+			"show_beat": 147
+		},
+		{
+			"length_beats": 4,
+			"notes": [
+				{
+					"beat": 0,
+					"cell": 1
+				},
+				{
+					"beat": 1,
+					"cell": 0
+				},
+				{
+					"beat": 2,
+					"cell": 1
+				}
+			],
+			"response_beat": 159,
+			"show_beat": 155
+		},
+		{
+			"length_beats": 4,
+			"notes": [
+				{
+					"beat": 0,
+					"cell": 0
+				},
+				{
+					"beat": 2,
+					"cell": 1
+				},
+				{
+					"beat": 3,
+					"cell": 3
+				}
+			],
+			"response_beat": 171,
+			"show_beat": 167
+		},
+		{
+			"length_beats": 4,
+			"notes": [
+				{
+					"beat": 0,
+					"cell": 3
+				},
+				{
+					"beat": 1,
+					"cell": 2
+				},
+				{
+					"beat": 2,
+					"cell": 0
+				},
+				{
+					"beat": 3,
+					"cell": 1
+				}
+			],
+			"response_beat": 179,
+			"show_beat": 175
+		},
+		{
+			"length_beats": 4,
+			"notes": [
+				{
+					"beat": 0,
+					"cell": 0
+				}
+			],
+			"response_beat": 187,
+			"show_beat": 183
+		},
+		{
+			"length_beats": 4,
+			"notes": [
+				{
+					"beat": 0,
+					"cell": 2
+				},
+				{
+					"beat": 2,
+					"cell": 3
+				}
+			],
+			"response_beat": 195,
+			"show_beat": 191
+		},
+		{
+			"length_beats": 4,
+			"notes": [
+				{
+					"beat": 0,
+					"cell": 0
+				},
+				{
+					"beat": 2,
+					"cell": 1
+				},
+				{
+					"beat": 3,
+					"cell": 3
+				}
+			],
+			"response_beat": 203,
+			"show_beat": 199
+		},
+		{
+			"length_beats": 4,
+			"notes": [
+				{
+					"beat": 0,
+					"cell": 3
+				},
+				{
+					"beat": 1,
+					"cell": 2
+				},
+				{
+					"beat": 2,
+					"cell": 0
+				},
+				{
+					"beat": 3,
+					"cell": 1
+				}
+			],
+			"response_beat": 211,
+			"show_beat": 207
+		},
+		{
+			"length_beats": 4,
+			"notes": [
+				{
+					"beat": 1,
+					"cell": 0
+				},
+				{
+					"beat": 2,
+					"cell": 1
+				}
+			],
+			"response_beat": 219,
+			"show_beat": 215
+		}
+	],
+	"title": "마음대로 안 되나요"
+}

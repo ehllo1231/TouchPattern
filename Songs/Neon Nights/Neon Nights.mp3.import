@@ -1,0 +1,19 @@
+[remap]
+
+importer="mp3"
+type="AudioStreamMP3"
+uid="uid://bedk5n5y5wsre"
+path="res://.godot/imported/Neon Nights.mp3-cf5829863ca51ffbf91b054e70f2c6c1.mp3str"
+
+[deps]
+
+source_file="res://Songs/Neon Nights/Neon Nights.mp3"
+dest_files=["res://.godot/imported/Neon Nights.mp3-cf5829863ca51ffbf91b054e70f2c6c1.mp3str"]
+
+[params]
+
+loop=false
+loop_offset=0
+bpm=0
+beat_count=0
+bar_beats=4

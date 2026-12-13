@@ -92,7 +92,7 @@ func score_indexed(label: String, output: Dictionary, hits: Array) -> float:
 func indexed_attacks(song: String, chart: Dictionary, to_source: float) -> Array:
 	var hits := []
 	match song:
-		"Pure Pulse":
+		"JAKDU":
 			return JSON.parse_string(FileAccess.get_file_as_string(PURE))
 		"MAL-F":
 			var refs: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(MALF))
@@ -126,7 +126,7 @@ func dump_dry_audio(path: String) -> bool:
 	var file := FileAccess.open(path, FileAccess.WRITE)
 	if file == null:
 		return false
-	var song := TouchChart.load_audio("res://Songs/Pure Pulse/Pure Pulse.mp3")
+	var song := TouchChart.load_audio("res://Songs/JAKDU/JAKDU.mp3")
 	var dry := song.instantiate_playback()
 	var frames := roundi(song.get_length() * AudioServer.get_mix_rate())
 	dry.start()
@@ -153,7 +153,7 @@ func run() -> void:
 	maker.auto_mode_check.button_pressed = true
 	var bass: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(BASS))
 	var songs := PackedStringArray(bass.keys())
-	songs.append_array(["First Echo", "MAL-F", "Pure Pulse", "해가 지는 게 아쉬웠는데"])
+	songs.append_array(["First Echo", "MAL-F", "JAKDU", "해가 지는 게 아쉬웠는데"])
 	for requested in filter:
 		check(songs.has(requested), "Unknown benchmark song: " + requested)
 	for song in songs:
@@ -162,13 +162,16 @@ func run() -> void:
 		var path := "res://Songs/%s/%s.mp3" % [song, song]
 		if song == "First Echo":
 			path = "res://assets/audio/first_echo.wav"
+		if song == "The Descent Loop" and filter.is_empty() and not FileAccess.file_exists(path):
+			print("Archived benchmark audio not installed: ", path)
+			continue
 		var music := TouchChart.load_audio(path)
 		if music == null:
 			check(false, "Missing music: " + path)
 			continue
 		maker._new_chart()
 		maker._set_audio(path)
-		# Reproduce the saved Pure Pulse draft's single quarter-note test.
+		# Reproduce the saved JAKDU draft's single quarter-note test.
 		maker.chart.phrases[0].notes = [{"beat": 0.0, "cell": 0}]
 		await analyze(maker, maker.bpm_find_button)
 		print(song, " auto: ", maker.status_label.text)

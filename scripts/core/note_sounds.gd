@@ -5,6 +5,8 @@ signal played(source: StringName)
 signal enabled_changed(value: bool)
 signal volume_changed(percent: float)
 
+const MAX_GAIN := 1.3
+
 var config: NoteSoundConfig = preload("res://assets/audio/note_sound_config.tres")
 var preferences_path := "user://settings.cfg"
 var enabled := true
@@ -25,13 +27,14 @@ func reload_preferences() -> void:
 	var settings := ConfigFile.new()
 	settings.load(preferences_path)
 	set_enabled(bool(settings.get_value("note_feedback", "enabled", config.enabled_by_default)), false)
-	set_volume_percent(float(settings.get_value("note_feedback", "volume_percent", db_to_linear(config.volume_db) * 100.0)), false)
+	var default_percent := db_to_linear(config.volume_db) * 100.0 / MAX_GAIN
+	set_volume_percent(float(settings.get_value("note_feedback", "volume_percent", default_percent)), false)
 
 
 func set_enabled(value: bool, persist: bool = true) -> void:
 	var changed := enabled != value
 	enabled = value
-	_update_demo_volume()
+	_apply_volume()
 	if not enabled:
 		stop()
 	if persist:
@@ -54,8 +57,13 @@ func set_volume_percent(value: float, persist: bool = true) -> void:
 
 
 func _apply_volume() -> void:
-	player.volume_db = linear_to_db(maxf(volume_percent / 100.0, 0.0001))
-	_update_demo_volume()
+	player.volume_linear = MAX_GAIN * (volume_percent / 100.0) if enabled else 0.0
+	if demo_mix != null:
+		# The synchronized tracks take dB. Reuse the player's linear gain
+		# in that unit and leave the music on track zero untouched.
+		demo_mix.set_sync_stream_volume(1, player.volume_db)
+		if demo_mix.stream_count > 2:
+			demo_mix.set_sync_stream_volume(2, player.volume_db if _auto_track_enabled else -INF)
 
 
 # Put each authored clap in the same mixer callback as its music sample.
@@ -86,7 +94,7 @@ func prepare_demo_mix(music: AudioStream, times: PackedFloat64Array, end: float,
 			return
 		mix.set_sync_stream(index + 1, track)
 	demo_mix = mix
-	_update_demo_volume()
+	_apply_volume()
 
 
 func _clap_track(times: PackedFloat64Array, last_frame: int, rate: int, stereo: bool, clap: PackedByteArray) -> AudioStreamWAV:
@@ -125,7 +133,7 @@ func _clap_track(times: PackedFloat64Array, last_frame: int, rate: int, stereo: 
 
 func disable_auto_track() -> void:
 	_auto_track_enabled = false
-	_update_demo_volume()
+	_apply_volume()
 
 
 # Independent resamplers at different source rates round their playback
@@ -181,14 +189,6 @@ func _clap_pcm(sound: AudioStreamWAV, rate: int) -> PackedByteArray:
 			var b := data.decode_s16(right * stride + channel)
 			pcm.encode_s16(i + channel, roundi(lerpf(a, b, position - left)))
 	return pcm
-
-
-func _update_demo_volume() -> void:
-	if demo_mix != null:
-		var gain := volume_percent / 100.0 if enabled else 0.0
-		demo_mix.set_sync_stream_volume(1, linear_to_db(gain))
-		if demo_mix.stream_count > 2:
-			demo_mix.set_sync_stream_volume(2, linear_to_db(gain if _auto_track_enabled else 0.0))
 
 
 func _save_preference(key: String, value: Variant) -> void:

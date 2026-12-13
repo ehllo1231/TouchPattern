@@ -95,6 +95,16 @@ static func validate(data: Dictionary, require_notes: bool = true) -> String:
 		var length := float(phrase.length_beats)
 		if length <= 0.0 or length > 32.0:
 			return prefix + "길이는 0보다 크고 32박 이하여야 해요."
+		if phrase.has("triplets"):
+			if not phrase.triplets is Array:
+				return prefix + "셋잇단 구간 목록을 확인해 주세요."
+			var previous_end := 0.0
+			for group in phrase.triplets:
+				if not group is Dictionary or not _number(group.get("start_beat")) or not _number(group.get("end_beat")):
+					return prefix + "셋잇단 구간의 시작 박과 끝 박은 숫자여야 해요."
+				if group.start_beat < previous_end or group.end_beat <= group.start_beat or group.end_beat > length:
+					return prefix + "셋잇단 구간은 패턴 안에서 시간순으로 겹치지 않게 지정해 주세요."
+				previous_end = group.end_beat
 		if float(phrase.show_beat) < 0.0:
 			return prefix + "시범 시작은 0박 이후여야 해요."
 		if float(phrase.response_beat) < float(phrase.show_beat) + length:
