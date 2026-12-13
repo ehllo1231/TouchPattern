@@ -30,6 +30,9 @@ Windows에서는 `start-game.cmd` 또는 `start-chart-maker.cmd`를 실행하면
 - **게임:** `start-game.cmd` 더블클릭
 - **채보 메이커:** `start-chart-maker.cmd` 더블클릭
 - **GUI 에디터:** `start-gui-editor.cmd` 더블클릭
+- **곡 음량 맞추기** — `normalize-songs.cmd`를 더블클릭하면 `Songs/Electric Dreams/Electric Dreams.mp3`의 전체 재생 음량(LUFS)을 기준으로 `Songs/` 아래 MP3·OGG Vorbis·WAV를 보정합니다. 명령 프롬프트에서 `normalize-songs.cmd -Check`로 변경 대상만 먼저 볼 수 있습니다. 자동 실행할 때는 `normalize-songs.cmd -NoPause`로 보정 후 바로 종료합니다.
+
+음량 보정에는 FFmpeg와 ffprobe가 필요합니다. `winget install -e --id Gyan.FFmpeg`로 설치하거나 두 실행 파일을 `.tools/ffmpeg/bin/`에 넣으세요. 기준곡과 차이가 0.10 LU 이내인 곡은 그대로 둡니다. 나머지는 다시 인코딩한 뒤 음량·피크·시작 위치·길이를 확인하고 원본을 교체합니다. 복구할 때는 `.tools/song-volume-backups/실행시각/Songs/`의 파일을 원래 경로에 복사하세요. `start-game.cmd`로 게임을 다시 실행하면 변경한 음원이 반영됩니다.
 
 프로젝트의 `.tools`에 포터블 Godot가 준비되어 있습니다. 다른 PC에서 이 폴더 없이 시작하면 첫 실행에 공식 GitHub 릴리스에서 엔진을 다운로드하고 SHA512를 확인합니다. 시스템 설치나 PATH 변경은 하지 않습니다. 첫 실행에는 폰트와 음원을 가져오는 시간이 조금 걸립니다.
 
