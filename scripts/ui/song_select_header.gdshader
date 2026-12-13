@@ -24,6 +24,12 @@ void fragment() {
 		float rule = stroke * smoothstep(98.0, 99.0, x) * (1.0 - smoothstep(99.0, 171.0, x));
 		float ink = max(diamond, rule * 0.85);
 		vec3 color = mix(COLOR.rgb, vec3(1.0), 0.35 * diamond);
-		COLOR = vec4(color, COLOR.a * (ink + halo * (1.0 - ink)));
+		// Keep bright details in the cover from showing through the thin lettering.
+		float shade = 0.48 * (1.0 - smoothstep(62.0, 152.0, x))
+				* (1.0 - smoothstep(24.0, 39.0, abs(p.y)));
+		float light_alpha = ink + halo * (1.0 - ink);
+		float alpha = mix(shade, 1.0, light_alpha);
+		vec3 shaded = mix(vec3(0.05, 0.066, 0.094), color, light_alpha / max(alpha, 0.0001));
+		COLOR = vec4(shaded, COLOR.a * alpha);
 	}
 }

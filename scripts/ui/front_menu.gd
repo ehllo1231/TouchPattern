@@ -4,6 +4,7 @@ extends Control
 signal play_requested(chart_path: String)
 
 const DESIGN_SIZE := Vector2(540, 960)
+const HEADER_TOP_PADDING := 19.0
 const BACKDROP_SHADER = preload("res://scripts/ui/game_backdrop.gdshader")
 const COVER_SHADER = preload("res://scripts/ui/song_cover.gdshader")
 
@@ -72,8 +73,6 @@ var _preview_dwell := Timer.new()
 var _switching := false
 var _transition: Tween
 var _cover_fade: Tween
-var _cover_top := 0.0
-var _previous_cover_top := 0.0
 var _next_cover_path := ""
 var _cover_path := ""
 
@@ -243,7 +242,7 @@ func _build_library_header() -> void:
 	_style_select_rule(library_header, false)
 	library_view.add_child(library_header)
 	var brand := _label(library_header, "RINNER", &"SelectBrand", Color("fbf9ff"))
-	brand.position.y = 19
+	brand.position.y = HEADER_TOP_PADDING
 	brand.size = Vector2(library_header.size.x, 30)
 	_shadow_caption(brand)
 	var caption := _label(library_header, "SONG SELECT", &"SelectCaption", Color("f3f1fa"))
@@ -409,7 +408,7 @@ func _request_cover(index: int, animated: bool = true) -> void:
 		if _cover_fade:
 			_cover_fade.kill()
 		previous_cover.texture = null
-		_set_cover_blend(1.0)
+		cover.modulate.a = 1.0
 	if _cover_fade == null or not _cover_fade.is_running():
 		_update_cover(animated)
 
@@ -428,11 +427,11 @@ func _update_cover(animated: bool = true) -> void:
 	_layout_covers()
 	if not animated or previous_cover.texture == null or not cover_layer.visible:
 		previous_cover.texture = null
-		_set_cover_blend(1.0)
+		cover.modulate.a = 1.0
 		return
-	_set_cover_blend(0.0)
+	cover.modulate.a = 0.0
 	_cover_fade = create_tween().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
-	_cover_fade.tween_method(_set_cover_blend, 0.0, 1.0, 0.22)
+	_cover_fade.tween_property(cover, "modulate:a", 1.0, 0.22)
 	_cover_fade.tween_callback(func() -> void:
 		previous_cover.texture = null
 		_update_cover()
@@ -600,25 +599,44 @@ func _layout_ui() -> void:
 	stage.size = DESIGN_SIZE
 	stage.scale = Vector2.ONE * factor
 	stage.position = (size - DESIGN_SIZE * factor) * 0.5
-	var pixel_scale := factor * get_viewport().get_stretch_transform().get_scale().y
+	var pixel_scale := _stage_pixel_scale()
 	dial.set_title_pixel_scale(pixel_scale)
 	if (pixel_scale < 0.8) != _compact_info_type:
 		_set_info_type(pixel_scale < 0.8)
-	back_button.position = -stage.position / factor + Vector2(0, 6)
+	_layout_library_header()
 	# Fill the letterbox with the sky while keeping the illustration at design scale.
 	title_art.position = -stage.position / factor
 	title_art.size = size / factor
 	title_material.set_shader_parameter("title_extent", title_art.size / DESIGN_SIZE)
 	_layout_covers()
-	_set_cover_blend(cover.modulate.a)
+
+
+func _stage_pixel_scale() -> float:
+	return stage.scale.y * get_viewport().get_stretch_transform().get_scale().y
+
+
+func _layout_library_header() -> void:
+	var safe_top_px := 0
+	if OS.has_feature("mobile") and get_viewport() == get_window():
+		safe_top_px = DisplayServer.get_display_safe_area().position.y
+	_position_library_header(safe_top_px, _stage_pixel_scale())
+
+
+func _position_library_header(safe_top_px: int, pixel_scale: float) -> void:
+	# The cover is centered, but the heading and back button share the viewport's top row.
+	var origin := -stage.position / stage.scale
+	# Android reports physical pixels. Allow the cutout to use the existing top padding.
+	origin.y += maxf(0.0, safe_top_px / pixel_scale - HEADER_TOP_PADDING)
+	back_button.position = origin + Vector2(0, 6)
+	library_header.position = Vector2((DESIGN_SIZE.x - library_header.size.x) * 0.5, origin.y)
 
 
 func _layout_covers() -> void:
-	_cover_top = _fit_cover(cover)
-	_previous_cover_top = _fit_cover(previous_cover)
+	_fit_cover(cover)
+	_fit_cover(previous_cover)
 
 
-func _fit_cover(image: TextureRect) -> float:
+func _fit_cover(image: TextureRect) -> void:
 	var view_size := size.max(Vector2.ONE)
 	var art_size := view_size
 	if image.texture != null:
@@ -627,21 +645,12 @@ func _fit_cover(image: TextureRect) -> float:
 	image.material.set_shader_parameter("view_size", view_size)
 	image.material.set_shader_parameter("stage_size", DESIGN_SIZE * stage.scale)
 	image.material.set_shader_parameter("art_size", art_size)
-	return (view_size.y - art_size.y) * 0.5
-
-
-func _set_cover_blend(weight: float) -> void:
-	cover.modulate.a = weight
-	var art_top := lerpf(_previous_cover_top, _cover_top, weight)
-	library_header.position = Vector2(
-		(DESIGN_SIZE.x - library_header.size.x) * 0.5,
-		(art_top - stage.position.y) / stage.scale.y
-	)
 
 
 func show_library(animated: bool = true) -> void:
 	if _switching or screen == "songs":
 		return
+	_layout_library_header()
 	_request_cover(dial.selected, animated)
 	_switch_screen("songs", animated)
 

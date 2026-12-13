@@ -89,18 +89,37 @@ func header_top_center(front: FrontMenu) -> Vector2:
 
 
 func check_cover_header(front: FrontMenu, shared_index: int, default_index: int) -> void:
-	# At 360 px wide the default 9:16 cover is 640 px tall; Shared is 600 px tall.
+	# The two covers leave different amounts of space above the fitted image.
 	front.size = Vector2(360, 820)
 	front.dial.select_index(default_index, false)
-	check(header_top_center(front).is_equal_approx(Vector2(180, 90)), "The heading starts at the top center of the fitted default cover on a tall screen")
+	check(header_top_center(front).is_equal_approx(Vector2(180, 0)), "The heading stays at the top of a tall phone above the fitted default cover")
 	front.dial.select_index(shared_index, false)
 	front._cover_fade.custom_step(0.11)
 	var opacity := front.cover.modulate.a
-	check(opacity > 0.0 and opacity < 1.0 and header_top_center(front).is_equal_approx(Vector2(180, lerpf(90, 110, opacity))), "The heading follows the two artwork edges during a crossfade")
+	check(opacity > 0.0 and opacity < 1.0 and header_top_center(front).is_equal_approx(Vector2(180, 0)),
+			"Only the artwork fades when two covers have different aspect ratios")
 	front._cover_fade.custom_step(0.22)
-	check(header_top_center(front).is_equal_approx(Vector2(180, 110)), "Selecting a different aspect ratio anchors the heading to the new picture")
+	check(header_top_center(front).is_equal_approx(Vector2(180, 0)), "Settling on a shorter cover cannot lower the heading")
 	front.dial.select_chart(shared_index, 1, false)
-	check(header_top_center(front).is_equal_approx(Vector2(180, 110)), "Difficulty changes preserve the shared picture's heading position")
+	check(header_top_center(front).is_equal_approx(Vector2(180, 0)), "Difficulty changes preserve the heading position")
+	for screen_size in [Vector2(1080, 2340), Vector2(1440, 3120), Vector2(390, 844), Vector2(540, 960)]:
+		front.size = screen_size
+		var heading := front.library_header.get_global_rect()
+		var back := front.back_button.get_global_rect()
+		check(header_top_center(front).is_equal_approx(Vector2(screen_size.x * 0.5, 0))
+				and heading.end.x < screen_size.x and back.end.x < heading.position.x
+				and absf(heading.get_center().y - back.get_center().y) < back.size.y * 0.1,
+				"The logo and back arrow share the top row on %s" % screen_size)
+	# A 1440x3120 Android window with canvas_items stretch has a 540x1170 viewport.
+	front.size = Vector2(540, 1170)
+	var pixel_scale := 1440.0 / 540.0
+	front._position_library_header(150, pixel_scale)
+	var header_y := header_top_center(front).y
+	check(is_equal_approx((header_y + FrontMenu.HEADER_TOP_PADDING) * pixel_scale, 150.0)
+			and is_equal_approx(front.back_button.get_global_rect().position.y, header_y + 6.0),
+			"A 150 px camera inset moves the first line and back arrow by only the uncovered gap")
+	front._position_library_header(40, pixel_scale)
+	check(is_zero_approx(header_top_center(front).y), "A small camera cutout fits in the original padding")
 	front.size = Vector2(820, 360)
 	check(header_top_center(front).is_equal_approx(Vector2(410, 0)), "Resizing to landscape keeps the heading centered between the side margins")
 	front.size = Vector2(540, 960)
