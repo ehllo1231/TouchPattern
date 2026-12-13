@@ -91,7 +91,9 @@ godot --path . -- --chart /absolute/path/song.json
 
 - **빌드:** `build-android.cmd`를 실행하면 `builds/android/RINNER-debug.apk`를 만듭니다.
 - 빌드할 때 `Songs/` 전체의 채보·음원 연결을 확인하고 모든 곡과 채보를 포함합니다. 메이커에서 해당 JSON을 열어 저장한 편집 내용과 새로 추가한 곡도 다음 APK에 반영됩니다. 앱에서도 폴더를 읽어 같은 곡 목록과 채보 선택 화면을 구성합니다.
-- Android SDK와 Java SDK 경로는 Godot의 **Editor Settings → Export → Android**에서 설정합니다. 현재 PC의 기존 SDK/JDK 설정을 사용합니다.
+- Windows 빌드는 PC마다 Godot의 **Editor Settings → Export → Android**에서 유효한 Android SDK와 JDK 경로를 우선 사용합니다. 비어 있거나 잘못된 경로만 자동으로 찾고, 잘못 저장된 항목은 해당 PC에서만 고칩니다. 시스템 환경 변수와 기존 서명 키는 바꾸지 않습니다.
+- Android SDK는 `ANDROID_HOME`·`ANDROID_SDK_ROOT`, Android Studio 설정, 기본 설치 위치와 PATH에서 찾습니다. JDK는 `JAVA_HOME`·`JDK_HOME`, PATH, Android Studio 내장 JDK와 일반 설치 위치에서 찾습니다.
+- 도구를 찾지 못하면 [Godot 4.7 Android 설정 안내](https://docs.godotengine.org/en/4.7/tutorials/export/exporting_for_android.html)에 따라 JDK 17 이상과 Android SDK Platform-Tools·Build-Tools를 설치하세요. 별도 위치에 설치했다면 위 Godot 설정에서 `bin`과 `platform-tools`의 각 상위 폴더를 지정하세요. 경로 검사는 대용량 템플릿 다운로드 전에 실행되고, 마지막에 APK 서명을 확인합니다.
 - 첫 빌드에 내보내기 템플릿이 없으면 공식 Godot 4.7.2 템플릿을 내려받아 SHA512를 검증하고, Android 템플릿만 `.tools/export_templates`에 보관합니다.
 - APK는 휴대폰 설치용 **디버그 서명 빌드**이며 ARM 32/64비트, Android 7.0 이상을 지원합니다. 곡·채보·폰트를 포함하므로 PC의 Downloads 폴더나 외부 음원 없이 플레이할 수 있습니다.
 - 휴대폰으로 APK를 복사한 뒤 파일을 열어 설치합니다. 설치 앱에서 요청하면 해당 앱의 **알 수 없는 앱 설치 허용**을 켭니다.
