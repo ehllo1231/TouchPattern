@@ -3,6 +3,8 @@ extends RefCounted
 
 signal judged(kind: String, cell: int, error_ms: float)
 
+enum Achievement { NONE, FULL_COMBO, ALL_PERFECT }
+
 const PERFECT := 0.050
 const GOOD := 0.100
 const WINDOW := 0.150
@@ -146,6 +148,13 @@ func hit(cell: int, song_seconds: float) -> String:
 		judged.emit("MISS", cell, 0.0)
 		return "MISS"
 	return "IGNORED"
+
+
+func achievement() -> Achievement:
+	# A stray tap can add a MISS without consuming a note, even after the last hit.
+	if notes.is_empty() or resolved != notes.size() or counts.MISS != 0:
+		return Achievement.NONE
+	return Achievement.ALL_PERFECT if counts.PERFECT == notes.size() else Achievement.FULL_COMBO
 
 
 func accuracy() -> float:

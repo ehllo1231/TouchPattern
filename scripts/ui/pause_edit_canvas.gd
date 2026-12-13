@@ -20,12 +20,8 @@ func part_bounds(part: StringName) -> Rect2:
 	return _design_transform() * sheet.part_rect(part)
 
 
-func _move_part(requested: Vector2) -> void:
-	var offset := sheet.clamp_part_offset(selected, requested)
-	if layout.pause_offset(selected).is_equal_approx(offset):
-		return
-	layout.set_pause_offset(selected, offset)
-	_refresh()
+func _set_offset(part: StringName, offset: Vector2) -> void:
+	layout.set_pause_offset(part, offset)
 
 
 func resize_selected(percent: float) -> void:
@@ -34,7 +30,7 @@ func resize_selected(percent: float) -> void:
 	layout.set_pause_scale(selected, percent)
 	sheet.apply_gui_layout(layout)
 	layout.set_pause_offset(selected, sheet.clamp_part_offset(selected, layout.pause_offset(selected)))
-	_refresh()
+	refresh()
 
 
 func reset_selected() -> void:
@@ -42,10 +38,10 @@ func reset_selected() -> void:
 		return
 	layout.set_pause_offset(selected, Vector2.ZERO)
 	layout.set_pause_scale(selected, 100.0)
-	_refresh()
+	refresh()
 
 
-func _refresh() -> void:
+func refresh() -> void:
 	sheet.apply_gui_layout(layout)
 	queue_redraw()
 	edited.emit()
@@ -55,9 +51,9 @@ func _parts() -> Array:
 	return PART_NAMES.keys()
 
 
-func _selected_offset() -> Vector2:
-	return layout.pause_offset(selected)
+func _part_offset(part: StringName) -> Vector2:
+	return layout.pause_offset(part)
 
 
-func _clamp_offset(offset: Vector2) -> Vector2:
-	return sheet.clamp_part_offset(selected, offset)
+func _clamp_offset(part: StringName, offset: Vector2) -> Vector2:
+	return sheet.clamp_part_offset(part, offset)

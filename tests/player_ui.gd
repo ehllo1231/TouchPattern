@@ -66,6 +66,104 @@ func check_result_touch_recovery() -> void:
 	await process_frame
 
 
+func check_achievements() -> void:
+	var results := preload("res://scripts/ui/result_screen.gd").new()
+	root.add_child(results)
+	results.size = Vector2(540, 960)
+	var chart: Dictionary = TouchChart.read(TouchChart.SAMPLE).chart
+	var session := RhythmSession.new(chart)
+	var layout := GuiLayout.new()
+	check(session.achievement() == RhythmSession.Achievement.NONE, "An untouched chart has no achievement at 100% accuracy")
+	var first: Dictionary = session.notes[0]
+	session.hit(first.cell, first.time + 0.12)
+	check(session.achievement() == RhythmSession.Achievement.NONE, "A partial streak is not a full combo")
+	session.auto_play(INF)
+	results.present("First Echo", 1, "", session, layout)
+	check(session.counts.OK == 1 and results.achievement_label.text == "FULL COMBO"
+			and results.achievement_label.is_visible_in_tree(), "Even an OK retains the cyan full combo")
+	var bounds := results.part_rect(&"achievement")
+	check(bounds.position.y >= results.part_rect(&"rank").end.y and bounds.end.y <= results.part_rect(&"score_heading").position.y,
+			"The achievement sits between the rank and score")
+	var full_color := results.achievement_label.label_settings.font_color
+	session = RhythmSession.new(chart)
+	session.auto_play(INF)
+	results.present("First Echo", 1, "", session, layout)
+	var perfect_color := results.achievement_label.label_settings.font_color
+	check(results.achievement_label.text == "ALL PERFECT" and full_color.b > full_color.r and perfect_color.r > perfect_color.b,
+			"All perfect replaces full combo with a single gold label")
+	# A wrong tap during the final response counts even if every scored note was perfect.
+	session.hit(first.cell, session.notes.back().time)
+	results.present("First Echo", 1, "", session, layout)
+	check(session.counts.MISS == 1 and session.counts.PERFECT == session.notes.size()
+			and not results.achievement_label.is_visible_in_tree() and not results.part_rect(&"achievement").has_area(),
+			"A stray miss clears the previous achievement and its editor bounds")
+	results.queue_free()
+	await process_frame
+
+
+func check_result_parts() -> void:
+	var results := preload("res://scripts/ui/result_screen.gd").new()
+	root.add_child(results)
+	results.size = Vector2(540, 960)
+	var layout := GuiLayout.new()
+	results.present("Edited result", 2, "", RhythmSession.new(TouchChart.read(TouchChart.SAMPLE).chart), layout)
+	var original := {}
+	for part in results.PART_NAMES:
+		original[part] = results.part_rect(part)
+	layout.result_sizes = {&"restart_icon": 46.0, &"select_icon": 22.0, &"stats_rule": 64.0, &"judgments_rule": 320.0}
+	layout.result_offsets = {&"restart_icon": Vector2(206, -90), &"select_icon": Vector2(-206, -90),
+			&"stats_rule": Vector2(6, -8), &"judgments_rule": Vector2(24, 6)}
+	results.apply_gui_layout(layout)
+	for part: StringName in [&"stats_rule", &"judgments_rule"]:
+		var rect := results.part_rect(part)
+		var length := rect.size.y if part == &"stats_rule" else rect.size.x
+		check(is_equal_approx(length, layout.result_sizes[part])
+				and rect.get_center().is_equal_approx(original[part].get_center() + layout.result_offsets[part]),
+				"Divider length and offset use its visible axis: " + str(part))
+	var actions: Array[String] = []
+	results.restart_requested.connect(func(): actions.append("Restart"))
+	results.select_requested.connect(func(): actions.append("Select"))
+	for part: StringName in [&"restart_icon", &"select_icon", &"restart_text", &"select_text"]:
+		var rect := results.part_rect(part)
+		if part.ends_with("_icon"):
+			await touch_at(results, original[part].get_center())
+			check(actions.is_empty() and absf(rect.size.x - layout.result_sizes[part]) < 1.0,
+					"Resized icon leaves no stale hit target: " + str(part))
+		else:
+			check(rect == original[part], "Editing an icon leaves its caption in place: " + str(part))
+		await touch_at(results, rect.get_center())
+		for down in [true, false]:
+			var click := InputEventMouseButton.new()
+			click.position = rect.get_center()
+			click.button_index = MOUSE_BUTTON_LEFT
+			click.pressed = down
+			root.push_input(click, true)
+			await process_frame
+		var action := "Restart" if part.begins_with("restart") else "Select"
+		check(actions == [action, action], "Touch and mouse follow the edited result part: " + str(part))
+		actions.clear()
+	layout.result_sizes[&"judgments_rule"] = 900
+	results.apply_gui_layout(layout)
+	check(results.part_rect(&"judgments_rule").size.x == 540.0, "A long horizontal divider stays within the board")
+	layout.result_offsets = {&"restart_icon": Vector2(111, 53), &"restart_text": Vector2(111, 53),
+			&"select_icon": Vector2(-123, -47), &"select_text": Vector2(-123, -47)}
+	results.apply_gui_layout(layout)
+	results.restart_button.grab_focus()
+	await key(KEY_UP)
+	check(results.select_button.has_focus(), "Up reaches Select above Restart after a group move")
+	await key(KEY_DOWN)
+	check(results.restart_button.has_focus(), "Down reaches Restart below Select")
+	layout.result_offsets[&"select_text"] = Vector2(200, 200)
+	results.apply_gui_layout(layout)
+	check(results.part_rect(&"select_text").end.y <= results.PORTRAIT.y - 12.0,
+			"Result captions keep space for the focus underline at the lower edge")
+	results.apply_gui_layout(GuiLayout.new())
+	for part in layout.result_sizes:
+		check(results.part_rect(part) == original[part], "Reset restores the stock bounds of " + str(part))
+	results.queue_free()
+	await process_frame
+
+
 func key(code: Key) -> void:
 	for down in [true, false]:
 		var event := InputEventKey.new()
@@ -372,6 +470,8 @@ func _run() -> void:
 	player.queue_free()
 	await process_frame
 	await check_result_touch_recovery()
+	await check_achievements()
+	await check_result_parts()
 	await check_direct_launch()
 	await create_timer(0.15).timeout
 	print("Player UI: %d checks, %d failures" % [checks, failures.size()])

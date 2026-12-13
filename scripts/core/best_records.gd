@@ -22,8 +22,9 @@ static func save_run(chart_path: String, session: RhythmSession, directory := DI
 		if previous.score > session.score or (previous.score == session.score and previous.accuracy >= accuracy):
 			return
 	var clear := "완주"
-	if session.counts.MISS == 0:
-		clear = "퍼펙트" if session.counts.PERFECT == session.notes.size() else "풀 콤보"
+	match session.achievement():
+		RhythmSession.Achievement.ALL_PERFECT: clear = "퍼펙트"
+		RhythmSession.Achievement.FULL_COMBO: clear = "풀 콤보"
 	var file := ConfigFile.new()
 	file.set_value("play", "record", {"score": session.score, "accuracy": accuracy, "clear": clear})
 	var path := directory.path_join(chart_path.sha256_text() + ".cfg")

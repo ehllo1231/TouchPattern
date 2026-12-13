@@ -63,6 +63,7 @@ var pause_canvas := preload("res://scripts/ui/pause_edit_canvas.gd").new()
 var result_canvas := preload("res://scripts/ui/result_edit_canvas.gd").new()
 var result_settings := preload("res://scripts/ui/result_edit_inspector.gd").new()
 var result_preview := preload("res://scripts/ui/result_screen.gd").new()
+var result_variant := OptionButton.new()
 var song_sections := TabContainer.new()
 var rank_settings := VBoxContainer.new()
 var level_settings := VBoxContainer.new()
@@ -236,6 +237,14 @@ func _build_ui() -> void:
 	direction_select.custom_minimum_size.y = 40
 	direction_select.item_selected.connect(func(_index: int) -> void: _prepare_transition_preview())
 	toolbar.add_child(direction_select)
+	result_variant.add_item("일반 결과")
+	result_variant.add_item("FULL COMBO")
+	result_variant.add_item("ALL PERFECT")
+	result_variant.select(RhythmSession.Achievement.FULL_COMBO)
+	result_variant.accessibility_name = "리절트 달성 상태 미리보기"
+	result_variant.custom_minimum_size.y = 40
+	result_variant.item_selected.connect(func(_index: int) -> void: _show_result_preview())
+	toolbar.add_child(result_variant)
 	for dimensions in PREVIEW_SIZES:
 		size_select.add_item("%d × %d" % [dimensions.x, dimensions.y])
 	size_select.custom_minimum_size.y = 40
@@ -847,7 +856,7 @@ func _build_preview() -> void:
 	result_canvas.layout = layout
 	preview_area.add_child(result_canvas)
 	result_canvas.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	result_preview.resized.connect(result_canvas.queue_redraw)
+	result_preview.resized.connect(result_canvas.prune_selection)
 	_layout_preview()
 
 
@@ -883,6 +892,7 @@ func _show_screen(index: int) -> void:
 	result_settings.visible = index == Screen.RESULT
 	result_canvas.visible = result_settings.visible
 	result_preview.visible = result_settings.visible
+	result_variant.visible = result_settings.visible
 	preview_song.visible = song_settings.visible
 	cue_beat_label.visible = game_settings.visible
 	phase_select.visible = game_settings.visible
@@ -903,7 +913,10 @@ func _show_screen(index: int) -> void:
 	set_process(game_settings.visible)
 	player_preview.set_pause_preview(pause_settings.visible)
 	if result_settings.visible:
-		_show_result_preview()
+		if result_preview.song_label.text.is_empty():
+			_show_result_preview()
+		else:
+			result_preview.apply_gui_layout(layout)
 		result_settings.sync()
 		return
 	if pause_settings.visible:
@@ -919,22 +932,32 @@ func _show_screen(index: int) -> void:
 
 
 func _show_result_preview() -> void:
-	if not result_preview.song_label.text.is_empty():
-		result_preview.apply_gui_layout(layout)
-		return
 	var sample_title := "First Echo"
 	var cover_path := SongLibrary.DEFAULT_COVER
+	var chart_path := TouchChart.SAMPLE
 	for track in title_preview.tracks:
 		if track.cover_path != SongLibrary.DEFAULT_COVER:
 			sample_title = track.title
 			cover_path = track.cover_path
+			var chart: Dictionary = track.charts.back()
+			if chart.get("notes", 0) > 0:
+				chart_path = chart.path
 			if track.charts.size() > 1:
 				break
-	var sample := RhythmSession.new(TouchChart.read(TouchChart.SAMPLE).chart)
-	sample.counts = {"PERFECT": 177, "GOOD": 6, "OK": 1, "MISS": 1}
-	sample.score = 181600
-	sample.max_combo = 128
+	var source := TouchChart.read(chart_path)
+	if not str(source.error).is_empty():
+		source = TouchChart.read(TouchChart.SAMPLE)
+	var sample := RhythmSession.new(source.chart)
+	sample.resolved = sample.notes.size()
+	var misses := int(result_variant.selected == RhythmSession.Achievement.NONE)
+	var good := 0 if result_variant.selected == RhythmSession.Achievement.ALL_PERFECT else mini(6, sample.resolved - misses)
+	var ok := int(good > 0 and sample.resolved > good + misses)
+	var perfect := sample.resolved - good - ok - misses
+	sample.counts = {"PERFECT": perfect, "GOOD": good, "OK": ok, "MISS": misses}
+	sample.score = perfect * 1000 + good * 700 + ok * 400
+	sample.max_combo = sample.resolved if misses == 0 else roundi(sample.resolved * 0.69)
 	result_preview.present(sample_title, 2, cover_path, sample, layout, false, false)
+	result_canvas.prune_selection()
 
 
 func _select_phase(index: int) -> void:
@@ -1159,6 +1182,12 @@ func _reset() -> void:
 
 func _input(event: InputEvent) -> void:
 	if event.is_action_pressed(&"ui_cancel") and get_viewport().gui_get_focus_owner() is LineEdit:
+		var spin := result_settings.size_spin
+		if spin.get_line_edit().has_focus():
+			# SpinBox applies the draft on focus loss, even when Esc caused it.
+			spin.get_line_edit().text = str(int(spin.value))
+			result_canvas.grab_focus()
+			get_viewport().set_input_as_handled()
 		_refresh_dirty.call_deferred()
 	if event is InputEventKey and event.pressed and not event.echo and event.is_command_or_control_pressed() and event.keycode == KEY_S:
 		_save()

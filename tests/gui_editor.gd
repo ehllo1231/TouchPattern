@@ -371,7 +371,7 @@ func _run() -> void:
 	quit(0 if failures.is_empty() else 1)
 
 
-func mouse_event_at(point: Vector2, held: bool, motion := false, shift := false) -> void:
+func mouse_event_at(point: Vector2, held: bool, motion := false, shift := false, ctrl := false) -> void:
 	var event: InputEventMouse
 	if motion:
 		event = InputEventMouseMotion.new()
@@ -382,6 +382,7 @@ func mouse_event_at(point: Vector2, held: bool, motion := false, shift := false)
 		event = button
 	event.position = point
 	event.shift_pressed = shift
+	event.ctrl_pressed = ctrl
 	event.global_position = point
 	event.button_mask = MOUSE_BUTTON_MASK_LEFT if held else 0
 	root.push_input(event, true)
@@ -454,8 +455,10 @@ func check_result_editing(editor: GuiEditor) -> void:
 		if canvas.selected == part:
 			var bounds := screen.part_rect(part)
 			inspector.size_spin.value += 2.0
-			check(screen.part_rect(part).size.x > bounds.size.x, "Inspector resizes result " + str(part))
+			var axis := Vector2.AXIS_Y if part == &"stats_rule" else Vector2.AXIS_X
+			check(screen.part_rect(part).size[axis] > bounds.size[axis], "Inspector resizes result " + str(part))
 			inspector.reset.pressed.emit()
+	await check_result_multiselect(editor)
 	var acc := screen.part_rect(&"accuracy")
 	var combo := screen.part_rect(&"combo")
 	var point := to_window * canvas.part_bounds(&"accuracy").get_center()
@@ -529,6 +532,126 @@ func check_result_editing(editor: GuiEditor) -> void:
 	editor.reset_button.pressed.emit()
 	check(editor.layout.result_offsets.is_empty() and editor.layout.result_sizes.is_empty() and editor.layout.result_rank_reflection
 			and editor.layout.song_title_size_pt == other_setting, "Result reset restores only this screen")
+
+
+func result_key(code: Key, shift := false, ctrl := false) -> void:
+	for pressed in [true, false]:
+		var event := InputEventKey.new()
+		event.keycode = code
+		event.pressed = pressed
+		event.shift_pressed = shift
+		event.ctrl_pressed = ctrl
+		root.push_input(event, true)
+		await process_frame
+
+
+func check_result_multiselect(editor: GuiEditor) -> void:
+	var canvas := editor.result_canvas
+	var screen := editor.result_preview
+	var inspector := editor.result_settings
+	var to_window := canvas.get_global_transform_with_canvas()
+	var start_bounds := canvas.part_bounds(&"restart_icon").merge(canvas.part_bounds(&"select_icon")).grow(10)
+	var start := to_window * start_bounds.end
+	var finish := to_window * start_bounds.position
+	var left := to_window * canvas.part_bounds(&"restart_icon").get_center()
+	var right := to_window * canvas.part_bounds(&"select_icon").get_center()
+	var original := screen.part_rect(&"restart_icon").get_center()
+	var gap := screen.part_rect(&"select_icon").get_center() - original
+	editor._save()
+	for part: StringName in [&"restart_icon", &"stats_rule"]:
+		pick(inspector.parts, screen.PART_NAMES.keys().find(part) + 1)
+		var entry := inspector.size_spin.get_line_edit()
+		var prior := inspector.size_spin.value
+		entry.grab_focus()
+		entry.text = str(int(prior + 12))
+		entry.text_changed.emit(entry.text)
+		await result_key(KEY_ESCAPE)
+		check(inspector.size_spin.value == prior and screen.part_size(part) == prior and not editor.unsaved,
+				"Escape discards the unfinished size edit on " + str(part))
+	var badge := screen.PART_NAMES.keys().find(&"achievement") + 1
+	pick(inspector.parts, badge)
+	inspector.size_spin.value += 1.0
+	await result_key(KEY_RIGHT)
+	editor._save()
+	var bounds := screen.part_rect(&"achievement")
+	pick(editor.result_variant, RhythmSession.Achievement.NONE)
+	check(canvas.selected_parts.is_empty() and inspector.parts.is_item_disabled(badge)
+			and not screen.part_rect(&"achievement").has_area() and not editor.unsaved,
+			"Ordinary results remove the hidden achievement from picking without editing its saved layout")
+	pick(editor.result_variant, RhythmSession.Achievement.ALL_PERFECT)
+	check(not inspector.parts.is_item_disabled(badge) and screen.achievement_label.text == "ALL PERFECT"
+			and screen.part_rect(&"achievement").is_equal_approx(bounds) and not editor.unsaved,
+			"All Perfect restores the editable achievement at its saved position and size")
+	pick(editor.result_variant, RhythmSession.Achievement.FULL_COMBO)
+	check(screen.achievement_label.text == "FULL COMBO" and screen.part_rect(&"achievement").is_equal_approx(bounds)
+			and not editor.unsaved, "Switching preview awards preserves placement without dirtying the layout")
+	pick(inspector.parts, badge)
+	inspector.reset.pressed.emit()
+	editor._save()
+	await mouse_event_at(start, true)
+	await mouse_event_at(finish, true, true)
+	await mouse_event_at(finish, false)
+	check(canvas.selected_parts.size() == 2 and canvas.selected_parts.has(&"restart_icon")
+			and canvas.selected_parts.has(&"select_icon") and not inspector.size_row.visible and not editor.unsaved,
+			"Dragging up and left across both result icons selects them without their captions")
+	await mouse_event_at(left, true, false, false, true)
+	await mouse_event_at(left, false)
+	check(canvas.selected_parts == [&"select_icon"] and inspector.size_row.visible,
+			"Ctrl-click removes just one element and restores individual size controls")
+	await mouse_event_at(left, true, false, false, true)
+	await mouse_event_at(left, false)
+	await mouse_event_at(right, true)
+	await mouse_event_at(right + Vector2(300, 15), true, true)
+	check(is_equal_approx(screen.part_rect(&"select_icon").end.x, screen.PORTRAIT.x)
+			and (screen.part_rect(&"select_icon").get_center() - screen.part_rect(&"restart_icon").get_center()).is_equal_approx(gap),
+			"Moving a group to the edge preserves spacing instead of stacking selected items")
+	await result_key(KEY_ESCAPE)
+	await mouse_event_at(right, false)
+	check(editor.layout.result_offsets.is_empty(), "Escape restores the whole group during a drag")
+	await mouse_event_at(left, true)
+	await mouse_event_at(left + Vector2(2, -18), true, true, true)
+	await mouse_event_at(left + Vector2(2, -18), false)
+	await result_key(KEY_RIGHT, true)
+	var delta := screen.part_rect(&"restart_icon").get_center() - original
+	check(delta.x == 10 and delta.y < 0 and editor.layout.result_offsets.size() == 2
+			and screen.part_rect(&"select_icon").get_center().is_equal_approx(original + gap + delta),
+			"Shift-drag constrains both icons and Shift-arrow nudges them by ten pixels")
+	editor._save()
+	var saved := GuiLayout.read(editor.layout_path)
+	check(saved.result_offsets == editor.layout.result_offsets and not editor.unsaved, "A group move saves every member")
+	inspector.reset.pressed.emit()
+	check(editor.layout.result_offsets.is_empty(), "Reset restores all selected elements")
+	await result_key(KEY_A, false, true)
+	check(canvas.selected_parts.size() == screen.PART_NAMES.size(), "Select all includes the result separators")
+	await mouse_event_at(start, true)
+	await mouse_event_at(start, false)
+	check(canvas.selected_parts.is_empty() and not inspector.details.visible, "Clicking empty space clears the group")
+	var rank := screen.part_rect(&"rank").get_center()
+	var award := screen.part_rect(&"achievement").get_center()
+	pick(editor.result_variant, RhythmSession.Achievement.NONE)
+	var center := to_window * canvas.part_bounds(&"rank").get_center()
+	await mouse_event_at(center, true)
+	await mouse_event_at(center, false)
+	await result_key(KEY_A, false, true)
+	check(canvas.selected_parts.size() == screen.PART_NAMES.size() and not canvas.part_bounds(&"achievement").has_area(),
+			"Select all includes the hidden award without putting a box over empty space")
+	await mouse_event_at(center, true)
+	await mouse_event_at(center + Vector2(0, 27), true, true)
+	await mouse_event_at(center + Vector2(0, 27), false)
+	pick(editor.result_variant, RhythmSession.Achievement.ALL_PERFECT)
+	var movement := screen.part_rect(&"rank").get_center() - rank
+	check(movement.y > 0 and (screen.part_rect(&"achievement").get_center() - award).is_equal_approx(movement),
+			"Moving the entire ordinary layout preserves the gap between the rank and a later achievement")
+	pick(editor.result_variant, RhythmSession.Achievement.NONE)
+	var moved_left := to_window * canvas.part_bounds(&"restart_icon").get_center()
+	await mouse_event_at(moved_left, true, false, false, true)
+	await mouse_event_at(moved_left, false)
+	check(not canvas.selected_parts.has(&"achievement"), "A partial selection never includes an invisible award")
+	await result_key(KEY_A, false, true)
+	inspector.reset.pressed.emit()
+	check(editor.layout.result_offsets.is_empty(), "Resetting the entire ordinary layout also restores the award")
+	await result_key(KEY_ESCAPE)
+	pick(editor.result_variant, RhythmSession.Achievement.FULL_COMBO)
 
 
 func check_nameplates(menu: FrontMenu, points: float, tracking: float, weight: int, zoom_percent: int = 8) -> void:

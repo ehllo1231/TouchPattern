@@ -6,6 +6,7 @@ var screen: ResultScreen
 
 func _init() -> void:
 	lock_shift_drag = true
+	multi_select = true
 
 
 func _parts() -> Array:
@@ -20,27 +21,44 @@ func part_bounds(part: StringName) -> Rect2:
 	return _design_transform() * screen.part_rect(part)
 
 
-func _selected_offset() -> Vector2:
-	return layout.result_offsets.get(selected, Vector2.ZERO)
+func _set_selection(next: Array[StringName]) -> void:
+	super._set_selection(_include_hidden_award(next))
 
 
-func _clamp_offset(offset: Vector2) -> Vector2:
-	return screen.clamp_part_offset(selected, offset)
+func _include_hidden_award(parts: Array[StringName]) -> Array[StringName]:
+	if not screen.part_rect(&"achievement").has_area():
+		# A hidden award belongs to a whole layout, never a partial marquee.
+		parts.erase(&"achievement")
+		if parts.size() == ResultScreen.PART_NAMES.size() - 1:
+			parts.append(&"achievement")
+	return parts
 
 
-func _move_part(requested: Vector2) -> void:
-	var offset := _clamp_offset(requested)
-	if offset.is_equal_approx(_selected_offset()):
-		return
+func prune_selection() -> void:
+	end_drag()
+	_hovered = &""
+	selected_parts = _include_hidden_award(selected_parts)
+	selection_changed.emit()
+	queue_redraw()
+
+
+func _part_offset(part: StringName) -> Vector2:
+	return layout.result_offsets.get(part, Vector2.ZERO)
+
+
+func _clamp_offset(part: StringName, offset: Vector2) -> Vector2:
+	return screen.clamp_part_offset(part, offset)
+
+
+func _set_offset(part: StringName, offset: Vector2) -> void:
 	if offset.is_zero_approx():
-		layout.result_offsets.erase(selected)
+		layout.result_offsets.erase(part)
 	else:
-		layout.result_offsets[selected] = offset
-	refresh()
+		layout.result_offsets[part] = offset
 
 
 func resize_selected(pixels: float) -> void:
-	if selected.is_empty():
+	if selected_parts.size() != 1:
 		return
 	if is_equal_approx(pixels, screen.default_part_size(selected)):
 		layout.result_sizes.erase(selected)
@@ -50,10 +68,11 @@ func resize_selected(pixels: float) -> void:
 
 
 func reset_selected() -> void:
-	layout.result_sizes.erase(selected)
-	layout.result_offsets.erase(selected)
-	if selected == &"rank":
-		layout.result_rank_reflection = true
+	for part in selected_parts:
+		layout.result_sizes.erase(part)
+		layout.result_offsets.erase(part)
+		if part == &"rank":
+			layout.result_rank_reflection = true
 	refresh()
 
 
