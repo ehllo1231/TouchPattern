@@ -529,7 +529,7 @@ func _recent_chart_path() -> String:
 	var settings := ConfigFile.new()
 	if settings.load(preferences_path) != OK:
 		return ""
-	return str(settings.get_value("chart_maker", "recent_chart_path", ""))
+	return SongLibrary.restored_chart_path(str(settings.get_value("chart_maker", "recent_chart_path", "")))
 
 
 func _remember_chart(path: String) -> void:

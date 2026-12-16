@@ -19,6 +19,7 @@ func _capture() -> void:
 	if phase_index >= 0 and phase_index + 1 < args.size():
 		phase = args[phase_index + 1]
 	var app: Node = load("res://scenes/app.tscn").instantiate()
+	app.selection_path = ""
 	app.skip_frontend = phase not in ["title", "songs", "charts"]
 	root.add_child(app)
 	for frame in range(12):
@@ -29,8 +30,9 @@ func _capture() -> void:
 		if phase == "charts":
 			for index in range(front.tracks.size()):
 				if front.tracks[index].charts.size() > 1:
-					front.dial.select_chart(index, 1, false)
+					front.dial.step_chart(1, index)
 					front._request_cover(index, false)
+					await create_timer(front.dial.COLOR_FADE_SECONDS).timeout
 					break
 	if app.get_child(0) is PlayerView and phase != "ready":
 		var player := app.get_child(0) as PlayerView

@@ -3,7 +3,7 @@
 	"audio": "Electric Dreams.mp3",
 	"bpm": 117.97,
 	"difficulty": "easy",
-	"difficulty_level": 3,
+	"difficulty_level": 3.0,
 	"format_version": 1.0,
 	"grid": {
 		"columns": 2.0,
@@ -15,16 +15,12 @@
 			"length_beats": 4.0,
 			"notes": [
 				{
-					"beat": 0.0,
+					"beat": 1.0,
 					"cell": 0.0
 				},
 				{
-					"beat": 1.0,
-					"cell": 1.0
-				},
-				{
 					"beat": 3.0,
-					"cell": 1.0
+					"cell": 0.0
 				}
 			],
 			"response_beat": 4.0,
@@ -34,11 +30,11 @@
 			"length_beats": 4.0,
 			"notes": [
 				{
-					"beat": 0.0,
+					"beat": 1.0,
 					"cell": 0.0
 				},
 				{
-					"beat": 3.0,
+					"beat": 2.0,
 					"cell": 1.0
 				}
 			],
@@ -50,19 +46,15 @@
 			"notes": [
 				{
 					"beat": 0.0,
-					"cell": 2.0
+					"cell": 0.0
 				},
 				{
 					"beat": 1.0,
-					"cell": 0.0
-				},
-				{
-					"beat": 2.0,
-					"cell": 2.0
+					"cell": 1.0
 				},
 				{
 					"beat": 3.0,
-					"cell": 0.0
+					"cell": 3.0
 				}
 			],
 			"response_beat": 20.0,
@@ -73,30 +65,7 @@
 			"notes": [
 				{
 					"beat": 0.0,
-					"cell": 3.0
-				},
-				{
-					"beat": 1.0,
-					"cell": 1.0
-				},
-				{
-					"beat": 2.0,
-					"cell": 3.0
-				},
-				{
-					"beat": 3.0,
-					"cell": 1.0
-				}
-			],
-			"response_beat": 28.0,
-			"show_beat": 24.0
-		},
-		{
-			"length_beats": 4.0,
-			"notes": [
-				{
-					"beat": 0.0,
-					"cell": 2.0
+					"cell": 0.0
 				},
 				{
 					"beat": 1.0,
@@ -108,7 +77,26 @@
 				},
 				{
 					"beat": 2.0,
+					"cell": 2.0
+				},
+				{
+					"beat": 3.0,
+					"cell": 3.0
+				}
+			],
+			"response_beat": 28.0,
+			"show_beat": 24.0
+		},
+		{
+			"length_beats": 4.0,
+			"notes": [
+				{
+					"beat": 1.0,
 					"cell": 0.0
+				},
+				{
+					"beat": 3.0,
+					"cell": 3.0
 				}
 			],
 			"response_beat": 36.0,
@@ -119,15 +107,15 @@
 			"notes": [
 				{
 					"beat": 0.0,
-					"cell": 2.0
-				},
-				{
-					"beat": 1.0,
-					"cell": 0.0
+					"cell": 3.0
 				},
 				{
 					"beat": 2.0,
 					"cell": 3.0
+				},
+				{
+					"beat": 2.5,
+					"cell": 2.0
 				},
 				{
 					"beat": 3.0,
@@ -145,20 +133,12 @@
 					"cell": 0.0
 				},
 				{
-					"beat": 1.0,
-					"cell": 1.0
-				},
-				{
 					"beat": 2.0,
-					"cell": 0.0
-				},
-				{
-					"beat": 2.5,
-					"cell": 1.0
+					"cell": 2.0
 				},
 				{
 					"beat": 3.0,
-					"cell": 0.0
+					"cell": 3.0
 				}
 			],
 			"response_beat": 52.0,
@@ -168,16 +148,16 @@
 			"length_beats": 4.0,
 			"notes": [
 				{
-					"beat": 0.0,
-					"cell": 2.0
-				},
-				{
 					"beat": 1.0,
-					"cell": 3.0
+					"cell": 1.0
 				},
 				{
 					"beat": 2.0,
-					"cell": 2.0
+					"cell": 0.0
+				},
+				{
+					"beat": 3.0,
+					"cell": 1.0
 				}
 			],
 			"response_beat": 60.0,
@@ -192,19 +172,19 @@
 				},
 				{
 					"beat": 1.0,
-					"cell": 1.0
+					"cell": 2.0
 				},
 				{
 					"beat": 2.0,
-					"cell": 0.0
-				},
-				{
-					"beat": 2.5,
 					"cell": 1.0
 				},
 				{
+					"beat": 2.5,
+					"cell": 3.0
+				},
+				{
 					"beat": 3.0,
-					"cell": 0.0
+					"cell": 1.0
 				}
 			],
 			"response_beat": 68.0,
@@ -213,10 +193,6 @@
 		{
 			"length_beats": 4.0,
 			"notes": [
-				{
-					"beat": 0.0,
-					"cell": 3.0
-				},
 				{
 					"beat": 1.0,
 					"cell": 1.0
@@ -237,16 +213,12 @@
 					"cell": 0.0
 				},
 				{
-					"beat": 0.5,
-					"cell": 1.0
-				},
-				{
 					"beat": 1.0,
 					"cell": 0.0
 				},
 				{
 					"beat": 3.0,
-					"cell": 1.0
+					"cell": 3.0
 				}
 			],
 			"response_beat": 84.0,
@@ -279,12 +251,8 @@
 					"cell": 0.0
 				},
 				{
-					"beat": 2.0,
-					"cell": 2.0
-				},
-				{
 					"beat": 3.0,
-					"cell": 0.0
+					"cell": 3.0
 				}
 			],
 			"response_beat": 100.0,
@@ -306,7 +274,7 @@
 					"cell": 3.0
 				},
 				{
-					"beat": 2.0,
+					"beat": 3.0,
 					"cell": 1.0
 				}
 			],
@@ -316,14 +284,6 @@
 		{
 			"length_beats": 4.0,
 			"notes": [
-				{
-					"beat": 0.0,
-					"cell": 2.0
-				},
-				{
-					"beat": 0.5,
-					"cell": 3.0
-				},
 				{
 					"beat": 1.0,
 					"cell": 2.0
@@ -341,19 +301,19 @@
 			"notes": [
 				{
 					"beat": 0.0,
-					"cell": 2.0
-				},
-				{
-					"beat": 1.0,
 					"cell": 0.0
 				},
 				{
+					"beat": 1.0,
+					"cell": 1.0
+				},
+				{
 					"beat": 2.0,
-					"cell": 3.0
+					"cell": 2.0
 				},
 				{
 					"beat": 3.0,
-					"cell": 1.0
+					"cell": 3.0
 				}
 			],
 			"response_beat": 124.0,
@@ -363,20 +323,12 @@
 			"length_beats": 4.0,
 			"notes": [
 				{
-					"beat": 0.0,
-					"cell": 0.0
-				},
-				{
-					"beat": 0.5,
-					"cell": 1.0
-				},
-				{
 					"beat": 1.0,
 					"cell": 0.0
 				},
 				{
 					"beat": 2.0,
-					"cell": 1.0
+					"cell": 2.0
 				},
 				{
 					"beat": 3.0,
@@ -390,20 +342,12 @@
 			"length_beats": 4.0,
 			"notes": [
 				{
-					"beat": 0.0,
-					"cell": 2.0
-				},
-				{
 					"beat": 1.0,
 					"cell": 3.0
 				},
 				{
-					"beat": 2.0,
-					"cell": 2.0
-				},
-				{
 					"beat": 3.0,
-					"cell": 3.0
+					"cell": 2.0
 				}
 			],
 			"response_beat": 140.0,
@@ -414,23 +358,23 @@
 			"notes": [
 				{
 					"beat": 0.0,
-					"cell": 0.0
-				},
-				{
-					"beat": 0.5,
-					"cell": 1.0
+					"cell": 2.0
 				},
 				{
 					"beat": 1.0,
-					"cell": 0.0
+					"cell": 2.0
 				},
 				{
 					"beat": 2.0,
-					"cell": 1.0
+					"cell": 0.0
 				},
 				{
 					"beat": 3.0,
-					"cell": 0.0
+					"cell": 2.0
+				},
+				{
+					"beat": 3.5,
+					"cell": 3.0
 				}
 			],
 			"response_beat": 148.0,
@@ -440,20 +384,16 @@
 			"length_beats": 4.0,
 			"notes": [
 				{
-					"beat": 0.0,
-					"cell": 2.0
-				},
-				{
 					"beat": 1.0,
 					"cell": 0.0
 				},
 				{
 					"beat": 2.0,
-					"cell": 3.0
+					"cell": 1.0
 				},
 				{
 					"beat": 3.0,
-					"cell": 1.0
+					"cell": 2.0
 				}
 			],
 			"response_beat": 156.0,
@@ -463,16 +403,8 @@
 			"length_beats": 4.0,
 			"notes": [
 				{
-					"beat": 0.0,
-					"cell": 0.0
-				},
-				{
 					"beat": 1.0,
 					"cell": 1.0
-				},
-				{
-					"beat": 2.0,
-					"cell": 0.0
 				}
 			],
 			"response_beat": 164.0,
@@ -482,7 +414,7 @@
 			"length_beats": 4.0,
 			"notes": [
 				{
-					"beat": 0.0,
+					"beat": 3.0,
 					"cell": 0.0
 				}
 			],
@@ -494,7 +426,7 @@
 			"notes": [
 				{
 					"beat": 0.0,
-					"cell": 2.0
+					"cell": 0.0
 				},
 				{
 					"beat": 1.0,
@@ -506,7 +438,11 @@
 				},
 				{
 					"beat": 2.0,
-					"cell": 0.0
+					"cell": 2.0
+				},
+				{
+					"beat": 3.0,
+					"cell": 3.0
 				}
 			],
 			"response_beat": 180.0,
@@ -516,19 +452,11 @@
 			"length_beats": 4.0,
 			"notes": [
 				{
-					"beat": 0.0,
+					"beat": 1.0,
 					"cell": 3.0
 				},
 				{
-					"beat": 1.0,
-					"cell": 1.0
-				},
-				{
-					"beat": 1.5,
-					"cell": 0.0
-				},
-				{
-					"beat": 2.0,
+					"beat": 3.0,
 					"cell": 1.0
 				}
 			],
@@ -585,12 +513,8 @@
 			"length_beats": 4.0,
 			"notes": [
 				{
-					"beat": 0.0,
+					"beat": 1.0,
 					"cell": 2.0
-				},
-				{
-					"beat": 2.0,
-					"cell": 3.0
 				}
 			],
 			"response_beat": 212.0,
@@ -623,24 +547,12 @@
 			"length_beats": 4.0,
 			"notes": [
 				{
-					"beat": 0.0,
-					"cell": 0.0
-				},
-				{
 					"beat": 1.0,
-					"cell": 1.0
+					"cell": 2.0
 				},
 				{
 					"beat": 2.0,
-					"cell": 0.0
-				},
-				{
-					"beat": 2.5,
-					"cell": 1.0
-				},
-				{
-					"beat": 3.0,
-					"cell": 0.0
+					"cell": 3.0
 				}
 			],
 			"response_beat": 228.0,
@@ -658,10 +570,6 @@
 					"cell": 0.0
 				},
 				{
-					"beat": 2.0,
-					"cell": 3.0
-				},
-				{
 					"beat": 3.0,
 					"cell": 1.0
 				}
@@ -673,20 +581,12 @@
 			"length_beats": 4.0,
 			"notes": [
 				{
-					"beat": 0.0,
-					"cell": 0.0
-				},
-				{
-					"beat": 0.5,
-					"cell": 1.0
-				},
-				{
 					"beat": 1.0,
 					"cell": 0.0
 				},
 				{
 					"beat": 3.0,
-					"cell": 1.0
+					"cell": 0.0
 				}
 			],
 			"response_beat": 244.0,

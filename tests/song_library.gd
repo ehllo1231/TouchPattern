@@ -44,6 +44,26 @@ func find_song(songs: Array[Dictionary], name: String) -> Dictionary:
 	return {}
 
 
+func check_renamed_charts() -> void:
+	var records := fixture.path_join("old_records")
+	for previous: String in SongLibrary.RENAMED_CHARTS:
+		var path := SongLibrary.restored_chart_path(previous)
+		var title := path.get_base_dir().get_file()
+		var entry := SongLibrary.track(path)
+		check(entry.error.is_empty() and entry.title == title and entry.audio_path == path.get_base_dir().path_join(title + ".mp3"),
+				"The renamed chart and its MP3 load under the same title: " + path)
+		check(SongLibrary.restored_chart_path(ProjectSettings.globalize_path(previous)) == ProjectSettings.globalize_path(path),
+				"The chart maker can reopen the previous absolute path: " + path)
+		var old_record := records.path_join(previous.sha256_text() + ".cfg")
+		write(old_record, "[play]\nrecord={\"score\":12345}\n")
+		check(FrontMenu.BestRecords.read_record(path, records).get("score") == 12345,
+				"An existing score follows its renamed difficulty: " + path)
+		write(records.path_join(path.sha256_text() + ".cfg"), "[play]\nrecord={\"score\":23456}\n")
+		check(FrontMenu.BestRecords.read_record(path, records).get("score") == 23456,
+				"A newer score takes precedence over the previous record: " + path)
+	remove_tree(records)
+
+
 func tap_dial(dial: Control, local_point: Vector2) -> void:
 	var point := dial.get_global_transform_with_canvas() * local_point
 	for pressed in [true, false]:
@@ -81,6 +101,52 @@ func check_difficulty_fade(front: FrontMenu, song: int) -> void:
 	dial._color_change.custom_step(0.60)
 	check(dial._starlight.color.is_equal_approx(GameGrid.TEAL) and dial._starlight.get_rect() == star_rect, "The star reaches teal in 600 ms with its original bounds")
 	check(front.library_header.color.is_equal_approx(GameGrid.TEAL) and front.song_rule.color.is_equal_approx(GameGrid.TEAL), "Reversing the fade returns the header and title rule to teal")
+
+
+func check_shared_difficulty() -> void:
+	var dial := preload("res://scripts/ui/song_dial.gd").new()
+	root.add_child(dial)
+	dial.size = Vector2(525, 350)
+	var easy := {"difficulty": "easy", "difficulty_level": 2}
+	var normal := {"difficulty": "normal", "difficulty_level": 5}
+	var hard := {"difficulty": "hard", "difficulty_level": 8}
+	var tracks := [
+		{"charts": [easy, hard, normal]},
+		{"charts": [easy, normal, {"difficulty": "hard", "error": "missing audio"}]},
+		{"charts": [easy]},
+		{"charts": [easy, {"difficulty": "ex-hard"}, hard]},
+		{"charts": [easy, {"difficulty": "normal", "difficulty_level": 6}, hard]},
+		{"charts": [{"error": "broken"}]},
+		{"charts": [{}, {}]},
+	]
+	dial.set_titles(["Main", "Limited", "Single", "Gap", "Offscreen", "Broken", "Legacy"], tracks)
+	check(not dial.diamond_rect(4).has_area(), "The offscreen song starts outside the five visible slots")
+	dial.step_chart(1)
+	check(dial.chart_index(0) == 2 and dial.chart_index(1) == 1 and dial.chart_index(4) == 1,
+			"Normal is selected immediately across different file orders and levels, even offscreen")
+	check(dial.chart_index(2) == 0 and dial.chart_index(3) == 1,
+			"A missing tier falls back to the hardest playable chart, including a gap below Ex-hard")
+	check(dial.chart_index(5) == -1 and dial.chart_index(6) == 0, "Unavailable and untiered songs keep their selections")
+	check(dial._diamond_color(1) == GameGrid.TEAL, "A new number starts in the previous color")
+	dial._diamond_change.custom_step(0.30)
+	var middle := GameGrid.TEAL.lerp(GameGrid.VIOLET, 0.5)
+	check(dial._diamond_color(1).is_equal_approx(middle) and dial._diamond_color(2) == GameGrid.TEAL
+			and dial._diamond_color(3).is_equal_approx(GameGrid.TEAL.lerp(AppStyle.RED, 0.5)),
+			"Every diamond interpolates toward its own playable tier at 300 ms")
+	dial.step_chart(-1)
+	check(dial.chart_index(1) == 0 and dial._diamond_color(1).is_equal_approx(middle),
+			"Reversing changes the neighbor's level without jumping its color")
+	dial._diamond_change.custom_step(0.60)
+	check(dial._diamond_color(1) == GameGrid.TEAL, "The reversed fade completes in 600 ms")
+	dial.step_chart(-1)
+	dial.select_index(2)
+	dial.step_chart(1)
+	dial._diamond_change.custom_step(0.60)
+	check(dial.chart_index(1) == 1 and dial._diamond_color(1) == GameGrid.VIOLET,
+			"A broken Hard chart cannot displace the highest playable Normal")
+	check(dial.chart_index(4) == 2 and dial._diamond_color(4) == GuiLayout.TWO_BEAT_LIGHT,
+			"Moving to and tapping a single-chart song does not override Hard on other songs")
+	dial.queue_free()
 
 
 func header_top_center(front: FrontMenu) -> Vector2:
@@ -134,7 +200,9 @@ func remove_tree(directory: String) -> void:
 
 
 func _run() -> void:
+	check_shared_difficulty()
 	check(SongLibrary.tracks(fixture).is_empty(), "A missing Songs folder produces an empty list")
+	check_renamed_charts()
 	var standard_path := add_chart("Shared", "Shared.json")
 	var hard_path := add_chart("Shared", "Shared(hard).json", false, 113.125, 7)
 	add_chart("Other", "Other.JSON")

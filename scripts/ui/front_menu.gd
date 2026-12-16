@@ -66,6 +66,7 @@ var _sky_intro: Tween
 var _sky_intro_seconds := 9.0
 var start_in_library := false
 var return_chart_path := ""
+var return_difficulty := Difficulty.EASY
 var selected_track := -1
 var selected_chart := -1
 var _settled_song := -1
@@ -73,6 +74,7 @@ var _preview_dwell := Timer.new()
 var _switching := false
 var _transition: Tween
 var _cover_fade: Tween
+var _cover_dwell := Timer.new()
 var _next_cover_path := ""
 var _cover_path := ""
 
@@ -221,7 +223,7 @@ func _build_library() -> void:
 				if charts[chart].path == return_chart_path and str(charts[chart].error).is_empty():
 					restore_chart = chart
 					break
-	dial.set_titles(titles, tracks)
+	dial.set_titles(titles, tracks, return_difficulty)
 	if restore_chart >= 0:
 		dial.select_chart(restore_index, restore_chart, false)
 	elif not titles.is_empty():
@@ -309,6 +311,11 @@ func _size_rank() -> void:
 
 
 func _build_cover_layer() -> void:
+	# A finger resting on the dial can hold a new selection without a settled signal.
+	_cover_dwell.one_shot = true
+	_cover_dwell.wait_time = 0.2
+	_cover_dwell.timeout.connect(func() -> void: _request_cover(dial.selected))
+	add_child(_cover_dwell)
 	cover_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(cover_layer)
 	cover_layer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -327,6 +334,8 @@ func _build_cover_layer() -> void:
 func _show_song_details(index: int, changed_chart: int = -1) -> void:
 	if _settled_song >= 0 and index != _settled_song:
 		_stop_song_preview()
+	if screen == "songs" and not _switching and index != selected_track:
+		_cover_dwell.start()
 	selected_track = index
 	selected_chart = dial.chart_index(index)
 	best_record.visible = selected_chart >= 0
@@ -376,6 +385,7 @@ func _show_record(chart: Dictionary) -> void:
 
 func _on_dial_settled(index: int) -> void:
 	if screen == "songs" and not _switching:
+		_cover_dwell.stop()
 		_request_cover(index)
 		_wait_for_preview(index)
 
@@ -600,7 +610,7 @@ func _layout_ui() -> void:
 	stage.scale = Vector2.ONE * factor
 	stage.position = (size - DESIGN_SIZE * factor) * 0.5
 	var pixel_scale := _stage_pixel_scale()
-	dial.set_title_pixel_scale(pixel_scale)
+	dial.set_text_pixel_scale(pixel_scale)
 	if (pixel_scale < 0.8) != _compact_info_type:
 		_set_info_type(pixel_scale < 0.8)
 	_layout_library_header()
@@ -671,6 +681,7 @@ func _switch_screen(target: String, animated: bool) -> void:
 	if screen == "title":
 		title_music.stop()
 	else:
+		_cover_dwell.stop()
 		_stop_song_preview()
 	title_touch.disabled = true
 	dial.mouse_filter = Control.MOUSE_FILTER_IGNORE

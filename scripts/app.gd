@@ -1,9 +1,15 @@
 extends Control
 
+const Difficulty = preload("res://scripts/ui/chart_difficulty.gd")
+
 # Diagnostics and explicit chart launches can still enter the player directly.
 var skip_frontend := false
+var selection_path := "user://song_selection.cfg"
 var current_view: Control
 var _last_chart_path := ""
+var _preferred_difficulty := Difficulty.EASY
+var _selection_timer: Timer
+var _selection_pending := false
 
 
 func _ready() -> void:
@@ -44,7 +50,61 @@ func _ready() -> void:
 		DisplayServer.window_set_title("RINNER")
 		_replace_view(player)
 	else:
+		if not selection_path.is_empty():
+			_setup_selection()
 		_show_front()
+
+
+func _setup_selection() -> void:
+	var saved := ConfigFile.new()
+	if saved.load(selection_path) == OK:
+		var tier := Difficulty.IDS.find(str(saved.get_value("selection", "difficulty", "")))
+		if tier >= 0:
+			_preferred_difficulty = tier
+			_last_chart_path = str(saved.get_value("selection", "chart_path", ""))
+	# Coalesce rapid taps and songs passed during a swipe.
+	_selection_timer = Timer.new()
+	_selection_timer.one_shot = true
+	_selection_timer.wait_time = 0.25
+	_selection_timer.timeout.connect(_save_selection)
+	add_child(_selection_timer, false, Node.INTERNAL_MODE_BACK)
+
+
+func _remember_selection() -> void:
+	var front := current_view as FrontMenu
+	if not front.dial.is_visible_in_tree():
+		return
+	var song := front.dial.selected
+	var chart := front.dial.chart_index(song)
+	if chart < 0:
+		return
+	var path: String = front.tracks[song].charts[chart].path
+	if path == _last_chart_path and front.dial.preferred_difficulty == _preferred_difficulty:
+		return
+	# The visible chart may be a fallback for a higher tier on the other songs.
+	_last_chart_path = path
+	_preferred_difficulty = front.dial.preferred_difficulty
+	_selection_pending = true
+	_selection_timer.start()
+
+
+func _save_selection() -> void:
+	if not _selection_pending:
+		return
+	var saved := ConfigFile.new()
+	saved.set_value("selection", "chart_path", _last_chart_path)
+	saved.set_value("selection", "difficulty", Difficulty.IDS[_preferred_difficulty])
+	var error := saved.save(selection_path + ".tmp")
+	if error == OK:
+		error = DirAccess.rename_absolute(selection_path + ".tmp", selection_path)
+	if error == OK:
+		_selection_pending = false
+	else:
+		push_warning("마지막 선곡 저장 실패: " + error_string(error))
+
+
+func _exit_tree() -> void:
+	_save_selection()
 
 
 func _return_to_library(tap_position: Vector2) -> void:
@@ -57,13 +117,21 @@ func _show_front(songs: bool = false) -> void:
 	DisplayServer.window_set_title("RINNER")
 	var front := FrontMenu.new()
 	front.start_in_library = songs
-	front.return_chart_path = _last_chart_path
+	front.return_chart_path = SongLibrary.restored_chart_path(_last_chart_path)
+	front.return_difficulty = _preferred_difficulty
 	front.play_requested.connect(_play_song)
 	_replace_view(front)
+	if _selection_timer:
+		front.dial.visibility_changed.connect(_remember_selection)
+		front.dial.selection_changed.connect(_remember_selection.unbind(1))
+		front.dial.chart_changed.connect(_remember_selection.unbind(2))
 
 
 func _play_song(path: String) -> void:
+	_save_selection()
 	_last_chart_path = path
+	if current_view is FrontMenu:
+		_preferred_difficulty = current_view.dial.preferred_difficulty
 	var player := PlayerView.new()
 	player.initial_path = path
 	player.autoplay = true
@@ -86,6 +154,8 @@ func _replace_view(view: Control) -> void:
 
 
 func _notification(what: int) -> void:
+	if what in [NOTIFICATION_APPLICATION_PAUSED, NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_WM_CLOSE_REQUEST]:
+		_save_selection()
 	if what != NOTIFICATION_WM_GO_BACK_REQUEST:
 		return
 	if current_view is PlayerView:

@@ -37,7 +37,7 @@
 		}
 	],
 	"difficulty": "normal",
-	"difficulty_level": 4.0,
+	"difficulty_level": 5,
 	"effects": [
 		{
 			"brightness_max": 18.0,

@@ -9,6 +9,25 @@ const PREVIEW_LEAD_IN := 1.0
 const HIGHLIGHT_LENGTH := 20.0
 const PREVIEW_LENGTH := PREVIEW_LEAD_IN + HIGHLIGHT_LENGTH
 
+# Recent selections and scores from earlier builds refer to the old chart paths.
+const RENAMED_CHARTS := {
+	"res://Songs/JAKDU/JAKDU (easy).json": "res://Songs/Frenzied Rite/Frenzied Rite (easy).json",
+	"res://Songs/JAKDU/JAKDU (normal).json": "res://Songs/Frenzied Rite/Frenzied Rite (normal).json",
+	"res://Songs/JAKDU/JAKDU.json": "res://Songs/Frenzied Rite/Frenzied Rite.json",
+	"res://Songs/Wanny's Castle/Wanny's Castle (easy).json": "res://Songs/Castle of Drazel/Castle of Drazel (easy).json",
+	"res://Songs/Wanny's Castle/Wanny's Castle (normal).json": "res://Songs/Castle of Drazel/Castle of Drazel (normal).json",
+}
+
+
+static func restored_chart_path(path: String) -> String:
+	if path.is_empty():
+		return path
+	var local := ProjectSettings.localize_path(path)
+	if not RENAMED_CHARTS.has(local):
+		return path
+	var renamed: String = RENAMED_CHARTS[local]
+	return renamed if path.begins_with("res://") else ProjectSettings.globalize_path(renamed)
+
 
 static func display_title(directory: String, chart_title: String, library_root: String = ROOT) -> String:
 	var folder := ProjectSettings.localize_path(directory).trim_suffix("/")

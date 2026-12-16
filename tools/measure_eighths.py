@@ -121,7 +121,7 @@ def measure(directory):
     bass = read(FIXTURES / "song_quarter_bass_us.json")
     malf = read(FIXTURES / "malf_quarter_attacks_us.json")
     dry_quarters = {
-        "JAKDU": read(FIXTURES / "pure_pulse_quarters_us.json"),
+        "Frenzied Rite": read(FIXTURES / "pure_pulse_quarters_us.json"),
         "MAL-F": malf["body"] + malf["outro"],
     }
     # tools/generate_sample.py schedules 68 pairs of hats before the tail.

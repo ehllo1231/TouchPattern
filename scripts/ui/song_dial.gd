@@ -35,13 +35,18 @@ class LevelText:
 
 
 var selected := -1
+var preferred_difficulty := Difficulty.EASY
 var preview_level := 0:
 	set(value):
 		preview_level = value
 		queue_redraw()
 var _titles := PackedStringArray()
 var _charts: Array[Array] = []
+var _chart_order: Array[Array] = []
 var _selected_charts := PackedInt32Array()
+var _diamond_from := PackedColorArray()
+var _diamond_mix := 1.0
+var _diamond_change: Tween
 var _panels: Array[ColorRect] = []
 var _labels: Array[Label] = []
 var _level_font := AppStyle.display_font(370)
@@ -53,7 +58,7 @@ var _title_font_size := 18
 var _focused_title_scale := 1.0 + GuiLayout.DEFAULT_DIAL_TITLE_ZOOM_PERCENT / 100.0
 var _title_font := AppStyle.game_font(_title_weight, 1)
 var _title_font_file := _title_font.base_font.duplicate() as FontFile
-var _title_pixel_scale := 1.0
+var _text_pixel_scale := 1.0
 var _starlight := ColorRect.new()
 var _arc_material := ShaderMaterial.new()
 var _accent_color := NEUTRAL
@@ -83,7 +88,7 @@ func _init() -> void:
 	digits.oversampling = 1.0
 	_level_font.base_font = digits
 	_title_font.base_font = _title_font_file
-	set_title_pixel_scale(_title_pixel_scale)
+	set_text_pixel_scale(_text_pixel_scale)
 	_arc_material.shader = ARC_SHADER
 	_arc_material.set_shader_parameter("halo_radius", HALO_RADIUS)
 	_arc_material.set_shader_parameter("slot_angle", SLOT_ANGLE)
@@ -149,17 +154,18 @@ func apply_nameplate_layout(layout: GuiLayout) -> void:
 		_title_font_size = font_size
 		_title_font = AppStyle.game_font(_title_weight, spacing)
 		_title_font.base_font = _title_font_file
-		set_title_pixel_scale(_title_pixel_scale)
+		set_text_pixel_scale(_text_pixel_scale)
 		for label in _labels:
 			_style_title(label)
 	_refresh()
 
 
-func set_title_pixel_scale(pixel_scale: float) -> void:
-	_title_pixel_scale = pixel_scale
+func set_text_pixel_scale(pixel_scale: float) -> void:
+	_text_pixel_scale = pixel_scale
 	# Sample fine strokes at twice the display resolution. All five labels
 	# share this atlas as they move through fractional zoom levels.
 	_title_font_file.oversampling = maxf(1.0, ceilf(2.0 * pixel_scale)) / _title_units
+	queue_redraw()
 
 
 func _style_title(label: Label) -> void:
@@ -167,21 +173,36 @@ func _style_title(label: Label) -> void:
 	label.add_theme_font_size_override("font_size", _title_font_size)
 
 
-func set_titles(titles: PackedStringArray, tracks: Array = []) -> void:
+func set_titles(titles: PackedStringArray, tracks: Array = [], difficulty: int = Difficulty.EASY) -> void:
 	_stop_snap()
 	_pointer = NO_POINTER
 	_titles = titles.duplicate()
 	_charts.clear()
+	_chart_order.clear()
 	_selected_charts.clear()
+	preferred_difficulty = difficulty
+	if _diamond_change:
+		_diamond_change.kill()
+	_diamond_mix = 1.0
+	_diamond_from.resize(_titles.size())
 	for index in _titles.size():
 		var charts: Array = tracks[index].get("charts", []) if index < tracks.size() else []
 		_charts.append(charts)
-		var playable := -1
+		var playable: Array[int] = []
 		for chart in charts.size():
 			if str(charts[chart].get("error", "")).is_empty():
-				playable = chart
-				break
-		_selected_charts.append(playable)
+				playable.append(chart)
+		# Keep the folder's default and original indices for playback. Only cycling
+		# and matching use tier order, with file order breaking ties.
+		_selected_charts.append(-1 if playable.is_empty() else playable[0])
+		playable.sort_custom(func(a: int, b: int) -> bool:
+			var left := Difficulty.index_of(charts[a])
+			var right := Difficulty.index_of(charts[b])
+			return a < b if left == right else left < right
+		)
+		_chart_order.append(playable)
+		if preferred_difficulty >= 0:
+			_selected_charts[index] = _matching_chart(index, preferred_difficulty)
 	selected = 0 if not titles.is_empty() else -1
 	_destination = 0
 	_set_difficulty_color(false)
@@ -211,13 +232,27 @@ func chart_index(song_index: int) -> int:
 	return _selected_charts[song_index] if song_index >= 0 and song_index < _charts.size() else -1
 
 
+func _matching_chart(song: int, difficulty: int) -> int:
+	# Untiered songs keep their own selection. Otherwise the last playable
+	# tier is the hardest fallback, even if an intermediate tier is missing.
+	var fallback := chart_index(song)
+	for chart: int in _chart_order[song]:
+		var tier := Difficulty.index_of(_charts[song][chart])
+		if tier == difficulty:
+			return chart
+		if tier >= 0:
+			fallback = chart
+	return fallback
+
+
 func select_chart(song_index: int, chart: int, animated: bool = true) -> void:
 	if song_index < 0 or song_index >= _charts.size() or chart < 0 or chart >= _charts[song_index].size():
 		return
 	if not str(_charts[song_index][chart].get("error", "")).is_empty():
 		return
 	var changed := chart_index(song_index) != chart
-	_selected_charts[song_index] = chart
+	if changed:
+		_change_difficulty(song_index, chart, animated)
 	if selected != song_index or not is_equal_approx(_phase, _destination):
 		select_index(song_index, animated)
 	_set_difficulty_color(animated)
@@ -227,17 +262,36 @@ func select_chart(song_index: int, chart: int, animated: bool = true) -> void:
 		chart_changed.emit(song_index, chart)
 
 
+func _change_difficulty(song: int, chart: int, animated: bool) -> void:
+	var difficulty := Difficulty.index_of(_charts[song][chart])
+	if difficulty >= 0:
+		preferred_difficulty = difficulty
+	# Capture each song's current tint before switching its number. A second
+	# tap can arrive mid-fade, and the visible slots can move during the fade.
+	if _diamond_change:
+		_diamond_change.kill()
+	for index in _charts.size():
+		_diamond_from[index] = _diamond_color(index)
+		if index == song:
+			_selected_charts[index] = chart
+		elif difficulty >= 0:
+			_selected_charts[index] = _matching_chart(index, difficulty)
+	_diamond_mix = 1.0
+	if animated and is_visible_in_tree():
+		_diamond_mix = 0.0
+		_diamond_change = _color_tween()
+		_diamond_change.tween_method(_tint_diamonds, 0.0, 1.0, COLOR_FADE_SECONDS)
+
+
 func step_chart(direction: int, song: int = selected) -> void:
 	if song < 0 or song >= _charts.size() or direction == 0:
 		return
-	var charts := _charts[song]
-	var chart := chart_index(song)
-	for attempt in charts.size():
-		chart = posmod(chart + signi(direction), charts.size())
-		if str(charts[chart].get("error", "")).is_empty():
-			select_chart(song, chart)
-			return
-	select_index(song)
+	var order := _chart_order[song]
+	if order.is_empty():
+		select_index(song)
+		return
+	var next := posmod(order.find(chart_index(song)) + signi(direction), order.size())
+	select_chart(song, order[next])
 
 
 func _select_slot(slot: int, animated: bool) -> void:
@@ -359,6 +413,20 @@ func _chart_color(song: int, chart: int) -> Color:
 	return Difficulty.COLORS[color_index] if color_index < Difficulty.COLORS.size() else NEUTRAL
 
 
+func _color_tween() -> Tween:
+	return create_tween().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+
+
+func _diamond_color(song: int) -> Color:
+	var target := _chart_color(song, chart_index(song))
+	return _diamond_from[song].lerp(target, _diamond_mix) if _diamond_mix < 1.0 else target
+
+
+func _tint_diamonds(amount: float) -> void:
+	_diamond_mix = amount
+	queue_redraw()
+
+
 func _set_difficulty_color(animated: bool) -> void:
 	var next := _chart_color(selected, chart_index(selected))
 	if next == _target_color and (animated or _accent_color == next):
@@ -369,7 +437,7 @@ func _set_difficulty_color(animated: bool) -> void:
 	if not animated or not is_visible_in_tree():
 		_tint_dial(next)
 		return
-	_color_change = create_tween().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	_color_change = _color_tween()
 	_color_change.tween_method(_tint_dial, _accent_color, next, COLOR_FADE_SECONDS)
 
 
@@ -435,45 +503,46 @@ func _draw() -> void:
 		var chart := chart_index(song)
 		var distance := slot - _phase
 		var focus := _focus_weight(distance)
-		var opacity := _edge_opacity(distance) * lerpf(0.43, 1.0, focus)
 		var accent := Color("807c88")
 		var level: Variant = null
 		if chart >= 0:
 			level = preview_level if preview_level > 0 else _charts[song][chart].get("difficulty_level")
-			accent = _chart_color(song, chart).lerp(_accent_color, focus)
-		_draw_diamond(_chart_cell(_slot_rect(slot)), accent, focus if chart >= 0 else 0.0, level, opacity)
+			accent = _diamond_color(song).lerp(_accent_color, focus)
+		_draw_diamond(_chart_cell(_slot_rect(slot)), accent, focus if chart >= 0 else 0.0, level, _edge_opacity(distance))
 
 
-func _draw_diamond(cell: Rect2, accent: Color, focus: float, level: Variant, opacity: float) -> void:
+func _draw_diamond(cell: Rect2, accent: Color, focus: float, level: Variant, edge_opacity: float) -> void:
 	var at := cell.get_center()
 	var radius := minf(cell.size.x, cell.size.y) * lerpf(0.315, 0.445, focus)
+	var rim_opacity := edge_opacity * lerpf(0.43, 1.0, focus)
 	if focus > 0.0:
 		var glow_size := Vector2.ONE * radius * 3.7
-		draw_texture_rect(_halo, Rect2(at - glow_size * 0.5, glow_size), false, Color(accent, opacity * focus * 0.58))
+		draw_texture_rect(_halo, Rect2(at - glow_size * 0.5, glow_size), false, Color(accent, rim_opacity * focus * 0.58))
 	var points := PackedVector2Array([at + Vector2.UP * radius, at + Vector2.RIGHT * radius,
 		at + Vector2.DOWN * radius, at + Vector2.LEFT * radius, at + Vector2.UP * radius])
 	var base := Color("101522")
 	var fill := base.lerp(accent, focus)
-	var fill_alpha := opacity * lerpf(0.60, 1.0, focus)
+	# Keep the fine rim quiet, but shield the digits from bright cover details.
+	var fill_alpha := edge_opacity * lerpf(0.90, 1.0, focus)
 	draw_colored_polygon(points.slice(0, -1), Color(fill, fill_alpha))
-	draw_polyline(points, Color(accent, opacity), lerpf(1.0, 1.4, focus), true)
+	draw_polyline(points, Color(accent, rim_opacity), lerpf(1.0, 1.4, focus), true)
 	# Choose the more legible solid ink as the fill brightens. Blending the
 	# inks together would erase the level wherever the two colors cross.
 	var background := base.lerp(fill, fill_alpha)
+	var has_level := level != null and not str(level).strip_edges().is_empty()
+	var opacity := edge_opacity * lerpf(0.96, 1.0, focus) if has_level else rim_opacity
 	var light := accent.lerp(Color.WHITE, 0.28 * focus)
 	var dark := Color("171821")
 	var luminance := background.srgb_to_linear().get_luminance() + 0.05
 	var light_contrast := (background.lerp(light, opacity).srgb_to_linear().get_luminance() + 0.05) / luminance
 	var dark_contrast := luminance / (background.lerp(dark, opacity).srgb_to_linear().get_luminance() + 0.05)
 	var ink := Color(light if light_contrast > dark_contrast else dark, opacity)
-	if level == null or str(level).strip_edges().is_empty():
+	if not has_level:
 		var line_width := lerpf(1.4, 2.0, focus)
 		draw_line(at - Vector2(4, 0), at + Vector2(4, 0), ink, line_width, true)
 	else:
 		var number := str(level) if int(level) <= Difficulty.MAX_BADGE_LEVEL else "…"
-		# Preserve the fine strokes of the smaller, unselected digits.
-		ink.a *= lerpf(1.3, 1.0, focus)
-		_draw_level(number, at, radius, ink)
+		_draw_level(number, at, radius, ink, focus)
 
 
 func _measure_level(number: String) -> LevelText:
@@ -494,7 +563,7 @@ func _measure_level(number: String) -> LevelText:
 	return label
 
 
-func _draw_level(number: String, center: Vector2, radius: float, ink: Color) -> void:
+func _draw_level(number: String, center: Vector2, radius: float, ink: Color, focus: float) -> void:
 	if not _level_texts.has(number):
 		_level_texts[number] = _measure_level(number)
 	var label := _level_texts[number]
@@ -502,9 +571,11 @@ func _draw_level(number: String, center: Vector2, radius: float, ink: Color) -> 
 	var factor := minf(radius * 0.94 / LEVEL_FONT_SIZE, radius * 1.30 / size_px.x)
 	if number != "…":
 		# The corners of a centered rectangle reach the diamond at w + h = 2r.
-		# Keep the default fit, allowing extra zoom only where the edges have room.
 		var limit := maxf(factor, 1.84 * radius / (size_px.x + size_px.y))
-		factor = minf(factor * _level_scale, limit)
+		# On small screens keep the counters of neighboring 6s and 9s open.
+		var compact := 1.0 - smoothstep(0.60, 1.0, _text_pixel_scale)
+		var scale_boost := 1.0 + 0.32 * compact * (1.0 - focus)
+		factor = minf(factor * _level_scale * scale_boost, limit)
 	draw_set_transform(center - label.bounds.get_center() * factor, 0.0, Vector2.ONE * factor)
 	var text := TextServerManager.get_primary_interface()
 	var face := _level_font.get_rids()[0]

@@ -102,8 +102,10 @@ func finish_for_return(app: Control, path: String) -> PlayerView:
 
 
 func check_result_handoff(app: Control, path: String) -> void:
-	for point: Vector2 in [Vector2(389, 835), Vector2(389, 881)]:
+	for part in [&"select_icon", &"select_text"]:
 		var player := await finish_for_return(app, path)
+		var results := player.result_screen
+		var point := results.board_transform() * results.part_rect(part).get_center()
 		await touch(player, point)
 		await process_frame
 		var front := app.current_view as FrontMenu
@@ -213,6 +215,10 @@ func drag_song_bar(front: FrontMenu, offsets: Array[int], stays_on_song: bool) -
 		check(front.song_preview.audio_path.is_empty(), "Dragging to another song silences the previous preview before release")
 		check(front.selected_track == next_song and front.song_title_label.text.replace("\n", " ") == front.tracks[next_song].title, "The song info follows the highlighted row while the drag is held")
 		check(front.bpm_value.text == str(roundi(front.tracks[next_song].bpm)) and front.bpm_unit.global_position == metadata_origin, "The held selection updates the tempo on its fixed baseline")
+		await create_timer(0.75).timeout
+		check(front.cover.texture.resource_path == front.tracks[next_song].cover_path and front.previous_cover.texture == null,
+				"Pausing mid-drag shows the highlighted song's cover without waiting for release")
+		check(front.song_preview.audio_path.is_empty(), "Holding a new cover does not start its audio preview")
 	var release := InputEventScreenTouch.new()
 	release.position = transform * (center + Vector2(0, last_offset))
 	Input.parse_input_event(release)
@@ -243,15 +249,61 @@ func drag_song_bar(front: FrontMenu, offsets: Array[int], stays_on_song: bool) -
 		check(front.song_preview.clock.player.get_stream_playback() == playback, "Releasing a small drag does not restart the excerpt after the dwell")
 
 
+func start_game(selection_path: String) -> Control:
+	var app: Control = load("res://scenes/app.tscn").instantiate()
+	app.selection_path = selection_path
+	root.add_child(app)
+	app.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	return app
+
+
+func check_recent_selection() -> void:
+	var path := "user://test-selection-%d-%d.cfg" % [OS.get_process_id(), Time.get_ticks_usec()]
+	var app := start_game(path)
+	var front := app.current_view as FrontMenu
+	check(not FileAccess.file_exists(path), "Opening only the title does not change the saved song")
+	front.show_library(false)
+	front.dial.select_index(song_index(front, "MAL-F"), false)
+	front.dial.step_chart(1)
+	await create_timer(0.35).timeout
+	var saved := ConfigFile.new()
+	check(saved.load(path) == OK and saved.get_value("selection", "difficulty", "") == "normal",
+			"Browsing saves a selection without launching a chart or quitting")
+	front.dial.step_chart(1)
+	app._notification(Node.NOTIFICATION_APPLICATION_PAUSED)
+	check(saved.load(path) == OK and saved.get_value("selection", "difficulty", "") == "hard",
+			"Suspending immediately after a tap saves the new difficulty")
+	front.dial.select_index(song_index(front, "Jump Tape"))
+	app.free()
+
+	app = start_game(path)
+	front = app.current_view as FrontMenu
+	check(front.screen == "title", "Restoring the dial keeps the title screen")
+	front.show_library(false)
+	check(front.selected_track == song_index(front, "Jump Tape") and front.difficulty_label.text == "Normal",
+			"Closing during the snap restores the last highlighted song and its playable fallback")
+	front.dial.select_index(song_index(front, "MAL-F"), false)
+	check(front.difficulty_label.text == "Hard", "The previous global tier survives restarting on a fallback")
+	front.dial.select_index(song_index(front, "夜明けごっこ"), false)
+	front.dial.step_chart(-1)
+	app.free()
+
+	app = start_game(path)
+	front = app.current_view as FrontMenu
+	front.show_library(false)
+	check(front.selected_track == song_index(front, "夜明けごっこ") and front.difficulty_label.text == "Normal",
+			"An immediate exit restores the latest Unicode song and tier together")
+	app.free()
+	DirAccess.remove_absolute(path)
+
+
 func _run() -> void:
 	root.size = Vector2i(540, 960)
 	var bundled := SongLibrary.track("res://Songs/Neon Nights/Neon Nights (easy).json")
 	check(str(bundled.error).is_empty() and bundled.title == "Neon Nights", "The real bundled song and authored chart load on a fresh install")
 	check(OS.get_user_data_dir().replace("\\", "/").ends_with("/TouchPattern"), "Renaming RINNER preserves the existing charts and preferences directory")
 	var discovered := SongLibrary.tracks()
-	var app: Control = load("res://scenes/app.tscn").instantiate()
-	root.add_child(app)
-	app.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var app := start_game("")
 	await process_frame
 	check(app.current_view is FrontMenu, "A normal launch opens the title instead of the player")
 	var front := app.current_view as FrontMenu
@@ -263,6 +315,10 @@ func _run() -> void:
 	var sky_layers := front.title_material.get_shader_parameter("nebula_columns") as TextureLayered
 	check(sky_layers != null and sky_layers.get_layered_type() == TextureLayered.LAYERED_TYPE_2D_ARRAY and sky_layers.get_layers() == 3, "The title material receives all three nebula depths as individual texture layers")
 	check(front.tracks.size() == discovered.size() and front.back_button.is_inside_tree(), "The dial loads every discovered song with a route back")
+	for index in front.tracks.size():
+		var charts: Array = front.tracks[index].charts
+		if charts.any(func(chart: Dictionary) -> bool: return chart.get("difficulty") == "easy" and chart.error.is_empty()):
+			check(charts[front.dial.chart_index(index)].difficulty == "easy", "A fresh dial starts on Easy for " + str(front.tracks[index].title))
 	check(song_index(front, "Electric Dreams") >= 0 and song_index(front, "Neon Nights") >= 0 and song_index(front, "夜明けごっこ") >= 0, "All three song folders appear without a fixed song list")
 	for song in front.tracks:
 		for chart: Dictionary in song.charts:
@@ -456,8 +512,9 @@ func _run() -> void:
 	front.dial.select_index(yoake, false)
 	var song := front.tracks[yoake]
 	var standard: Dictionary = song.charts[0]
-	var hard: Dictionary = song.charts[1]
-	check(standard.name == "夜明けごっこ" and hard.name == "夜明けごっこ(hard)" and front.selected_chart == 0, "The default chart is initially selected before the alternate chart")
+	var hard_index: int = song.charts.find_custom(func(entry: Dictionary) -> bool: return entry.difficulty == "hard")
+	var hard: Dictionary = song.charts[hard_index]
+	check(standard.name == "夜明けごっこ" and hard_index >= 0 and front.difficulty_label.text == "Easy", "Easy is initially selected even when the folder's default chart is Normal")
 	for index in front.tracks.size():
 		check(front.dial.diamond_rect(index).has_area() == front.dial.bar_rect(index).has_area(), "Each visible song has a difficulty target, and off-screen songs have none")
 	for dimensions in [Vector2(320, 568), Vector2(390, 844), Vector2(960, 540)]:
@@ -468,8 +525,9 @@ func _run() -> void:
 		check(badge.has_area() and not front.dial.bar_rect(yoake).intersects(badge) and Rect2(Vector2.ZERO, front.dial.size).encloses(badge), "The difficulty target fits beside the playable song bar at %dx%d" % [dimensions.x, dimensions.y])
 	front.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	await process_frame
-	await touch(front.dial, front.dial.diamond_rect(yoake).get_center())
-	await touch(front.dial, front.dial.diamond_rect(yoake).get_center())
+	for tier in ["Normal", "Hard", "Easy", "Normal"]:
+		await touch(front.dial, front.dial.diamond_rect(yoake).get_center())
+		check(front.difficulty_label.text == tier, "The diamond cycles by difficulty to " + tier)
 	check(front.song_preview.audio_path.is_empty(), "Changing difficulty cannot bypass the initial dwell")
 	await create_timer(0.55).timeout
 	var playing_excerpt := front.song_preview.clock.player.get_stream_playback()
@@ -477,12 +535,12 @@ func _run() -> void:
 	var original_preview_end: float = hard.preview_end_seconds
 	hard.preview_end_seconds = hard.preview_start_seconds + 5.0
 	await touch(front.dial, front.dial.diamond_rect(yoake).get_center())
-	check(app.current_view == front and front.screen == "songs" and front.selected_track == yoake and front.selected_chart == 1, "Touching the difficulty diamond selects the hard chart without launching")
+	check(app.current_view == front and front.screen == "songs" and front.selected_track == yoake and front.selected_chart == hard_index, "Touching the difficulty diamond selects the hard chart without launching")
 	check(front.song_preview.clock.player.get_stream_playback() == playing_excerpt, "Switching difficulty on the same recording continues the current excerpt")
 	hard.preview_end_seconds = original_preview_end
 	await key(KEY_DOWN)
 	await key(KEY_UP)
-	check(front.selected_track == yoake and front.selected_chart == 1, "Returning to a song on the dial restores its chosen chart")
+	check(front.selected_track == yoake and front.selected_chart == hard_index, "Returning to a song on the dial restores its chosen chart")
 	await touch(front.dial, front.dial.bar_rect(yoake).get_center())
 	await process_frame
 	player = app.current_view as PlayerView
@@ -512,7 +570,7 @@ func _run() -> void:
 	await process_frame
 	await process_frame
 	front = app.current_view as FrontMenu
-	check(front != null and front.selected_track == yoake and front.selected_chart == 1, "Keyboard Select restores both the song and its last played chart")
+	check(front != null and front.selected_track == yoake and front.selected_chart == hard_index, "Keyboard Select restores both the song and its last played chart")
 	if front == null:
 		app.queue_free()
 		await process_frame
@@ -521,7 +579,18 @@ func _run() -> void:
 	await key(KEY_LEFT)
 	check(front.selected_track == yoake and front.selected_chart == 0, "Left selects the first chart without moving to another song")
 	await key(KEY_RIGHT)
-	check(front.selected_track == yoake and front.selected_chart == 1, "Right selects the alternate chart without launching")
+	check(front.selected_track == yoake and front.selected_chart == hard_index, "Right selects the alternate chart without launching")
+	await select_song(front, "Jump Tape")
+	player = app.current_view as PlayerView
+	check(player.chart.difficulty == "normal", "A song without Hard starts its displayed Normal chart")
+	await key(KEY_ESCAPE)
+	await touch(player.pause_sheet.select_button, player.pause_sheet.select_button.size * 0.5)
+	await process_frame
+	await process_frame
+	front = app.current_view as FrontMenu
+	check(front.selected_track == song_index(front, "Jump Tape") and front.difficulty_label.text == "Normal"
+			and front.dial.chart_index(yoake) == hard_index, "Playing a fallback preserves the preferred Hard tier on other songs")
+	front.dial.select_index(yoake, false)
 	await key(KEY_LEFT)
 	await key(KEY_ENTER)
 	player = app.current_view as PlayerView
@@ -558,6 +627,7 @@ func _run() -> void:
 	check(empty.tracks.is_empty() and empty.dial.selected == -1 and empty.screen == "songs", "An empty song library remains usable without an invalid selection or division by zero")
 	empty.queue_free()
 	await process_frame
+	await check_recent_selection()
 	await create_timer(0.15).timeout
 	print("Front flow: %d checks, %d failures" % [checks, failures.size()])
 	quit(0 if failures.is_empty() else 1)

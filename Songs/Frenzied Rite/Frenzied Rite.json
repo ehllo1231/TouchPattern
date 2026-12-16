@@ -1,6 +1,6 @@
 {
 	"artist": "",
-	"audio": "JAKDU.mp3",
+	"audio": "Frenzied Rite.mp3",
 	"bpm": 136.387,
 	"bpm_changes": [
 		{
@@ -1649,15 +1649,18 @@
 				},
 				{
 					"beat": 3.0,
-					"cell": 2.0
+					"cell": 2.0,
+					"repeat_group": 2.0
 				},
 				{
 					"beat": 3.33333333333333,
-					"cell": 2.0
+					"cell": 2.0,
+					"repeat_group": 2.0
 				},
 				{
 					"beat": 3.66666666666667,
-					"cell": 2.0
+					"cell": 2.0,
+					"repeat_group": 2.0
 				}
 			],
 			"response_beat": 84.0,
@@ -3176,11 +3179,13 @@
 				},
 				{
 					"beat": 1.33333333333333,
-					"cell": 2.0
+					"cell": 2.0,
+					"repeat_group": 2.0
 				},
 				{
 					"beat": 1.66666666666667,
-					"cell": 3.0
+					"cell": 2.0,
+					"repeat_group": 2.0
 				},
 				{
 					"beat": 2.0,
@@ -3235,7 +3240,8 @@
 			"notes": [
 				{
 					"beat": 0.0,
-					"cell": 3.0
+					"cell": 1.0,
+					"repeat_group": 1.0
 				},
 				{
 					"beat": 0.333333333333333,
@@ -3403,5 +3409,5 @@
 			"show_beat": 328.0
 		}
 	],
-	"title": "JAKDU"
+	"title": "Frenzied Rite"
 }

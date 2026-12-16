@@ -1,6 +1,7 @@
 extends RefCounted
 
 const IDS := ["easy", "normal", "hard", "ex-hard"]
+const EASY := 0
 const LABELS := ["Easy", "Normal", "Hard", "Ex-hard"]
 const COLORS := [GameGrid.TEAL, GameGrid.VIOLET, GuiLayout.TWO_BEAT_LIGHT, AppStyle.RED]
 # The chart JSON reader stores numbers as binary64.

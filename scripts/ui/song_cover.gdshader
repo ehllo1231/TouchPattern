@@ -15,9 +15,11 @@ void fragment() {
 	vec2 p = (UV - 0.5) * view_size;
 	vec2 art_uv = p / art_size + 0.5;
 	// Extend only the margin outside the fitted artwork into a soft, dark field.
-	vec2 outside = max(abs(p) - art_size * 0.5, vec2(0.0));
-	float margin = smoothstep(0.0, 0.10 * min(art_size.x, art_size.y), length(outside));
-	vec4 photo = texture(TEXTURE, clamp(art_uv, vec2(0.0), vec2(1.0)), 5.0 * margin);
+	float outside = length(max(abs(p) - art_size * 0.5, vec2(0.0)));
+	float margin = smoothstep(0.0, 0.10 * min(art_size.x, art_size.y), outside);
+	// Grow the sampling footprint with distance so edge pixels don't streak into the margin.
+	float mip_bias = log2(1.0 + outside);
+	vec4 photo = texture(TEXTURE, clamp(art_uv, vec2(0.0), vec2(1.0)), mip_bias);
 	vec3 ink = vec3(0.050, 0.066, 0.094);
 	vec3 base = mix(ink, photo.rgb, photo.a);
 	if (is_default) {
@@ -32,7 +34,7 @@ void fragment() {
 		float details = smoothstep(0.36, 0.46, stage_uv.y) * (1.0 - smoothstep(0.55, 0.64, stage_uv.y));
 		float rows = smoothstep(0.51, 0.62, stage_uv.y) * (1.0 - smoothstep(0.90, 0.99, stage_uv.y));
 		float across = 1.0 - smoothstep(0.44, 0.63, abs(stage_uv.x - 0.5));
-		base *= 1.0 - across * max(0.56 * details, 0.42 * rows);
+		base *= 1.0 - across * 0.56 * max(details, rows);
 	}
 	COLOR = vec4(mix(base, ink, margin), 1.0) * tint;
 }

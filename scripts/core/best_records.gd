@@ -8,7 +8,9 @@ static func read_record(chart_path: String, directory := DIRECTORY) -> Dictionar
 	var path := directory.path_join(chart_path.sha256_text() + ".cfg")
 	var file := ConfigFile.new()
 	if file.load(path) != OK:
-		return {}
+		var previous: Variant = SongLibrary.RENAMED_CHARTS.find_key(chart_path)
+		if previous == null or file.load(directory.path_join(previous.sha256_text() + ".cfg")) != OK:
+			return {}
 	var record: Dictionary = file.get_value("play", "record", {})
 	return record
 
