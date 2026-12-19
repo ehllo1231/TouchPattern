@@ -5,6 +5,7 @@ uniform vec2 view_size = vec2(540.0, 960.0);
 uniform vec2 stage_size = vec2(540.0, 960.0);
 uniform vec2 art_size = vec2(540.0, 960.0);
 uniform bool is_default = false;
+uniform float shade_strength : hint_range(0.0, 1.0) = 0.30;
 varying vec4 tint;
 
 void vertex() {
@@ -28,13 +29,9 @@ void fragment() {
 		float light = 1.0 - smoothstep(0.0, 0.48, length(offset));
 		float mark = max(photo.r - 0.098, 0.0);
 		base = mix(ink, vec3(0.105, 0.118, 0.165), light) + mark * vec3(0.92, 0.91, 1.0);
-	} else {
-		// Shade the song details and rows locally; the floor stays in focus.
-		vec2 stage_uv = p / stage_size + 0.5;
-		float details = smoothstep(0.36, 0.46, stage_uv.y) * (1.0 - smoothstep(0.55, 0.64, stage_uv.y));
-		float rows = smoothstep(0.51, 0.62, stage_uv.y) * (1.0 - smoothstep(0.90, 0.99, stage_uv.y));
-		float across = 1.0 - smoothstep(0.44, 0.63, abs(stage_uv.x - 0.5));
-		base *= 1.0 - across * 0.56 * max(details, rows);
 	}
-	COLOR = vec4(mix(base, ink, margin), 1.0) * tint;
+	// Anchor the full-strength band to BEST RECORD and the final dial row.
+	float y = p.y / stage_size.y + 0.5;
+	float band = smoothstep(0.24, 0.44, y) * (1.0 - smoothstep(0.90, 1.0, y));
+	COLOR = vec4(mix(base, ink, margin) * (1.0 - shade_strength * band), 1.0) * tint;
 }

@@ -31,7 +31,14 @@ RATE = 44100
 # Counted from the dry audio. The first accent plus the recurring midrange
 # and percussion interval identify the train even when the hats accent the
 # other half of the beat (Neon Nights). Times here are output milliseconds.
-TRAINS = {"Neon Nights": (24, 120), "Spin Me Around": (25, 120), "ぼくのかみさま": (86, 140)}
+TRAINS = {
+    "Castle of Drazel": (256, 120),
+    "Keep Me Jumping": (21, 120),
+    "Neon Nights": (24, 120),
+    "Spin Me Around": (25, 120),
+    "ぼくのかみさま": (86, 140),
+    "影だけ笑う": (375, 120),
+}
 
 
 def read(path):
@@ -92,7 +99,13 @@ def treble_hits(path, ratio, song, quarters):
     peaks, _ = find_peaks(rise, prominence=0.0005, height=0.0005, distance=12)
     if song in TRAINS:
         first, bpm = TRAINS[song]
-        centers = enumerate(np.arange(first, len(rise), 30000 / bpm))
+        train = np.arange(first, len(rise), 30000 / bpm)
+        if song == "影だけ笑う":
+            # The opening accelerates. Count the audible strikes at 0.448,
+            # 4.421, 8.418 and 10.377 s before the regular pulse settles.
+            # These only center the search windows in the dry recording.
+            train += np.interp(np.arange(len(train)), [0, 16, 32, 40], [73, 46, 43, 2])
+        centers = enumerate(train)
     else:
         centers = ((i, us / (1000 * ratio)) for i, us in between(quarters))
     for index, center in centers:
@@ -121,7 +134,7 @@ def measure(directory):
     bass = read(FIXTURES / "song_quarter_bass_us.json")
     malf = read(FIXTURES / "malf_quarter_attacks_us.json")
     dry_quarters = {
-        "Frenzied Rite": read(FIXTURES / "pure_pulse_quarters_us.json"),
+        "RITEX": read(FIXTURES / "pure_pulse_quarters_us.json"),
         "MAL-F": malf["body"] + malf["outro"],
     }
     # tools/generate_sample.py schedules 68 pairs of hats before the tail.

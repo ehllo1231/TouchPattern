@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="ko">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>RINNER · 곡 선택 그림자 비교</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;--bg:#090b12;--muted:#a2a9bd;--teal:#78f4ed;--line:#242936;--w:540px;--aspect:0.5625}
+body{background:var(--bg);color:#eff3fc;margin:0;font:14px/1.45 "Segoe UI","Malgun Gothic",sans-serif;letter-spacing:-.01em}
+body.tall{--w:390px;--aspect:0.46208531}
+main{max-width:1152px;margin:auto;padding:0 24px}
+header,nav,footer,figcaption,.group{display:flex;align-items:center;gap:10px}
+header,nav,footer{justify-content:space-between;flex-wrap:wrap}
+header{min-height:62px;border-bottom:1px solid var(--line);padding:10px 0}
+h1{margin:0;font-size:14px;font-weight:500;display:flex;align-items:center;gap:15px}
+strong{letter-spacing:.38em;font-size:13px;font-weight:500;color:var(--teal)}
+button,select{color:var(--muted);font:inherit;background:transparent;border:none;cursor:pointer;padding:7px 12px;border-radius:6px}
+button:hover,select:hover{color:white;background:#191f29}
+button:focus-visible,select:focus-visible,a:focus-visible{outline:2px solid var(--teal)}
+.group{gap:2px}
+.switch{border:1px solid var(--line);padding:3px;background:#10141e;border-radius:9px}
+.switch button{font-size:13px;padding:6px 12px}
+.switch button[aria-pressed=true]{color:#f7faff;background:#2c3546}
+select,option{font:13px "Segoe UI",sans-serif;background:#131822;color:#d0d6e6}
+nav{margin:10px 0 4px}
+nav button{border-radius:0;border-bottom:2px solid transparent;padding:9px 10px 8px;font-size:13px}
+nav button[aria-pressed=true]{color:var(--teal);border-bottom-color:currentColor}
+section{display:flex;justify-content:center;gap:18px}
+figure{margin:0;min-width:0;width:min(var(--w),max(310px,calc((100dvh - 224px) * var(--aspect))))}
+.one figure[hidden],figure[hidden]{display:none}
+figcaption{height:42px;font-size:14px;gap:9px}
+b{font-family:"Segoe UI",sans-serif;font-weight:600;font-size:12px;color:#acb6d1}
+figure+figure b{color:var(--teal)}
+figcaption small{margin-left:auto;letter-spacing:0;font-size:12px;color:var(--muted)}
+img{width:100%;display:block;height:auto}
+footer{margin-top:18px;border-top:1px solid var(--line);padding:14px 0;color:var(--muted);font-size:12px}
+kbd{font-family:inherit;color:#d5dbeb}
+@media(max-width:800px){
+main{padding:0 12px}header{gap:8px}section{gap:8px}figcaption small,footer span:last-child{display:none}
+nav{margin-top:7px;gap:4px}nav button{padding:7px 6px;font-size:12px}
+h1{font-size:13px}figure{width:min(var(--w),100%)}.switch button{padding:6px 9px}
+}
+.sheet main{max-width:none;padding:0 20px}
+.sheet header,.sheet nav,.sheet footer{display:none}
+.sheet section{gap:20px}
+.sheet figure{width:540px}
+.sheet figcaption{height:54px;font-size:17px}
+.sheet b{font-size:14px;letter-spacing:.06em}
+.sheet small{font-size:13px}
+</style>
+<main>
+<header>
+<h1><strong>RINNER</strong> 곡 선택 · 그림자 비교</h1>
+<div class="group switch" aria-label="비교 방식">
+<button data-view="both">나란히</button><button data-view="now">A　현재</button><button data-view="logo">B　약한 그림자</button>
+</div>
+</header>
+<nav>
+<div class="group" aria-label="배경">
+<button data-bg="light">밝은 바다</button><button data-bg="jump">Keep Me Jumping</button>
+<button data-bg="vinyl">Spin Me Around</button><button data-bg="dusk">문방구</button>
+</div>
+<select aria-label="렌더링 해상도"><option value="540">540 × 960</option><option value="390">390 × 844</option></select>
+</nav>
+<section>
+<figure data-kind="now"><figcaption><b>A</b>현재 화면<small>넓은 배경 음영</small></figcaption>
+<a target="_blank" rel="noopener"><img alt="기존 배경 음영이 있는 곡 선택 화면"></a></figure>
+<figure data-kind="logo"><figcaption><b>B</b>로고와 같은 약한 그림자<small>글자 외곽선과 그림자만</small></figcaption>
+<a target="_blank" rel="noopener"><img alt="배경 음영을 걷고 글자에 로고와 같은 그림자를 넣은 곡 선택 화면"></a></figure>
+</section>
+<footer><span id="note"></span><span><kbd>← →</kbd> 배경 이동　·　<kbd>Space</kbd> A/B 전환　·　화면 클릭 시 원본</span></footer>
+</main>
+<script>
+const params=new URLSearchParams(location.search);
+const backgrounds=[...document.querySelectorAll('[data-bg]')],views=[...document.querySelectorAll('[data-view]')],size=document.querySelector('select');
+let bg=Math.max(0,backgrounds.findIndex(b=>b.dataset.bg===params.get('scene')));
+const sheet=params.has('sheet');
+let mode=!sheet && matchMedia('(max-width:700px)').matches ? 'logo':'both';
+document.body.classList.toggle('sheet',sheet);
+function update(){
+ const key=backgrounds[bg].dataset.bg;
+ document.body.classList.toggle('tall',size.value==='390');
+ document.querySelectorAll('figure').forEach(f=>{
+   const kind=f.dataset.kind, src=key+'-'+kind+'-'+size.value+'.png';
+   f.hidden=mode!=='both' && mode!==kind;
+   f.querySelector('a').href=src;
+   const im=f.querySelector('img');
+   if(im.getAttribute('src')!==src)im.src=src;
+ });
+ backgrounds.forEach((b,i)=>b.setAttribute('aria-pressed',i===bg));
+ views.forEach(b=>b.setAttribute('aria-pressed',b.dataset.view===mode));
+ document.getElementById('note').textContent=key==='light'?'밝은 바다는 가독성을 확인하기 위한 임시 배경이야.':'게임에 있는 곡 이미지와 예시 기록으로 비교했어.';
+}
+backgrounds.forEach((b,i)=>b.onclick=()=>{bg=i;update()});
+views.forEach(b=>b.onclick=()=>{mode=b.dataset.view;update()});
+size.onchange=update;
+document.addEventListener('keydown',e=>{
+ if(e.target.tagName==='SELECT'||e.ctrlKey||e.metaKey||e.altKey)return;
+ if(e.key==='ArrowRight'||e.key==='ArrowLeft')bg=(bg+backgrounds.length+(e.key==='ArrowRight'?1:-1))%backgrounds.length;
+ else if(e.code==='Space')mode=mode==='logo'?'now':'logo';
+ else return;
+ e.preventDefault();update();
+});
+update()
+</script>
+</html>

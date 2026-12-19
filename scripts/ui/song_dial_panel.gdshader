@@ -6,6 +6,7 @@ uniform float margin = 8.0;
 uniform vec2 bar_size = vec2(320.0, 48.0);
 uniform float focus_amount : hint_range(0.0, 1.0) = 0.0;
 uniform bool playable = true;
+uniform bool locked = false;
 uniform vec4 accent_color : source_color;
 
 // Coverage of a stroke thinner than a screen pixel changes smoothly as a row scrolls.
@@ -61,9 +62,22 @@ void fragment() {
 
 	vec2 glyph = p - vec2(tip - 26.0, h * 0.5);
 	float arrow = max(-glyph.x - 3.7, (abs(glyph.y) * 1.35 + glyph.x - 4.2) * 0.595);
-	float arrow_alpha = (1.0 - smoothstep(-pixel * 0.5, pixel * 0.5, arrow)) * float(playable);
+	float arrow_alpha = (1.0 - smoothstep(-pixel * 0.5, pixel * 0.5, arrow)) * float(playable && !locked);
 	selected = mix(selected, vec4(mix(accent, vec3(1.0), 0.18), 1.0), arrow_alpha);
 
 	vec4 surface = mix(idle, selected, focus_amount);
+	if (locked) {
+		// Use the arrow's reserved space, even while an off-center song is turning.
+		vec2 g = glyph / mix(0.90, 1.08, focus_amount);
+		float shackle = abs(length(vec2(g.x, min(g.y + 3.4, 0.0))) - 4.0) - 0.95;
+		shackle = max(shackle, g.y + 1.0);
+		vec2 block = abs(g - vec2(0.0, 3.1)) - vec2(4.9, 3.2);
+		float body = length(max(block, 0.0)) + min(max(block.x, block.y), 0.0) - 1.5;
+		float pin = length(g - vec2(0.0, clamp(g.y, 2.3, 4.2))) - 1.15;
+		float edge_lock = min(shackle, max(body, -pin));
+		float alpha = 1.0 - smoothstep(-pixel * 0.65, pixel * 0.65, edge_lock);
+		vec3 ink = mix(vec3(0.88, 0.84, 1.0), vec3(1.0), focus_amount);
+		surface = mix(surface, vec4(ink, 1.0), alpha * mix(0.86, 1.0, focus_amount));
+	}
 	COLOR *= vec4(surface.rgb / max(surface.a, 0.0001), surface.a);
 }

@@ -168,8 +168,45 @@ func check_competition() -> void:
 		check(chosen.delta == 0.0, "The bass pulse is retained in the absence of competing attacks")
 
 
+func check_eighth_phase() -> void:
+	var bpm := 135.0
+	var half := 30.0 / bpm
+	var start := 0.028
+	var bass: Array[Vector2] = []
+	var broad: Array[Vector2] = []
+	var hats: Array[Vector2] = []
+	for i in 96:
+		var time := start + i * half
+		if i in [0, 2] or (i > 2 and i % 2 == 1):
+			bass.append(Vector2(time, 1))
+		broad.append(Vector2(time, 1.0 if i == 0 else 0.4))
+		hats.append(Vector2(time, 1.0 if i == 0 else 0.4))
+	var edges: Array[Vector2] = []
+	var high := {"peaks": hats, "edges": edges, "scale": 1.0, "rise": PackedFloat32Array()}
+	var detected := BpmDetector.new()._choose_grid({}, "mix", {}, bass, broad, high, bpm, 96 * half, {}, 112.0)
+	check(absf(detected.offset_seconds - start) < 0.001, "An accented opening survives later syncopated bass")
+	bass.pop_front()
+	check(not BpmDetector.Competition.opening_accent(start, half, bass, broad, hats), "An isolated pickup cannot establish beat zero")
+
+	var regular := {"bpm": bpm, "offset_seconds": start}
+	var points: Array[Vector2] = []
+	for i in 48:
+		var drift := maxf(0, 0.060 - i * 0.003)
+		points.append(Vector2(i, start + 2 * i * half + drift - (0.040 if i == 32 else 0.0)))
+	var tracked := BpmDetector.NewSongGrid.from_times(points, 0.0002)
+	var guide := BpmDetector.Competition.drift_guide(tracked, regular, 94 * half)
+	check(guide.size() > 66, "A slow entrance and one displaced drum keep the same eighth numbering")
+	if guide.size() > 66:
+		check(absf(guide[0] - start - 0.060) < 0.012, "The search follows the slower opening")
+		for i in range(62, 67):
+			check(absf(guide[i] - start - i * half) < 0.001, "An early drum cannot displace adjacent searches")
+	regular.offset_seconds += half
+	check(BpmDetector.Competition.drift_guide(tracked, regular, 94 * half).is_empty(), "An incompatible pulse cannot renumber a variable grid")
+
+
 func run() -> void:
 	check_competition()
+	check_eighth_phase()
 	# A pickup between grid lines gives no acoustic evidence for beat zero.
 	var points: Array[Vector2] = [Vector2(0, 0.2), Vector2(1, 0.7), Vector2(2, 1.2), Vector2(3, 1.7)]
 	var pickups: Array[Vector2] = [Vector2(0.42, 1), Vector2(1.7, 1)]
@@ -177,6 +214,12 @@ func run() -> void:
 	check(inferred.get("first_beat_inferred", false) and is_equal_approx(inferred.offset_seconds, 0.2), "An ambiguous intro keeps an explicitly inferred origin")
 	var maker := ChartMaker.new()
 	root.add_child(maker)
+	maker._new_chart()
+	var run_notes := [{"beat": 0.0, "cell": 0}, {"beat": 0.5, "cell": 0}, {"beat": 1.0, "cell": 0}]
+	maker.chart.phrases = [{"show_beat": 0.0, "response_beat": 1.5, "length_beats": 1.5, "notes": run_notes}]
+	check(maker._needs_initial_grid(), "An odd number of consecutive eighths allows a half-beat response")
+	maker.chart.phrases[0].response_beat = 2.5
+	check(not maker._needs_initial_grid(), "A deliberate gap before a half-beat response preserves authored timing")
 	maker.auto_mode_check.button_pressed = true
 	maker.note_sounds.set_enabled(true, false)
 	maker.note_sounds.set_volume_percent(100.0, false)

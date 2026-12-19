@@ -1,6 +1,6 @@
 extends SceneTree
 
-# godot --headless --path . --script tests/eighth_note_playback.gd -- [--report new.json] [--charts new_dir] [song folders ...]
+# godot --headless --path . --script tests/eighth_note_playback.gd -- [--prefill] [--report new.json] [--charts new_dir] [song folders ...]
 # Use --dump-dry new_dir instead to prepare audio for tools/measure_eighths.py.
 # Every clap is checked against the chart. Only independently measured attacks
 # in the dry music can be checked against the recording, including offbeats.
@@ -76,8 +76,8 @@ func fill_eighths(maker: ChartMaker, first: int, last: int) -> void:
 	maker._refresh()
 
 
-# A clap lasts 180 ms. Its loud attack ends within 80 ms. Trigger on that
-# attack, then locate the first audible sample via a two-ms matched filter.
+# At full preview gain the tail falls below 0.2 by 70 ms. Re-arm before
+# short sixteenths, then locate the onset with a two-ms matched filter.
 # This works through a preceding clap tail and never consults the grid.
 func locate_attack(pcm: PackedFloat32Array, trigger: int, template: PackedVector2Array) -> int:
 	var best := -INF
@@ -114,7 +114,7 @@ func render(maker: ChartMaker, music: AudioStream) -> PackedFloat64Array:
 	mix.start()
 	dry.start()
 	var pcm := PackedFloat32Array()
-	var song_frames := ceili(music.get_length() * rate / scale)
+	var song_frames := ceili(TouchChart.audio_end_seconds(maker.chart, music.get_length()) * rate / scale)
 	var frames := song_frames + template.size() * 2
 	pcm.resize(frames)
 	for start in range(0, frames, 8192):
@@ -128,12 +128,12 @@ func render(maker: ChartMaker, music: AudioStream) -> PackedFloat64Array:
 	maker._stop_preview()
 	var i := 0
 	while i < frames - template.size():
-		if absf(pcm[i]) > 0.1:
+		if absf(pcm[i]) > 0.2:
 			var onset := locate_attack(pcm, i, template)
 			if onset >= song_frames:
 				break
 			times.append((onset + audible) * scale * 1000000.0 / rate)
-			i = onset + roundi(0.090 * rate)
+			i = onset + roundi(0.070 * rate)
 		else:
 			i += 1
 	return times
@@ -190,7 +190,10 @@ func measure(maker: ChartMaker, music: AudioStream, label: String, hits: Array, 
 
 
 func run() -> void:
+	print("Playback driver ", AudioServer.get_driver_name(), ", ", AudioServer.get_mix_rate(), " Hz")
 	var args := OS.get_cmdline_user_args()
+	var prefill := args.has("--prefill")
+	args.erase("--prefill")
 	var path := ""
 	var out_dir := ""
 	var dumping := false
@@ -214,7 +217,7 @@ func run() -> void:
 			return
 		if dumping:
 			path = out_dir.path_join("manifest.json")
-	if AudioServer.get_mix_rate() != 44100:
+	if dumping and AudioServer.get_mix_rate() != 44100:
 		push_error("Use a 44.1 kHz mixer for the dry recording benchmark.")
 		quit(1)
 		return
@@ -233,6 +236,9 @@ func run() -> void:
 	maker.preferences_path = "user://tests/eighths_%d.cfg" % OS.get_process_id()
 	maker.note_sounds.preferences_path = maker.preferences_path
 	root.add_child(maker)
+	# Sample the synchronized stream directly without playing the offline
+	# benchmark through the connected device.
+	maker.clock.player.volume_db = -80.0
 	maker.note_sounds.set_enabled(true, false)
 	maker.note_sounds.set_volume_percent(100, false)
 	maker.auto_mode_check.button_pressed = true
@@ -252,7 +258,14 @@ func run() -> void:
 		var hits: Array = refs.get(song, [])
 		maker._new_chart()
 		maker._set_audio(songs[song])
+		# A draft first filled at the default BPM can finish in a partial
+		# phrase. Refill after analysis to cover the actual length in beats.
+		if prefill:
+			fill_eighths(maker, 0, ceili(2.0 * TouchChart.seconds_to_beat(maker.chart, music.get_length())) - 1)
+			check(maker._needs_initial_grid(), song + ": draft did not qualify for initial analysis")
+		var original: Array = maker.chart.phrases.duplicate(true)
 		await analyze(maker, maker.bpm_find_button)
+		check(maker.chart.phrases == original, song + ": automatic analysis changed draft notes")
 		print(song, " auto: ", maker.status_label.text)
 		# A quiet intro can shift beat zero by whole quarters. Fix this shift
 		# once, preserving quarter/offbeat parity and all later beat numbers.
@@ -273,7 +286,8 @@ func run() -> void:
 			chart.audio = ProjectSettings.globalize_path(songs[song])
 			var error := TouchChart.write(chart, "", out_dir.path_join(song + ".json"))
 			check(error.is_empty(), song + ": " + error)
-		report[song] = {"auto": automatic, "fine": fine, "passed": failures == before}
+		report[song] = {"auto": automatic, "fine": fine, "passed": failures == before,
+			"mix_rate": AudioServer.get_mix_rate(), "driver": AudioServer.get_driver_name(), "prefill": prefill}
 	if not path.is_empty():
 		var file := FileAccess.open(path, FileAccess.WRITE) if not FileAccess.file_exists(path) else null
 		check(file != null and file.store_string(JSON.stringify(report)), "Cannot write report " + path)

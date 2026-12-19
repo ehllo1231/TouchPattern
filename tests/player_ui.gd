@@ -342,6 +342,48 @@ func check_smooth_progress() -> void:
 	await process_frame
 
 
+func check_stage_decoration() -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	var viewport := SubViewport.new()
+	viewport.size = Vector2i(540, 960)
+	viewport.transparent_bg = true
+	viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	root.add_child(viewport)
+	var decor := StageDecor.new()
+	viewport.add_child(decor)
+	var layout := GuiLayout.new()
+	decor.configure(layout, Vector2(497, 582))
+	await RenderingServer.frame_post_draw
+	var image := viewport.get_texture().get_image()
+	check(image.get_region(Rect2i(0, 150, 540, 80)).is_invisible()
+			and image.get_region(Rect2i(0, 576, 540, 80)).is_invisible(), "Default arcs leave the top and bottom fully transparent")
+	check(not image.get_region(Rect2i(25, 330, 30, 40)).is_invisible()
+			and not image.get_region(Rect2i(485, 330, 30, 40)).is_invisible(), "Both side arcs are visible beyond their markers")
+	layout.orbit_range_percent = 0
+	decor.configure(layout, Vector2(497, 582))
+	# A non-integral scale exposes bright overlaps between short line segments.
+	decor.scale = Vector2.ONE * (390.0 / 540.0)
+	await RenderingServer.frame_post_draw
+	image = viewport.get_texture().get_image()
+	check(image.get_region(Rect2i(0, 110, 390, 170)).is_invisible()
+			and image.get_pixel(23, 291).a > 0.5 and image.get_pixel(366, 291).a > 0.5, "Zero range keeps the two side diamonds alone")
+	for left in [true, false]:
+		var previous := 0.0
+		var smooth := true
+		for offset in range(135, 36, -1):
+			var x := 194 - offset if left else 195 + offset
+			var coverage := 0.0
+			for y in range(654, 658):
+				coverage += image.get_pixel(x, y).a
+			if coverage < previous - 0.01:
+				smooth = false
+			previous = coverage
+		check(smooth and previous > 0.5, "Each lower line fades continuously at phone width")
+	viewport.queue_free()
+	await process_frame
+
+
 func _run() -> void:
 	check(TouchChart.playback_title({"title": "Evening Light", "audio": "music/take01.mp3"}) == "Evening Light",
 			"An authored title takes precedence over the audio filename")
@@ -349,6 +391,7 @@ func _run() -> void:
 			"A chart editor placeholder resolves to the audio title during playback")
 	root.size = Vector2i(540, 960)
 	await check_smooth_progress()
+	await check_stage_decoration()
 	var player := PlayerView.new()
 	player.show_song_select = true
 	# Exercise the default geometry independently of the locally saved GUI layout.

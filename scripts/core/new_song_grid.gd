@@ -29,6 +29,42 @@ static func from_times(points: Array[Vector2], tolerance: float) -> Dictionary:
 	return result
 
 
+# Put the first measured pulse on the author's beat numbers. A song often
+# starts at chart beat 1, with beat 0 just before the audio. Extrapolate
+# that missing lead-in from the opening pulse, not a single pickup interval.
+static func on_chart(timing: Dictionary, current: Dictionary, phase: float) -> Dictionary:
+	var first := phase + roundf(TouchChart.seconds_to_beat(current, timing.offset_seconds) - phase)
+	if first == 0.0:
+		return timing
+	var result := timing.duplicate(true)
+	var changes: Array = result.bpm_changes
+	if first > 0.0:
+		var intervals := PackedFloat64Array()
+		for i in 8:
+			intervals.append(TouchChart.beat_to_seconds(timing, i + 1) - TouchChart.beat_to_seconds(timing, i))
+		var period := GradualTempo.median(intervals)
+		# A fractional pickup already has an authored subdivision. Keep it
+		# when it reaches the measured pulse to within the field precision.
+		var offset := float(current.offset_seconds)
+		if absf(offset + first * 60.0 / timing.bpm - timing.offset_seconds) > 0.0005:
+			offset = snappedf(timing.offset_seconds - first * period, 0.001)
+		result.offset_seconds = offset
+		result.bpm = snappedf(60.0 * first / (timing.offset_seconds - offset), 0.001)
+		if absf(result.bpm - timing.bpm) > 0.0000001:
+			changes.push_front({"beat": 0.0, "bpm": timing.bpm})
+	else:
+		# The chart starts partway through the recording. Keep the tempo
+		# in effect at its origin and drop only the preceding boundaries.
+		result.offset_seconds = snappedf(TouchChart.beat_to_seconds(timing, -first), 0.001)
+		while not changes.is_empty() and changes[0].beat <= -first:
+			result.bpm = changes.pop_front().bpm
+	for change in changes:
+		change.beat += first
+	if not is_finite(result.bpm) or result.bpm < TouchChart.MIN_BPM or result.bpm > TouchChart.MAX_BPM:
+		return {}
+	return result
+
+
 # When the percussion has a distinct leading edge, the waveform supplies a more
 # precise timestamp than an energy peak in a four-millisecond window.
 static func isolated_grid(peaks: Array[Vector2], samples: PackedVector2Array, rate: float, bpm: float) -> Dictionary:

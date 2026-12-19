@@ -273,14 +273,14 @@ func check_recent_selection() -> void:
 	app._notification(Node.NOTIFICATION_APPLICATION_PAUSED)
 	check(saved.load(path) == OK and saved.get_value("selection", "difficulty", "") == "hard",
 			"Suspending immediately after a tap saves the new difficulty")
-	front.dial.select_index(song_index(front, "Jump Tape"))
+	front.dial.select_index(song_index(front, "Keep Me Jumping"))
 	app.free()
 
 	app = start_game(path)
 	front = app.current_view as FrontMenu
 	check(front.screen == "title", "Restoring the dial keeps the title screen")
 	front.show_library(false)
-	check(front.selected_track == song_index(front, "Jump Tape") and front.difficulty_label.text == "Normal",
+	check(front.selected_track == song_index(front, "Keep Me Jumping") and front.difficulty_label.text == "Normal",
 			"Closing during the snap restores the last highlighted song and its playable fallback")
 	front.dial.select_index(song_index(front, "MAL-F"), false)
 	check(front.difficulty_label.text == "Hard", "The previous global tier survives restarting on a fallback")
@@ -290,11 +290,96 @@ func check_recent_selection() -> void:
 
 	app = start_game(path)
 	front = app.current_view as FrontMenu
+	var last_title_playback: WeakRef = weakref(front.title_music.get_stream_playback())
 	front.show_library(false)
 	check(front.selected_track == song_index(front, "夜明けごっこ") and front.difficulty_label.text == "Normal",
 			"An immediate exit restores the latest Unicode song and tier together")
 	app.free()
 	DirAccess.remove_absolute(path)
+	# A frame that includes song loading can exhaust a SceneTree timer before
+	# the audio mixer releases the stopped title stream.
+	var deadline := Time.get_ticks_msec() + 500
+	while last_title_playback.get_ref() != null and Time.get_ticks_msec() < deadline:
+		await process_frame
+
+
+func check_record_heading(front: FrontMenu, path: String, chart: Dictionary) -> void:
+	var heading := front.record_heading
+	check(not heading.is_processing() and not heading.neon.visible, "Unplayed charts leave BEST RECORD steady")
+	check(front.BestRecords.achievement_for({"accuracy": 100.0}) == RhythmSession.Achievement.NONE,
+			"An old record without a clear flag cannot earn an achievement from rounded accuracy")
+	var run := RhythmSession.new(chart)
+	var note: Dictionary = run.notes[0]
+	run.hit(note.cell, note.time + 0.07)
+	run.auto_play(99999.0)
+	front.BestRecords.save_run(path, run, front.records_directory)
+	front._show_song_details(front.selected_track)
+	check(heading.achievement == RhythmSession.Achievement.FULL_COMBO and heading.neon.visible
+			and not heading.neon.material.get_shader_parameter("perfect"), "A saved full combo shows the cyan lettering immediately")
+	var defaults := GuiLayout.new()
+	heading.apply_layout(defaults)
+	var light := heading.neon.material as ShaderMaterial
+	check(is_equal_approx(light.get_shader_parameter("sweep_rate"), 1.0), "Default speed matches the original three-second hold")
+	for hold in [3.0, 5.0, 10.0]:
+		defaults.song_achievement_seconds = hold
+		heading.apply_layout(defaults)
+		heading._process(0.79)
+		var sweep_age: float = light.get_shader_parameter("age") * light.get_shader_parameter("sweep_rate")
+		check(is_equal_approx(sweep_age, 0.79), "The glint reaches center at 0.79 seconds during a %s second hold" % hold)
+	defaults.song_achievement_seconds = 1.0
+	defaults.song_sweep_seconds = 3.84
+	heading.apply_layout(defaults)
+	heading._process(0.95)
+	check(light.get_shader_parameter("age") * light.get_shader_parameter("sweep_rate") >= 1.75
+			and heading.neon.visible, "A short hold fits the sweep before the caption fades")
+	defaults.song_achievement_seconds = 5.0
+	heading.apply_layout(defaults)
+	heading._process(1.58)
+	check(is_equal_approx(light.get_shader_parameter("age") * light.get_shader_parameter("sweep_rate"), 0.79),
+			"Restoring a longer hold recovers the requested half-speed sweep")
+	defaults = GuiLayout.new()
+	heading.apply_layout(defaults)
+	var score_rect := front.record_score.get_global_rect()
+	heading._process(2.99)
+	check(heading.neon.visible and heading.self_modulate.a == 0.0, "The achievement holds for three seconds")
+	heading._process(0.37)
+	check(heading.self_modulate.a > 0.0 and heading.self_modulate.a < 1.0, "BEST RECORD fades in after the achievement")
+	heading._process(0.15)
+	check(not heading.neon.visible and heading.self_modulate.a == 1.0, "The first half-second fade completes")
+	heading._process(1.98)
+	check(not heading.neon.visible and heading.self_modulate.a == 1.0, "BEST RECORD holds for two seconds")
+	heading._process(0.12)
+	check(heading.self_modulate.a > 0.0 and heading.self_modulate.a < 1.0, "The return fade uses the same duration")
+	heading._process(0.4)
+	check(heading.neon.visible and heading.self_modulate.a == 0.0 and front.record_score.get_global_rect() == score_rect,
+			"Six seconds wrap to the achievement without moving the score")
+	defaults.song_achievement_seconds = 0.1
+	defaults.song_record_fade_seconds = 0.0
+	heading.apply_layout(defaults)
+	front.show_title(false)
+	front.show_library()
+	front._transition.custom_step(0.26)
+	check(heading.neon.is_visible_in_tree() and not heading.can_process(),
+			"The library entrance fade does not consume a short achievement hold")
+	front._transition.custom_step(0.1)
+	check(heading.can_process() and heading.is_processing() and heading.neon.visible,
+			"The achievement clock starts when the library is fully visible")
+	heading._process(0.11)
+	check(not heading.neon.visible and heading.self_modulate.a == 1.0,
+			"A zero fade switches directly after the short hold")
+	var returning := FrontMenu.new()
+	returning.initial_chart = path
+	returning.records_directory = front.records_directory
+	returning.title_music_enabled = false
+	returning.song_preview_enabled = false
+	returning.start_in_library = true
+	root.add_child(returning)
+	returning.record_heading.apply_layout(defaults)
+	returning.record_heading._process(0.13)
+	check(returning.record_heading.neon.is_visible_in_tree(),
+			"A slow frame while rebuilding song select after play cannot skip the first heading")
+	returning.free()
+	heading.apply_layout(front._layout)
 
 
 func _run() -> void:
@@ -377,6 +462,7 @@ func _run() -> void:
 	check(empty_rank_font.base_font == preload("res://assets/fonts/Geist.ttf") and empty_rank_font.variation_transform == Transform2D.IDENTITY, "The empty rank dash uses the original upright face")
 	var record_path: String = first.charts[front.selected_chart].path
 	var record_chart: Dictionary = TouchChart.read(record_path).chart
+	check_record_heading(front, record_path, record_chart)
 	var perfect := RhythmSession.new(record_chart)
 	perfect.auto_play(99999.0)
 	var missed := RhythmSession.new(record_chart)
@@ -384,6 +470,9 @@ func _run() -> void:
 	for run: RhythmSession in [missed, perfect, missed]:
 		front.BestRecords.save_run(record_path, run, front.records_directory)
 	front._show_song_details(front.selected_track)
+	check(front.record_heading.achievement == RhythmSession.Achievement.ALL_PERFECT
+			and front.record_heading.neon.visible and front.record_heading.neon.material.get_shader_parameter("perfect"),
+			"An all-perfect high score starts with the gold heading")
 	check(front.record_score.text.replace(",", "") == str(perfect.score) and front.record_score.text.contains(",") and front.record_accuracy.text == "100.0%" and front.record_rank == "S", "A higher score replaces a saved result and survives a lower-scoring replay")
 	var grade_material := front.rank_art.material as ShaderMaterial
 	check(front.rank_art.is_visible_in_tree() and not front.empty_rank.visible and front.rank_art.texture == preload("res://assets/ui/result_grades.svg"), "An earned rank replaces the dash with the result artwork")
@@ -414,6 +503,8 @@ func _run() -> void:
 	await touch(front.dial, front.dial.bar_rect(1).get_center())
 	await create_timer(0.45).timeout
 	check(app.current_view == front and front.selected_track == 1 and front.dial.selected == 1 and front.song_title_label.text.replace("\n", " ") == front.tracks[1].title, "Tapping a neighbor selects it and updates the title without launching")
+	check(not front.record_heading.is_processing() and front.record_heading.self_modulate.a == 1.0
+			and not front.record_heading.neon.visible, "Switching to an unplayed chart cancels the previous animation")
 	check(front.cover.texture != null and front.cover.texture.resource_path == front.tracks[1].cover_path, "Settling on another song updates its background")
 	check(front.song_preview.audio_path.is_empty(), "Song art can settle before the preview is audible")
 	await key(KEY_DOWN)
@@ -580,7 +671,7 @@ func _run() -> void:
 	check(front.selected_track == yoake and front.selected_chart == 0, "Left selects the first chart without moving to another song")
 	await key(KEY_RIGHT)
 	check(front.selected_track == yoake and front.selected_chart == hard_index, "Right selects the alternate chart without launching")
-	await select_song(front, "Jump Tape")
+	await select_song(front, "Keep Me Jumping")
 	player = app.current_view as PlayerView
 	check(player.chart.difficulty == "normal", "A song without Hard starts its displayed Normal chart")
 	await key(KEY_ESCAPE)
@@ -588,7 +679,7 @@ func _run() -> void:
 	await process_frame
 	await process_frame
 	front = app.current_view as FrontMenu
-	check(front.selected_track == song_index(front, "Jump Tape") and front.difficulty_label.text == "Normal"
+	check(front.selected_track == song_index(front, "Keep Me Jumping") and front.difficulty_label.text == "Normal"
 			and front.dial.chart_index(yoake) == hard_index, "Playing a fallback preserves the preferred Hard tier on other songs")
 	front.dial.select_index(yoake, false)
 	await key(KEY_LEFT)
@@ -628,6 +719,5 @@ func _run() -> void:
 	empty.queue_free()
 	await process_frame
 	await check_recent_selection()
-	await create_timer(0.15).timeout
 	print("Front flow: %d checks, %d failures" % [checks, failures.size()])
 	quit(0 if failures.is_empty() else 1)

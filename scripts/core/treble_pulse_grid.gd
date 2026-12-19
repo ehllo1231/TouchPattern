@@ -42,9 +42,10 @@ static func measure(audio: AudioStream, report: Callable) -> Dictionary:
 	var s2 := Vector2.ZERO
 	var s3 := Vector2.ZERO
 	var s4 := Vector2.ZERO
-	var rate := AudioServer.get_mix_rate()
-	if rate < 10000.0:
-		return {}
+	# Keep the filter and millisecond bins on the same clock on every
+	# device. Otherwise a nearby peak can win when the mixer changes rate.
+	const rate := 44100.0
+	var playback_scale := AudioServer.get_mix_rate() / rate
 	var filter := _bandpass(rate)
 	var gain := filter[0]
 	var feedback1 := filter[1]
@@ -63,7 +64,7 @@ static func measure(audio: AudioStream, report: Callable) -> Dictionary:
 		if not report.call(80 + int(10.0 * (total - remaining) / total)):
 			playback.stop()
 			return {"error": "cancelled"}
-		var frames := playback.mix_audio(1.0, mini(8192, remaining))
+		var frames := playback.mix_audio(playback_scale, mini(8192, remaining))
 		if frames.is_empty():
 			break
 		for frame in frames:

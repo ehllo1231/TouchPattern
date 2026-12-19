@@ -2,6 +2,7 @@ shader_type canvas_item;
 render_mode unshaded;
 
 uniform vec2 rect_size;
+uniform bool wave_rules = false;
 
 // Fraction of a screen pixel covered by a horizontal band centered on y = 0.
 float band_coverage(float y, float half_height, float pixel_height) {
@@ -18,7 +19,7 @@ void fragment() {
 	vec2 radius = vec2(9.2, 9.7);
 	float bend = 0.25;
 	float star = 0.0;
-	if (d.x < radius.x + pixel.x && d.y < radius.y + pixel.y) {
+	if (!wave_rules && d.x < radius.x + pixel.x && d.y < radius.y + pixel.y) {
 		for (int i = 0; i < 4; i++) {
 			float x = abs(p.x + ((float(i) + 0.5) / 4.0 - 0.5) * pixel.x) / radius.x;
 			float half_height = radius.y * max(bend * (1.0 - x) / (x + bend), 0.0);
@@ -31,10 +32,11 @@ void fragment() {
 
 	// Integrate the thin stroke across the pixel, even when the preview is scaled down.
 	float stroke = band_coverage(d.y, 0.5 * max(1.0, pixel.y), pixel.y);
-	float cap = clamp(0.5 + (d.x - 22.0) / pixel.x, 0.0, 1.0);
-	float fade = pow(clamp((136.0 - d.x) / (136.0 - 22.0), 0.0, 1.0), 1.4);
-	float line = stroke * cap * fade * 0.95;
-	float halo = 0.10 * exp(-dot(p, p) / 76.0);
+	vec2 ends = wave_rules ? vec2(50.0, 190.0) : vec2(22.0, 136.0);
+	float cap = clamp(0.5 + (d.x - ends.x) / pixel.x, 0.0, 1.0);
+	float fade = pow(clamp((ends.y - d.x) / (ends.y - ends.x), 0.0, 1.0), 1.4);
+	float line = stroke * cap * fade * (wave_rules ? 0.82 : 0.95);
+	float halo = wave_rules ? 0.0 : 0.10 * exp(-dot(p, p) / 76.0);
 	float ink = max(star, line);
 	vec3 tint = mix(COLOR.rgb, vec3(1.0), 0.30 * rim * star + 0.20 * line);
 	COLOR = vec4(tint, COLOR.a * (ink + halo * (1.0 - ink)));

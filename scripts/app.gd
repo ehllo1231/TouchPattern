@@ -1,11 +1,13 @@
 extends Control
 
 const Difficulty = preload("res://scripts/ui/chart_difficulty.gd")
+const Store = preload("res://scripts/store/rinner_store.gd")
 
 # Diagnostics and explicit chart launches can still enter the player directly.
 var skip_frontend := false
 var selection_path := "user://song_selection.cfg"
 var current_view: Control
+var store: Store
 var _last_chart_path := ""
 var _preferred_difficulty := Difficulty.EASY
 var _selection_timer: Timer
@@ -16,7 +18,7 @@ func _ready() -> void:
 	theme = AppStyle.make_theme()
 	if OS.has_feature("mobile"):
 		get_tree().quit_on_go_back = false
-	var args := OS.get_cmdline_user_args()
+	var args := PackedStringArray() if OS.has_feature("play_store") else OS.get_cmdline_user_args()
 	var chart_path := TouchChart.SAMPLE
 	var chart_index := args.find("--chart")
 	if chart_index >= 0 and chart_index + 1 < args.size():
@@ -50,6 +52,8 @@ func _ready() -> void:
 		DisplayServer.window_set_title("RINNER")
 		_replace_view(player)
 	else:
+		store = Store.new()
+		add_child(store)
 		if not selection_path.is_empty():
 			_setup_selection()
 		_show_front()
@@ -116,6 +120,7 @@ func _return_to_library(tap_position: Vector2) -> void:
 func _show_front(songs: bool = false) -> void:
 	DisplayServer.window_set_title("RINNER")
 	var front := FrontMenu.new()
+	front.store = store
 	front.start_in_library = songs
 	front.return_chart_path = SongLibrary.restored_chart_path(_last_chart_path)
 	front.return_difficulty = _preferred_difficulty
@@ -128,6 +133,8 @@ func _show_front(songs: bool = false) -> void:
 
 
 func _play_song(path: String) -> void:
+	if store and not store.can_play(path):
+		return
 	_save_selection()
 	_last_chart_path = path
 	if current_view is FrontMenu:

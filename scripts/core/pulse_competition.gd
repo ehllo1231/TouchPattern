@@ -24,6 +24,22 @@ static func pulse_times(timing: Dictionary, duration: float, phase: float = 0.0,
 	return times
 
 
+# Unlike the energy score, each eighth gets one vote. A displaced kick
+# can move a quarter and both adjacent offbeats off a steady hat pattern.
+static func eighth_coverage(timing: Dictionary, duration: float, high: Array[Vector2]) -> float:
+	var times := pulse_times(timing, duration)
+	var aligned := 0
+	var count := 0
+	for time in times:
+		if time >= duration:
+			break
+		var attack := Grid._strongest_near(high, time, 0.060)
+		if attack.y > 0.0 and absf(attack.x - time) <= 0.008:
+			aligned += 1
+		count += 1
+	return float(aligned) / maxi(1, count)
+
+
 static func score(timing: Dictionary, duration: float, bass: Array[Vector2], broad: Array[Vector2], high: Array[Vector2], phase: float = 0.0) -> float:
 	if not timing.has("offset_seconds") or not timing.has("bpm"):
 		return -INF
@@ -128,6 +144,55 @@ static func regular(peaks: Array[Vector2], bpm: float, duration: float) -> Dicti
 	return {"error": "", "bpm": 30.0 / (period + slope), "offset_seconds": maxf(0, offset), "bpm_changes": []}
 
 
+# A syncopated bass line can outvote the downbeat over a whole song.
+# Only favor the earlier half when the opening kick, mix and hat agree,
+# and the next quarter repeats the kick without one on the offbeat.
+static func opening_accent(start: float, half: float, bass: Array[Vector2], broad: Array[Vector2], high: Array[Vector2]) -> bool:
+	if start >= half or Grid._strongest_near(bass, start, 0.012).y <= 0.0:
+		return false
+	if Grid._strongest_near(bass, start + half, 0.012).y > 0.0 or Grid._strongest_near(bass, start + 2.0 * half, 0.012).y <= 0.0:
+		return false
+	for band: Array[Vector2] in [broad, high]:
+		var first := Grid._strongest_near(band, start, 0.012)
+		var next := Grid._strongest_near(band, start + half, 0.012)
+		if first.y <= 1.5 * next.y:
+			return false
+	return true
+
+
+# Combine the phase of a coherent eighth-note train with slower local
+# changes. A single syncopation must not move neighboring search windows.
+# A different beat numbering or a large tempo excursion invalidates the guide.
+static func drift_guide(tracked: Dictionary, regular: Dictionary, duration: float) -> PackedFloat64Array:
+	var times := pulse_times(tracked, duration)
+	var half := 30.0 / float(regular.bpm)
+	var shifts := PackedFloat64Array()
+	for i in times.size():
+		var expected := float(regular.offset_seconds) + i * half
+		var delta := times[i] - expected
+		if absf(delta) >= half * 0.5:
+			return PackedFloat64Array()
+		shifts.append(delta)
+		times[i] = expected
+	# Estimate phase over four beats on each side. Ignore the small
+	# scatter between instruments, then smooth the remaining transitions.
+	const RADIUS := 8
+	var drift := PackedFloat64Array()
+	for i in shifts.size():
+		var window := shifts.slice(maxi(0, i - RADIUS), i + RADIUS + 1)
+		window.sort()
+		var median := window[window.size() >> 1]
+		drift.append(median * smoothstep(0.008, 0.016, absf(median)))
+	for i in times.size():
+		var first := maxi(0, i - RADIUS)
+		var end := mini(times.size(), i + RADIUS + 1)
+		var total := 0.0
+		for j in range(first, end):
+			total += drift[j]
+		times[i] += total / (end - first)
+	return times
+
+
 # Find distinct rising lobes before sampling the predicted eighths. This
 # separates note numbering from the sub-millisecond position measurement.
 static func _landmarks(rise: PackedFloat32Array, scale: float) -> Array[Vector2]:
@@ -166,6 +231,99 @@ static func _peak(peaks: Array[Vector2], center: float, radius: float, spread: f
 			best = peaks[i]
 			best_score = score
 	return best
+
+
+# Check the pulse numbering supplied by a populated chart against the drums.
+# A strong low note can be syncopated even when the surrounding percussion
+# follows the author's tempo. Each nearby quarter gets at most one vote.
+static func _drum_phase(peaks: Array[Vector2], center: float, period: float) -> float:
+	var radius := minf(0.085, period * 0.20)
+	var offsets := PackedFloat64Array()
+	for beat in range(-8, 9):
+		var expected := center + beat * period
+		var hit := _peak(peaks, expected, radius, radius)
+		if hit.y >= 0.003:
+			offsets.append(hit.x - expected)
+	if offsets.size() < 8:
+		return NAN
+	offsets.sort()
+	var left := 0
+	var best := 0
+	var start := 0
+	for right in offsets.size():
+		while offsets[right] - offsets[left] > 0.016:
+			left += 1
+		if right - left + 1 > best:
+			best = right - left + 1
+			start = left
+	return center + offsets[start + (best >> 1)] if best >= 8 else NAN
+
+
+static func check_bass_timing(timing: Dictionary, current: Dictionary, high: Dictionary, duration: float, phase: float) -> Dictionary:
+	if not high.has("rise"):
+		return timing
+	var peaks := _landmarks(high.rise, float(high.scale) * 0.001)
+	return _check_drum_intervals(timing, current, peaks, duration, phase)
+
+
+static func _check_drum_intervals(timing: Dictionary, current: Dictionary, peaks: Array[Vector2], duration: float, phase: float) -> Dictionary:
+	var guide := pulse_times(current, duration, phase, 1.0)
+	var times := pulse_times(timing, duration, phase, 1.0)
+	var period := 60.0 / float(current.bpm)
+	var candidates := {}
+	for i in range(1, mini(guide.size(), times.size()) - 1):
+		if absf(times[i] - guide[i]) > period * 0.25:
+			continue
+		var center := _drum_phase(peaks, guide[i], period)
+		if not is_finite(center) or absf(times[i] - center) < 0.020:
+			continue
+		var hit := _peak(peaks, center, 0.014, 0.007)
+		if hit.y >= 0.003:
+			candidates[i] = hit.x
+	# Preserve individual accents. A short-long reversal or a sustained
+	# displaced run can change the rhythm between demonstration and reply.
+	var corrected := {}
+	for i: int in candidates:
+		var jump := times[i] - 0.5 * (times[i - 1] + times[i + 1])
+		var start := i
+		var end := i
+		while candidates.has(start - 1) and start > i - 5:
+			start -= 1
+		while candidates.has(end + 1) and end < i + 5:
+			end += 1
+		if absf(jump) > minf(0.050, period * 0.12) or end - start >= 5:
+			corrected[i] = candidates[i]
+	if corrected.is_empty():
+		return timing
+	var points: Array[Vector2] = [Vector2(0.0, timing.offset_seconds)]
+	var seconds := float(timing.offset_seconds)
+	var previous := 0.0
+	var bpm := float(timing.bpm)
+	for change in timing.bpm_changes:
+		var beat := float(change.beat)
+		seconds += (beat - previous) * 60.0 / bpm
+		previous = beat
+		bpm = change.bpm
+		var i := floori(beat - phase)
+		# Preserve independently measured offbeats that still fit between
+		# the new endpoints. Interpolate only an incompatible subdivision.
+		if i >= 0 and i + 1 < times.size() and beat != i + phase and (corrected.has(i) or corrected.has(i + 1)):
+			var a := float(corrected.get(i, times[i]))
+			var b := float(corrected.get(i + 1, times[i + 1]))
+			if absf(seconds - lerpf(a, b, beat - phase - i)) > 0.020:
+				continue
+		points.append(Vector2(beat, seconds))
+	for i: int in corrected:
+		var beat := i + phase
+		var index := points.bsearch(Vector2(beat, -INF))
+		if index < points.size() and points[index].x == beat:
+			points[index].y = corrected[i]
+		else:
+			points.insert(index, Vector2(beat, corrected[i]))
+	var last := maxf(points[-1].x + 1.0, ceilf(TouchChart.seconds_to_beat(timing, duration)))
+	points.append(Vector2(last, TouchChart.beat_to_seconds(timing, last)))
+	var result := Grid.from_times(points, Grid.MAP_TOLERANCE)
+	return timing if result.is_empty() else result
 
 
 # A freely decelerating, isolated drum is tracked on its leading edge.
@@ -219,7 +377,7 @@ static func _quiet_attack(high: Dictionary, center: float, scale: float) -> floa
 	return (best + delta) * scale
 
 
-static func subdivide(timing: Dictionary, high: Dictionary, duration: float, report: Callable, repeated: bool = false, locked_until: int = -1) -> Dictionary:
+static func subdivide(timing: Dictionary, high: Dictionary, duration: float, report: Callable, repeated: bool = false, locked_until: int = -1, guide: PackedFloat64Array = PackedFloat64Array()) -> Dictionary:
 	var scale := float(high.scale) * 0.001
 	var peaks := _landmarks(high.rise, scale)
 	if peaks.is_empty():
@@ -244,7 +402,13 @@ static func subdivide(timing: Dictionary, high: Dictionary, duration: float, rep
 				time = _edge(high.rise, time, scale)
 			elif not (i == 0 and timing.get("first_beat_inferred", false)):
 				var hits := first_lobes if locked_until >= 0 else peaks
-				var hit := _peak(hits, time, 0.026 if fixed else 0.009)
+				var hit: Vector2
+				if 2 * i < guide.size():
+					hit = _peak(peaks, guide[2 * i], 0.025, 0.032)
+				elif fixed:
+					hit = _peak(hits, time, 0.026, 0.024)
+				else:
+					hit = _peak(hits, time, 0.009)
 				if hit.y >= 0.01 * strongest:
 					time = hit.x
 				elif fixed:
@@ -259,7 +423,11 @@ static func subdivide(timing: Dictionary, high: Dictionary, duration: float, rep
 		if fixed:
 			middle = TouchChart.beat_to_seconds(timing, i + 0.5)
 		# Intermediate subdivisions have more competing syncopations.
-		var hit := _peak(peaks, middle, minf(0.028, (quarters[i + 1] - quarters[i]) * 0.125), 0.024)
+		var hit: Vector2
+		if 2 * i + 1 < guide.size():
+			hit = _peak(peaks, guide[2 * i + 1], 0.025, 0.032)
+		else:
+			hit = _peak(peaks, middle, minf(0.028, (quarters[i + 1] - quarters[i]) * 0.125), 0.024)
 		if hit.y >= 0.01 * strongest and hit.x < duration:
 			points.append(Vector2(i + 0.5, hit.x))
 		elif fixed and middle < duration:

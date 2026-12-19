@@ -5,6 +5,7 @@ const PATH := "res://assets/ui/gui_layout.tres"
 const DEFAULT_GRID_SIZE := 260.0
 const MIN_GRID_SIZE := 180.0
 const MAX_GRID_SIZE := 320.0
+const MAX_ORBIT_OFFSET_Y := 160.0
 const MIN_DEMO_GLOW_MS := 20.0
 const MAX_DEMO_GLOW_MS := 600.0
 const MIN_REPEAT_TRAVEL_MS := 20.0
@@ -29,6 +30,10 @@ const MIN_DIAL_LEVEL_SCALE := 50
 const MAX_DIAL_LEVEL_SCALE := 150
 const MIN_SONG_RANK_SCALE := 50
 const MAX_SONG_RANK_SCALE := 150
+const MIN_RECORD_HOLD := 0.1
+const MAX_RECORD_HOLD := 10.0
+const MAX_RECORD_FADE := 3.0
+const DEFAULT_SWEEP_SECONDS := 1.92
 const PAUSE_PARTS: Array[StringName] = [&"restart_icon", &"restart_text", &"select_icon", &"select_text"]
 const MIN_PAUSE_SCALE := 50.0
 const MAX_PAUSE_SCALE := 200.0
@@ -61,6 +66,9 @@ const MAX_PAUSE_SCALE := 200.0
 @export_range(0, 200, 1) var title_bloom_percent := 100.0
 @export_range(0, 30, 0.5) var title_reveal_seconds := 9.0
 
+@export_range(0, 100, 1) var song_shade_percent := 30:
+	set(value):
+		song_shade_percent = clampi(value, 0, 100)
 @export_range(100, 900, 10) var song_title_weight := 280:
 	set(value):
 		song_title_weight = clampi(value, 100, 900)
@@ -82,6 +90,18 @@ var song_title_size: int:
 @export_range(MIN_SONG_RANK_SCALE, MAX_SONG_RANK_SCALE, 1) var song_rank_scale_percent := 100:
 	set(value):
 		song_rank_scale_percent = clampi(value, MIN_SONG_RANK_SCALE, MAX_SONG_RANK_SCALE)
+@export_range(MIN_RECORD_HOLD, MAX_RECORD_HOLD, 0.1) var song_achievement_seconds := 3.0:
+	set(value):
+		song_achievement_seconds = _tenths(value, MIN_RECORD_HOLD, MAX_RECORD_HOLD, 3.0)
+@export_range(MIN_RECORD_HOLD, MAX_RECORD_HOLD, 0.1) var song_best_record_seconds := 2.0:
+	set(value):
+		song_best_record_seconds = _tenths(value, MIN_RECORD_HOLD, MAX_RECORD_HOLD, 2.0)
+@export_range(0, MAX_RECORD_FADE, 0.1) var song_record_fade_seconds := 0.5:
+	set(value):
+		song_record_fade_seconds = _tenths(value, 0.0, MAX_RECORD_FADE, 0.5)
+@export_range(MIN_RECORD_HOLD, MAX_RECORD_HOLD, 0.01) var song_sweep_seconds := DEFAULT_SWEEP_SECONDS:
+	set(value):
+		song_sweep_seconds = roundf(clampf(value, MIN_RECORD_HOLD, MAX_RECORD_HOLD) * 100.0) / 100.0 if is_finite(value) else DEFAULT_SWEEP_SECONDS
 
 @export_range(100, 900, 5) var dial_title_weight := 325:
 	set(value):
@@ -139,6 +159,12 @@ var demo_glow_max_ms: float:
 @export_range(180, 320, 1) var play_grid_size := DEFAULT_GRID_SIZE:
 	set(value):
 		play_grid_size = _safe_size(value)
+@export_range(0, 100, 1) var orbit_range_percent := 50.0:
+	set(value):
+		orbit_range_percent = clampf(value, 0.0, 100.0) if is_finite(value) else 50.0
+@export_range(-MAX_ORBIT_OFFSET_Y, MAX_ORBIT_OFFSET_Y, 1) var orbit_offset_y := 0.0:
+	set(value):
+		orbit_offset_y = clampf(value, -MAX_ORBIT_OFFSET_Y, MAX_ORBIT_OFFSET_Y) if is_finite(value) else 0.0
 @export_range(MIN_TIMING_SCALE, MAX_TIMING_SCALE, 1) var timing_scale_percent := 100.0:
 	set(value):
 		timing_scale_percent = clampf(value, MIN_TIMING_SCALE, MAX_TIMING_SCALE) if is_finite(value) else 100.0

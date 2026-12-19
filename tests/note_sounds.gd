@@ -322,6 +322,17 @@ func _test_player(automatic: bool) -> void:
 	var cues: Array[StringName] = []
 	view.note_sounds.played.connect(func(source: StringName) -> void: cues.append(source))
 	view._start()
+	var mix := view.clock.player.stream as AudioStreamSynchronized
+	check(mix != null and mix.stream_count == (3 if automatic else 2), "Only AUTO pre-mixes response claps")
+	if automatic and mix != null and mix.stream_count == 3:
+		var track := mix.get_sync_stream(2) as AudioStreamWAV
+		var onset := roundi(TouchChart.beat_to_seconds(view.chart, 8.0) * track.mix_rate)
+		var data := track.data
+		var stride := 4 if track.stereo else 2
+		var margin := floori(track.mix_rate * 0.001)
+		check(data.slice((onset - margin) * stride, onset * stride).count(0) == margin * stride
+			and data.slice(onset * stride, (onset + margin) * stride).count(0) < margin * stride,
+			"AUTO clap begins within one millisecond of the authored time")
 	view.clock.pause()
 	view.clock._paused_seconds = TouchChart.beat_to_seconds(view.chart, 4.0)
 	view._process(0.0)
@@ -339,6 +350,7 @@ func _test_player(automatic: bool) -> void:
 		view._process(0.0)
 		view._process(0.0)
 		view._press(1)
+		check(not view.note_sounds.player.playing, "An AUTO judgment never doubles a pre-mixed response with a live clap")
 	else:
 		view._press(0)
 		view._press(3)

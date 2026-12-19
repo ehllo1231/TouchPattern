@@ -214,7 +214,7 @@ func _build_ui() -> void:
 	bpm_spin.custom_minimum_size.x = 105
 	bpm_controls.add_child(bpm_spin)
 	bpm_find_button = AppStyle.button("BPM 자동 찾기", _find_bpm)
-	bpm_find_button.tooltip_text = "새 채보는 첫 박자와 구간 BPM을 함께 찾아요. 변속 고려를 끄면 고정 BPM만 찾아요."
+	bpm_find_button.tooltip_text = "음원에서 첫 박자와 구간 BPM을 찾아요. 변속 고려를 끄면 고정 BPM만 찾아요."
 	bpm_controls.add_child(bpm_find_button)
 	variable_bpm_check.text = "변속 고려"
 	variable_bpm_check.tooltip_text = "패턴에서 반복되는 정박 위치로 구간 BPM을 찾아요. 기존 구간 BPM이 음원에 더 잘 맞으면 유지해요."
@@ -515,7 +515,8 @@ func _load_chart(path: String) -> bool:
 	_cancel_beat_analysis()
 	chart = result.chart
 	_fixed_draft = false
-	variable_bpm_check.button_pressed = _needs_initial_grid() or not chart.get("bpm_changes", []).is_empty()
+	# A saved chart with only an average BPM may still need a tempo map.
+	variable_bpm_check.button_pressed = true
 	chart_path = path
 	selected = 0
 	dirty = false
@@ -917,7 +918,7 @@ func _needs_initial_grid() -> bool:
 			continue
 		if chart.bpm != DEFAULT_BPM and not _fixed_draft:
 			return false
-		if not is_equal_approx(phrase.show_beat, roundf(phrase.show_beat)) or not is_equal_approx(phrase.response_beat, roundf(phrase.response_beat)):
+		if not is_equal_approx(phrase.show_beat, roundf(phrase.show_beat)):
 			return false
 		var beats := {}
 		for note in phrase.notes:
@@ -926,6 +927,12 @@ func _needs_initial_grid() -> bool:
 		var step := 0.5 if beats.has(0.5) else 1.0
 		for i in beats.size():
 			if not beats.has(i * step):
+				return false
+		if not is_equal_approx(phrase.response_beat, roundf(phrase.response_beat)):
+			# An odd number of eighths puts the mirrored response on a
+			# half beat. Only accept it if the test run fills both halves.
+			var span := beats.size() * 0.5
+			if (beats.size() > 1 and step != 0.5) or not is_equal_approx(phrase.length_beats, span) or not is_equal_approx(phrase.response_beat - phrase.show_beat, span):
 				return false
 	return true
 
@@ -1026,7 +1033,9 @@ func _poll_beat_analysis() -> void:
 		_apply_alignment(float(result.offset_seconds))
 		var after := float(chart.offset_seconds)
 		var change_ms := roundi((after - before) * 1000.0)
-		if change_ms == 0:
+		if result.get("grid_drifts", false):
+			_status("첫 박 %.3f초 (%+dms) · 구간별 차이가 있어요. ‘변속 고려’를 켜고 BPM 자동 찾기를 눌러 주세요." % [after, change_ms])
+		elif change_ms == 0:
 			_status("찾은 첫 박자가 현재 값과 같아요 · %.3f초" % after)
 		else:
 			_status("첫 박자 보정 · %.3f초 → %.3f초 (%+dms) · 구간 듣기로 확인해 보세요." % [before, after, change_ms])
@@ -1051,7 +1060,10 @@ func _poll_beat_analysis() -> void:
 	var fixed_hint := not variable_bpm_check.button_pressed and _needs_initial_grid()
 	_set_tempos(float(result.bpm), result.get("bpm_changes", []))
 	_fixed_draft = fixed_hint
-	if result.has("bpm_changes"):
+	if result.get("measured_grid", false):
+		offset_spin.value = float(result.offset_seconds)
+		_status("변속 분석 완료 · 시작 %.3f BPM · 첫 박 %.3f초 · 변속 %d곳" % [float(result.bpm), offset_spin.value, result.bpm_changes.size()])
+	elif result.has("bpm_changes"):
 		_status("변속 분석 완료 · 시작 %.3f BPM, 변속 %d곳 · 구간 BPM에서 시작 박과 BPM을 확인하세요." % [float(result.bpm), result.bpm_changes.size()])
 	elif result.get("grid_drifts", false):
 		_status("고정 %.3f BPM에서는 구간에 따라 정박이 밀려요. 첫 박자 오프셋을 맞춘 뒤 ‘변속 고려’를 켜고 다시 찾아 주세요." % float(result.bpm))

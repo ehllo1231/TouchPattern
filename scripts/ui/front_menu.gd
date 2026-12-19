@@ -10,8 +10,16 @@ const COVER_SHADER = preload("res://scripts/ui/song_cover.gdshader")
 
 const BestRecords = preload("res://scripts/core/best_records.gd")
 const Difficulty = preload("res://scripts/ui/chart_difficulty.gd")
+const Store = preload("res://scripts/store/rinner_store.gd")
+const UpgradeSheet = preload("res://scripts/ui/upgrade_sheet.gd")
+
+var store: Store
+var upgrade: UpgradeSheet
+var brand: Label
+var _android_back_until := 0
 
 var records_directory := BestRecords.DIRECTORY
+var preview_achievement := RhythmSession.Achievement.NONE
 var preview_accuracy := -1.0:
 	set(value):
 		preview_accuracy = value
@@ -42,6 +50,7 @@ var long_level_label: Label
 var song_status: Label
 var song_rule := ColorRect.new()
 var best_record := VBoxContainer.new()
+var record_heading := preload("res://scripts/ui/record_heading.gd").new()
 var record_values := VBoxContainer.new()
 var _layout: GuiLayout
 var _info_theme := Theme.new()
@@ -118,6 +127,14 @@ func _ready() -> void:
 	title_touch.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	title_touch.accessibility_name = "RINNER · 곡 선택으로"
 	title_touch.pressed.connect(show_library)
+	if store:
+		upgrade = UpgradeSheet.new()
+		upgrade.store = store
+		upgrade.total = tracks.size()
+		add_child(upgrade)
+		upgrade.dismissed.connect(_resume_selection)
+		store.changed.connect(_update_access)
+		_update_access()
 	resized.connect(_layout_ui)
 	get_viewport().size_changed.connect(_layout_ui)
 	_layout_ui()
@@ -175,6 +192,9 @@ func replay_sky_intro() -> void:
 
 func apply_song_layout(layout: GuiLayout) -> void:
 	_layout = layout
+	for image: TextureRect in [previous_cover, cover]:
+		image.material.set_shader_parameter("shade_strength", layout.song_shade_percent / 100.0)
+	record_heading.apply_layout(layout)
 	dial.apply_nameplate_layout(layout)
 	_title_units = GuiLayout.font_layout_units(layout.song_title_size_pt, layout.song_title_spacing)
 	var spacing := roundi(layout.song_title_spacing * _title_units)
@@ -243,14 +263,49 @@ func _build_library_header() -> void:
 	dial.accent_color_changed.connect(library_header.set_color)
 	_style_select_rule(library_header, false)
 	library_view.add_child(library_header)
-	var brand := _label(library_header, "RINNER", &"SelectBrand", Color("fbf9ff"))
+	brand = _label(library_header, "RINNER", &"SelectBrand", Color("fbf9ff"))
 	brand.position.y = HEADER_TOP_PADDING
 	brand.size = Vector2(library_header.size.x, 30)
-	_shadow_caption(brand)
 	var caption := _label(library_header, "SONG SELECT", &"SelectCaption", Color("f3f1fa"))
 	caption.position.y = 47
 	caption.size = Vector2(library_header.size.x, 22)
-	_shadow_caption(caption)
+	for line: Label in [brand, caption]:
+		line.pivot_offset = library_header.size * 0.5 - line.position
+		# A resize on the title screen leaves hidden labels sampled at the old scale.
+		line.visibility_changed.connect(func() -> void:
+			line.oversampling_with_scale = (CanvasItem.OVERSAMPLING_WITH_SCALE_ENABLED
+					if line.is_visible_in_tree() else CanvasItem.OVERSAMPLING_WITH_SCALE_PARENT_NODE)
+		)
+		line.add_theme_color_override("font_outline_color", Color(0.025, 0.04, 0.075, 0.36))
+		line.add_theme_constant_override("outline_size", 2)
+		line.add_theme_color_override("font_shadow_color", Color(0.025, 0.04, 0.075, 0.25))
+		line.add_theme_constant_override("shadow_offset_x", 0)
+		line.add_theme_constant_override("shadow_offset_y", 1)
+		line.add_theme_constant_override("shadow_outline_size", 3)
+
+
+func _update_access() -> void:
+	brand.text = "RINNER" if store.full else "RINNER Lite"
+	if store.full:
+		brand.remove_theme_font_override("font")
+	else:
+		brand.add_theme_font_override("font", AppStyle.game_font(390, 4))
+	var locked := PackedByteArray()
+	for song in tracks:
+		locked.append(int(not store.can_play(song.path)))
+	dial.set_locked(locked)
+
+
+func _resume_selection(tap_position: Vector2, key: Key) -> void:
+	# A single Android Back can reach the menu again just after closing the sheet.
+	if OS.has_feature("android"):
+		_android_back_until = Time.get_ticks_msec() + 280
+	back_button.disabled = false
+	dial.mouse_filter = Control.MOUSE_FILTER_STOP
+	dial.focus_mode = Control.FOCUS_ALL
+	dial.grab_focus()
+	# Confirming and returning use the same spot. Absorb the entire tap burst.
+	dial.ignore_repeated_return_input(tap_position, key, true)
 
 
 func _style_select_rule(rect: ColorRect, fade_right_only: bool) -> void:
@@ -266,9 +321,8 @@ func _build_best_record() -> void:
 	best_record.alignment = BoxContainer.ALIGNMENT_CENTER
 	best_record.add_theme_constant_override("separation", 0)
 	library_view.add_child(best_record)
-	var heading := _label(best_record, "BEST RECORD", &"RecordHeading", Color("d5dae5"))
-	heading.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	_shadow_caption(heading)
+	best_record.add_child(record_heading)
+	_shadow_caption(record_heading)
 	record_values.size_flags_horizontal = Control.SIZE_SHRINK_END
 	record_values.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	record_values.add_theme_constant_override("separation", -2)
@@ -375,8 +429,10 @@ func _show_record(chart: Dictionary) -> void:
 	var record: Dictionary
 	if preview_accuracy >= 0.0:
 		record = {"score": roundi(chart.notes * 1000 * preview_accuracy / 100.0), "accuracy": preview_accuracy}
+		record_heading.show_achievement(preview_achievement)
 	else:
 		record = BestRecords.read_record(chart.path, records_directory)
+		record_heading.show_achievement(BestRecords.achievement_for(record))
 	record_score.text = AppStyle.score_text(record.score) if not record.is_empty() else "—"
 	record_rank = BestRecords.rank_for(record.accuracy) if not record.is_empty() else ""
 	record_accuracy.text = "%.1f%%" % record.accuracy if not record.is_empty() else "—"
@@ -566,6 +622,7 @@ func _set_info_type(compact: bool) -> void:
 	best_record.position = Vector2(358, 418)
 	best_record.size = Vector2(148, 104)
 	_set_label_style(&"RecordHeading", 17 if compact else 13, AppStyle.game_font(495, 1))
+	record_heading.set_compact(compact)
 	var score_face := AppStyle.display_font(325 if compact else 250)
 	score_face.opentype_features = {TextServerManager.get_primary_interface().name_to_tag("tnum"): 1}
 	_set_label_style(&"RecordScore", 29 if compact else 26, score_face)
@@ -587,8 +644,8 @@ func _set_info_type(compact: bool) -> void:
 		number_width = maxf(number_width, font.get_string_size(digit.repeat(3), HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x)
 	bpm_value.custom_minimum_size.x = ceilf(number_width)
 	song_metadata.add_theme_constant_override("separation", 5)
-	_set_label_style(&"SelectBrand", 20 if compact else 17, AppStyle.game_font(350 if compact else 320, 10 if compact else 11))
-	_set_label_style(&"SelectCaption", 15 if compact else 9, AppStyle.game_font(430 if compact else 365, 3 if compact else 5))
+	_set_label_style(&"SelectBrand", 17, AppStyle.game_font(350 if compact else 320, 11))
+	_set_label_style(&"SelectCaption", 9, AppStyle.game_font(480 if compact else 365, 5))
 
 
 func _set_label_style(style: StringName, font_size: int, font: Font) -> void:
@@ -639,6 +696,16 @@ func _position_library_header(safe_top_px: int, pixel_scale: float) -> void:
 	origin.y += maxf(0.0, safe_top_px / pixel_scale - HEADER_TOP_PADDING)
 	back_button.position = origin + Vector2(0, 6)
 	library_header.position = Vector2((DESIGN_SIZE.x - library_header.size.x) * 0.5, origin.y)
+	# Keep both lines at native resolution down to 320 x 568. Snap their shared
+	# center so that thin strokes don't blend into their shadows between pixels.
+	var text_scale := clampf(1.0 / pixel_scale, 1.0, 1.7)
+	var center := library_header.size * 0.5
+	var center_px := get_viewport().get_stretch_transform() * library_header.get_global_transform_with_canvas() * center
+	var snapped_center := center + (center_px.round() - center_px) / pixel_scale
+	for line: Label in library_header.get_children():
+		line.position = snapped_center - line.pivot_offset
+		line.scale = Vector2.ONE * text_scale
+	library_header.material.set_shader_parameter("text_scale", text_scale)
 
 
 func _layout_covers() -> void:
@@ -670,7 +737,9 @@ func show_title(animated: bool = true) -> void:
 
 
 func go_back() -> void:
-	if screen == "songs":
+	if upgrade and upgrade.visible:
+		upgrade.dismiss()
+	elif screen == "songs" and Time.get_ticks_msec() >= _android_back_until:
 		show_title()
 
 
@@ -696,6 +765,8 @@ func _switch_screen(target: String, animated: bool) -> void:
 		cover_layer.visible = screen != "title"
 		if leaving_title:
 			cover_layer.modulate.a = 0.0 if animated else 1.0
+			# Even the shortest achievement hold should start at full brightness.
+			record_heading.process_mode = Node.PROCESS_MODE_DISABLED
 		if screen == "title":
 			replay_sky_intro()
 			if title_music_enabled:
@@ -705,6 +776,7 @@ func _switch_screen(target: String, animated: bool) -> void:
 		title_touch.visible = screen == "title"
 		title_touch.disabled = false
 		if screen == "songs":
+			record_heading.process_mode = Node.PROCESS_MODE_INHERIT
 			dial.mouse_filter = Control.MOUSE_FILTER_STOP
 			dial.focus_mode = Control.FOCUS_ALL
 			if not tracks.is_empty():
@@ -729,10 +801,17 @@ func _switch_screen(target: String, animated: bool) -> void:
 
 
 func _play_track(index: int) -> void:
-	if _switching or screen != "songs" or index < 0 or index >= tracks.size():
+	if _switching or screen != "songs" or index < 0 or index >= tracks.size() or (upgrade and upgrade.visible):
 		return
 	var chart := dial.chart_index(index)
 	if chart < 0:
+		return
+	if store and not store.can_play(tracks[index].charts[chart].path):
+		dial.select_index(index, false)
+		dial.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		dial.focus_mode = Control.FOCUS_NONE
+		back_button.disabled = true
+		upgrade.open()
 		return
 	_switching = true
 	_stop_song_preview()
@@ -743,6 +822,11 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	if not event is InputEventKey or not event.pressed or event.echo or _switching:
 		return
 	var key: int = event.physical_keycode if event.physical_keycode != 0 else event.keycode
+	if upgrade and upgrade.visible:
+		if key == KEY_ESCAPE:
+			upgrade.dismiss()
+		get_viewport().set_input_as_handled()
+		return
 	if key in [KEY_SPACE, KEY_ENTER, KEY_KP_ENTER]:
 		get_viewport().set_input_as_handled()
 		if screen == "title":

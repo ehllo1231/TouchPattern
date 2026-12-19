@@ -45,8 +45,9 @@ func find_song(songs: Array[Dictionary], name: String) -> Dictionary:
 
 
 func check_renamed_charts() -> void:
-	var records := fixture.path_join("old_records")
 	for previous: String in SongLibrary.RENAMED_CHARTS:
+		# Separate former names that now resolve to the same chart.
+		var records := fixture.path_join("old_records").path_join(previous.sha256_text())
 		var path := SongLibrary.restored_chart_path(previous)
 		var title := path.get_base_dir().get_file()
 		var entry := SongLibrary.track(path)
@@ -61,7 +62,7 @@ func check_renamed_charts() -> void:
 		write(records.path_join(path.sha256_text() + ".cfg"), "[play]\nrecord={\"score\":23456}\n")
 		check(FrontMenu.BestRecords.read_record(path, records).get("score") == 23456,
 				"A newer score takes precedence over the previous record: " + path)
-	remove_tree(records)
+	remove_tree(fixture.path_join("old_records"))
 
 
 func tap_dial(dial: Control, local_point: Vector2) -> void:
@@ -154,6 +155,30 @@ func header_top_center(front: FrontMenu) -> Vector2:
 	return Vector2(bounds.get_center().x, bounds.position.y)
 
 
+func check_rendered_header(front: FrontMenu) -> void:
+	# Start small while the title still hides the library, then resize while visible.
+	var saved_mode := root.content_scale_mode
+	root.content_scale_mode = Window.CONTENT_SCALE_MODE_DISABLED
+	var paper := ColorRect.new()
+	paper.size = Vector2(320, 56)
+	front.add_child(paper)
+	front.move_child(paper, front.stage.get_index())
+	front.size = Vector2(320, 568)
+	front.show_library(false)
+	await RenderingServer.frame_post_draw
+	var region := Rect2i(100, 0, 120, 52)
+	var first := root.get_texture().get_image().get_region(region)
+	check(first.get_pixel(60, 30).get_luminance() > 0.99, "The white cover stays white between the two lines")
+	front.size = Vector2(540, 960)
+	await RenderingServer.frame_post_draw
+	front.size = Vector2(320, 568)
+	await RenderingServer.frame_post_draw
+	var resized := root.get_texture().get_image().get_region(region)
+	check(first.get_data() == resized.get_data(), "First entry and resizing to the same small screen render identical lettering")
+	paper.free()
+	root.content_scale_mode = saved_mode
+
+
 func check_cover_header(front: FrontMenu, shared_index: int, default_index: int) -> void:
 	# The two covers leave different amounts of space above the fitted image.
 	front.size = Vector2(360, 820)
@@ -168,7 +193,12 @@ func check_cover_header(front: FrontMenu, shared_index: int, default_index: int)
 	check(header_top_center(front).is_equal_approx(Vector2(180, 0)), "Settling on a shorter cover cannot lower the heading")
 	front.dial.select_chart(shared_index, 1, false)
 	check(header_top_center(front).is_equal_approx(Vector2(180, 0)), "Difficulty changes preserve the heading position")
-	for screen_size in [Vector2(1080, 2340), Vector2(1440, 3120), Vector2(390, 844), Vector2(540, 960)]:
+	var brand := front.library_header.get_child(0) as Label
+	var caption := front.library_header.get_child(1) as Label
+	# Treat each test size as physical pixels even in the 64 x 64 headless window.
+	var saved_mode := root.content_scale_mode
+	root.content_scale_mode = Window.CONTENT_SCALE_MODE_DISABLED
+	for screen_size in [Vector2(1080, 2340), Vector2(1440, 3120), Vector2(390, 844), Vector2(320, 568), Vector2(540, 960)]:
 		front.size = screen_size
 		var heading := front.library_header.get_global_rect()
 		var back := front.back_button.get_global_rect()
@@ -176,6 +206,15 @@ func check_cover_header(front: FrontMenu, shared_index: int, default_index: int)
 				and heading.end.x < screen_size.x and back.end.x < heading.position.x
 				and absf(heading.get_center().y - back.get_center().y) < back.size.y * 0.1,
 				"The logo and back arrow share the top row on %s" % screen_size)
+		var brand_font := brand.get_theme_font("font", brand.theme_type_variation) as FontVariation
+		var caption_font := caption.get_theme_font("font", caption.theme_type_variation) as FontVariation
+		check(brand.scale.is_equal_approx(caption.scale)
+				and brand.get_theme_font_size("font_size", brand.theme_type_variation) == 17
+				and caption.get_theme_font_size("font_size", caption.theme_type_variation) == 9
+				and brand_font.spacing_glyph == 11 and caption_font.spacing_glyph == 5,
+				"RINNER and SONG SELECT scale together with their original sizes and tracking on %s" % screen_size)
+	check(brand.scale.is_equal_approx(Vector2.ONE), "The default window retains the original lettering scale")
+	root.content_scale_mode = saved_mode
 	# A 1440x3120 Android window with canvas_items stretch has a 540x1170 viewport.
 	front.size = Vector2(540, 1170)
 	var pixel_scale := 1440.0 / 540.0
@@ -251,6 +290,8 @@ func _run() -> void:
 	front.songs_root = fixture
 	front.records_directory = fixture.path_join("records")
 	root.add_child(front)
+	if DisplayServer.get_name() != "headless":
+		await check_rendered_header(front)
 	front.size = Vector2(540, 960)
 	front.show_library(false)
 	var mixed_index := -1

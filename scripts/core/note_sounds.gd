@@ -207,8 +207,8 @@ func play_demo() -> void:
 	_play(&"demo", config.demo_enabled)
 
 
-func play_input() -> void:
-	_play(&"input", config.input_enabled)
+func play_input(already_mixed: bool = false) -> void:
+	_play(&"input", config.input_enabled, already_mixed)
 
 
 func play_preview(already_mixed: bool = false) -> void:

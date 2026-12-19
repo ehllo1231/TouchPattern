@@ -27,12 +27,15 @@ func _run() -> void:
 	await process_frame
 	check(editor.player_preview.preview_mode and editor.player_preview.chart.is_empty() and not editor.player_preview.clock.running and not editor.player_preview.input_pad.interactive, "Preview uses the real player UI without starting a song or accepting gameplay input")
 	check(not editor.unsaved and editor.save_button.disabled, "A fresh layout starts at the saved defaults")
+	check_orbit_settings(editor)
 	var readout := editor.player_preview.timing_readout
 	check(readout.visible and readout.value_label.text == "SLOW +40ms" and readout._fade == null, "The game editor holds a sample of the real detailed judgment")
 	editor.size_sliders.demo_grid_size.value = 300
 	editor.size_spins.play_grid_size.value = 180
 	check(editor.player_preview.demo_pad.size == Vector2(300, 300) and editor.player_preview.input_pad.size == Vector2(180, 180), "Slider and numeric input independently resize the real preview grids")
 	check(editor.size_spins.demo_grid_size.value == 300 and editor.size_sliders.play_grid_size.value == 180 and editor.unsaved, "Both input styles stay synchronized and mark the edit as unsaved")
+	editor.size_spins.orbit_range_percent.value = 78
+	editor.size_sliders.orbit_offset_y.value = -32
 	var graph := editor.fade_graph
 	var press := InputEventMouseButton.new()
 	press.button_index = MOUSE_BUTTON_LEFT
@@ -58,6 +61,12 @@ func _run() -> void:
 	old_file.store_line("song_title_size = 31")
 	old_file.close()
 	var migrated := GuiLayout.read(old_path)
+	check(not FileAccess.get_file_as_string(old_path).contains("song_shade_percent") and migrated.song_shade_percent == 30,
+			"Existing layouts use a 30% song cover shade without migration")
+	check(migrated.song_achievement_seconds == 3.0 and migrated.song_best_record_seconds == 2.0
+			and migrated.song_record_fade_seconds == 0.5, "Older layouts start with the six-second record cycle")
+	check(migrated.song_sweep_seconds == 1.92, "Older layouts use the original three-second hold's glint speed")
+	check(migrated.orbit_range_percent == 50 and migrated.orbit_offset_y == 0, "Legacy layouts keep the default orbit range and center")
 	check(is_equal_approx(migrated.song_title_size_pt, 23.3) and is_equal_approx(migrated.dial_title_size_pt, 13.5), "Legacy pixel sizes convert to tenths of a point while nameplates receive their own default")
 	check(not FileAccess.get_file_as_string(old_path).contains("dial_title_zoom_percent") and migrated.dial_title_zoom_percent == 8, "Layouts saved before the zoom setting retain the 8% center enlargement")
 	check(migrated.demo_glow_quarter_ms == 375 and migrated.demo_glow_eighth_ms == 200 and migrated.demo_glow_sixteenth_ms == 120, "Legacy layouts keep their long-gap time and receive independent faster-note defaults")
@@ -84,6 +93,7 @@ func _run() -> void:
 	editor.save_button.pressed.emit()
 	var saved := GuiLayout.read(layout_path)
 	check(saved.demo_grid_size == 300 and saved.play_grid_size == 180 and not editor.unsaved, "Save persists both grid sizes and clears the unsaved state")
+	check(saved.orbit_range_percent == 78 and saved.orbit_offset_y == -32, "Save persists the orbit range and vertical offset")
 	check(saved.timing_scale_percent == 140 and saved.timing_offset_x == 45 and saved.timing_offset_y == 170, "Save persists the detailed judgment size and position")
 	var player := PlayerView.new()
 	player.gui_layout_path = layout_path
@@ -93,6 +103,8 @@ func _run() -> void:
 	player.note_sounds.set_volume_percent(0.0, false)
 	await process_frame
 	check(player.demo_pad.size == editor.player_preview.demo_pad.size and player.input_pad.size == editor.player_preview.input_pad.size, "A real game loads exactly the saved preview geometry")
+	check(player.decor.orbit_material.get_shader_parameter("range_percent") == 78.0
+			and player.decor.orbit.get_rect().get_center().y == StageDecor.ORBIT_CENTER.y - 32, "Gameplay renders the saved orbit settings")
 	check(player.gui_layout.fade_points() == delayed_fade and player.gui_layout.diamond_distance == 100.0, "Gameplay loads the saved diamond settings")
 	var cue_chart := {"bpm": 120, "offset_seconds": 0.2, "bpm_changes": [{"beat": 4, "bpm": 60}], "phrases": [
 		{"show_beat": 14, "response_beat": 18, "length_beats": 4, "notes": []},
@@ -123,6 +135,8 @@ func _run() -> void:
 	editor.size_spins.demo_grid_size.value = 180
 	editor.size_sliders.play_grid_size.value = 300
 	editor.size_spins.timing_offset_y.value = 180
+	editor.size_spins.orbit_range_percent.value = 0
+	editor.size_sliders.orbit_offset_y.value = 52
 	await process_frame
 	editor.size_spins.play_grid_size.get_line_edit().grab_focus()
 	await process_frame
@@ -140,6 +154,8 @@ func _run() -> void:
 	player._notification(MainLoop.NOTIFICATION_APPLICATION_FOCUS_IN)
 	check(player.demo_pad.size.x == 180 and player.input_pad.size.x == 320, "Returning to the game reloads a saved layout without restarting")
 	check(player.timing_readout.position == readout.position and player.gui_layout.timing_offset_y == 180, "Returning to the game reloads the readout position")
+	check(player.decor.orbit_material.get_shader_parameter("range_percent") == 0.0
+			and player.decor.orbit.get_rect().get_center().y == StageDecor.ORBIT_CENTER.y + 52, "Returning to the game reloads the zero range and positive orbit offset")
 	editor.screen_select.select(2)
 	editor.screen_select.item_selected.emit(2)
 	var warning := editor.player_preview.transition_warning
@@ -334,6 +350,9 @@ func _run() -> void:
 	editor.reset_button.pressed.emit()
 	check(editor.layout.fade_points() == GuiLayout.new().fade_points(), "Reset restores the three default graph points")
 	check(editor.layout.demo_grid_size == 260 and editor.layout.play_grid_size == 260 and editor.unsaved, "Reset restores defaults in the preview and waits for Save")
+	check(editor.size_spins.orbit_range_percent.value == 50 and editor.size_sliders.orbit_offset_y.value == 0
+			and editor.player_preview.decor.orbit_material.get_shader_parameter("range_percent") == 50.0
+			and editor.player_preview.decor.orbit.get_rect().get_center().y == 403.0, "Reset restores the default orbit in both the controls and preview")
 	check(editor.layout.timing_scale_percent == 100 and editor.layout.timing_offset_x == 0 and editor.layout.timing_offset_y == 0, "Reset restores the default readout size and position")
 	check(GuiLayout.read(layout_path).play_grid_size == 320, "Reset does not overwrite the saved layout immediately")
 	pick(editor.screen_select, GuiEditor.Screen.SONG_SELECT)
@@ -352,6 +371,15 @@ func _run() -> void:
 	check(invalid.demo_grid_size == 260 and invalid.play_grid_size == 320, "Invalid and out-of-range resource values stay within usable limits")
 	invalid.play_grid_size = -20
 	check(invalid.play_grid_size == 180, "A negative size cannot create an unusable touch target")
+	invalid.orbit_range_percent = NAN
+	invalid.orbit_offset_y = INF
+	check(invalid.orbit_range_percent == 50 and invalid.orbit_offset_y == 0, "Non-finite orbit values use the defaults")
+	invalid.orbit_range_percent = -1
+	invalid.orbit_offset_y = -161
+	check(invalid.orbit_range_percent == 0 and invalid.orbit_offset_y == -160, "Orbit settings clamp to their lower limits")
+	invalid.orbit_range_percent = 101
+	invalid.orbit_offset_y = 161
+	check(invalid.orbit_range_percent == 100 and invalid.orbit_offset_y == 160, "Orbit settings clamp to their upper limits")
 	invalid.dial_title_zoom_percent = -1
 	check(invalid.dial_title_zoom_percent == 0, "A negative resource zoom clamps to 0%")
 	invalid.dial_title_zoom_percent = 31
@@ -369,6 +397,28 @@ func _run() -> void:
 	await create_timer(0.15).timeout
 	print("GUI editor: %d checks, %d failures" % [checks, failures.size()])
 	quit(0 if failures.is_empty() else 1)
+
+
+func check_orbit_settings(editor: GuiEditor) -> void:
+	var decor := editor.player_preview.decor
+	var cue_rect := decor.diamonds.get_rect()
+	var demo_rect := editor.player_preview.demo_pad.get_rect()
+	check(not editor.size_sliders.demo_grid_size.scrollable and not editor.size_sliders.orbit_range_percent.scrollable
+			and not editor.size_sliders.orbit_offset_y.scrollable, "Scrolling to the orbit settings cannot change game sliders along the way")
+	for control: Range in [editor.size_spins.orbit_range_percent, editor.size_sliders.orbit_range_percent]:
+		check(control.min_value == 0 and control.max_value == 100 and control.step == 1 and control.value == 50, "Orbit range controls start at 50% and support 0–100%")
+	for control: Range in [editor.size_spins.orbit_offset_y, editor.size_sliders.orbit_offset_y]:
+		check(control.min_value == -160 and control.max_value == 160 and control.step == 1 and control.value == 0, "Orbit offset controls start at zero and support ±160 px")
+	editor.size_sliders.orbit_range_percent.value = 100
+	check(editor.unsaved and editor.size_spins.orbit_range_percent.value == 100 and decor.orbit_material.get_shader_parameter("range_percent") == 100.0,
+			"Dragging the range slider updates the numeric field and orbit shader immediately")
+	editor.size_spins.orbit_range_percent.value = 50
+	editor.size_spins.orbit_offset_y.value = -160
+	check(editor.unsaved and editor.size_sliders.orbit_offset_y.value == -160 and decor.orbit.get_rect().get_center().y == StageDecor.ORBIT_CENTER.y - 160,
+			"Entering a negative orbit offset updates the slider and moves the preview up")
+	check(decor.diamonds.get_rect() == cue_rect and editor.player_preview.demo_pad.get_rect() == demo_rect, "Moving the orbit leaves the transition cue and demo grid in place")
+	editor.size_sliders.orbit_offset_y.value = 0
+	check(not editor.unsaved, "Returning both orbit controls to the saved values clears the pending edit")
 
 
 func mouse_event_at(point: Vector2, held: bool, motion := false, shift := false, ctrl := false) -> void:
@@ -723,6 +773,61 @@ func check_song_rank(editor: GuiEditor) -> void:
 	editor.song_sections.current_tab = 0
 
 
+func check_record_settings(editor: GuiEditor) -> void:
+	var menu := editor.title_preview
+	var heading := menu.record_heading
+	var grade := menu.record_rank
+	var point := editor.preview_frame.get_global_transform_with_canvas() * heading.get_global_rect().get_center()
+	await mouse_event_at(point, true)
+	await mouse_event_at(point, false)
+	check(editor.record_settings.is_visible_in_tree() and heading.achievement == RhythmSession.Achievement.FULL_COMBO
+			and heading.neon.visible and not editor.unsaved, "Clicking BEST RECORD starts a full-combo preview without editing the layout")
+	var sweep: SpinBox = editor.size_spins.song_sweep_seconds
+	var slider: HSlider = editor.size_sliders.song_sweep_seconds
+	for control: Range in [sweep, slider]:
+		check(control.is_visible_in_tree() and control.min_value == 0.1 and control.max_value == 10.0
+				and control.step == 0.01 and is_equal_approx(control.value, 1.92), "Sweep controls support hundredths of a second")
+	slider.value = 0.96
+	check(is_equal_approx(sweep.value, 0.96) and editor.unsaved
+			and is_equal_approx(heading.neon.material.get_shader_parameter("sweep_rate"), 2.0),
+			"Halving the duration doubles the full-combo sweep speed")
+	sweep.value = 1.92
+	pick(editor.record_variant, 1)
+	check(heading.achievement == RhythmSession.Achievement.ALL_PERFECT and menu.record_accuracy.text == "100.0%"
+			and not editor.unsaved, "All-perfect preview uses its own sample without dirtying the layout")
+	editor.size_sliders.song_achievement_seconds.value = 1.2
+	editor.size_spins.song_best_record_seconds.value = 0.8
+	editor.size_sliders.song_record_fade_seconds.value = 0
+	check(is_equal_approx(slider.value, 1.92) and editor.sweep_hint.text.contains("1.2"),
+			"A short hold shows the fitted sweep duration without overwriting the requested time")
+	sweep.value = 0.73
+	check(is_equal_approx(slider.value, 0.73) and not editor.sweep_hint.text.contains("1.2"),
+			"Typing a shorter sweep updates the slider and clears the fitted-time hint")
+	check(is_equal_approx(editor.size_spins.song_achievement_seconds.value, 1.2)
+			and is_equal_approx(editor.size_sliders.song_best_record_seconds.value, 0.8)
+			and editor.unsaved, "Both hold times update independently in tenths")
+	heading._process(1.21)
+	check(not heading.neon.visible and heading.self_modulate.a == 1.0, "Zero fade switches immediately to BEST RECORD")
+	heading._process(0.8)
+	check(heading.neon.visible and heading.self_modulate.a == 0.0, "Zero fade switches back at the next period")
+	editor.size_spins.song_record_fade_seconds.value = 0.7
+	editor._save()
+	var saved := GuiLayout.read(layout_path)
+	check(saved.song_record_fade_seconds == 0.7 and saved.song_best_record_seconds == 0.8
+			and saved.song_achievement_seconds == 1.2 and saved.song_sweep_seconds == 0.73,
+			"All four record times survive reopening the layout")
+	heading._process(1.7)
+	check(heading.self_modulate.a > 0.0 and heading.self_modulate.a < 1.0, "The preview uses the edited transition time")
+	editor.reset_button.pressed.emit()
+	check(heading.neon.visible and editor.layout.song_best_record_seconds == 2.0 and editor.layout.song_achievement_seconds == 3.0
+			and editor.layout.song_record_fade_seconds == 0.5 and editor.layout.song_sweep_seconds == 1.92
+			and editor.layout.dial_title_zoom_percent == 30, "Resetting the record tab restores only its durations and restarts the preview")
+	editor._save()
+	editor.song_sections.current_tab = 0
+	check(menu.record_rank == grade and not heading.neon.visible and not editor.unsaved,
+			"Leaving the record tab restores the selected rank and stops the sample animation")
+
+
 func check_level_size(editor: GuiEditor) -> void:
 	var dial := editor.title_preview.dial
 	var bounds := dial.diamond_rect(dial.selected)
@@ -750,6 +855,12 @@ func check_level_size(editor: GuiEditor) -> void:
 	check(dial.preview_level == 0 and not editor.unsaved, "Leaving the inspector restores real chart levels")
 
 
+func check_cover_shade(menu: FrontMenu, percent: int) -> void:
+	for layer: TextureRect in [menu.cover, menu.previous_cover]:
+		check(is_equal_approx(layer.material.get_shader_parameter("shade_strength"), percent / 100.0),
+				"Both sides of a cover transition use the same %d%% shade" % percent)
+
+
 func check_song_settings(editor: GuiEditor) -> void:
 	pick(editor.screen_select, GuiEditor.Screen.SONG_SELECT)
 	var menu := editor.title_preview
@@ -764,6 +875,7 @@ func check_song_settings(editor: GuiEditor) -> void:
 	check(menu.selected_track == short_index and title.text == menu.tracks[short_index].title and not editor.unsaved, "Choosing a preview song changes the title without editing the layout")
 	check(not menu.song_preview_enabled and menu._preview_dwell.is_stopped(), "Browsing the editor library leaves preview audio idle")
 	await check_song_rank(editor)
+	await check_record_settings(editor)
 	await check_level_size(editor)
 	check(not editor.dial_preview_button.is_visible_in_tree(), "Dial playback belongs to the nameplate tab")
 	editor.song_sections.current_tab = 1
@@ -785,6 +897,19 @@ func check_song_settings(editor: GuiEditor) -> void:
 	editor.save_button.pressed.emit()
 	pick(editor.preview_song, short_index)
 	editor.song_sections.current_tab = 0
+	var shade_slider: HSlider = editor.size_sliders.song_shade_percent
+	var shade_field: SpinBox = editor.size_spins.song_shade_percent
+	for control: Range in [shade_slider, shade_field]:
+		check(control.is_visible_in_tree() and control.min_value == 0 and control.max_value == 100 and control.step == 1
+				and control.value == 30, "Song info offers a 0–100% cover shade in one-percent steps, initially 30%")
+	shade_slider.value = 0
+	check(shade_field.value == 0 and editor.unsaved, "Removing the shade updates the numeric field")
+	check_cover_shade(menu, 0)
+	shade_field.value = 100
+	check(shade_slider.value == 100, "Typing the maximum shade updates the slider")
+	check_cover_shade(menu, 100)
+	shade_field.value = 30
+	check(not editor.unsaved, "Returning the shade to its saved value clears the pending edit")
 	var bpm_position := menu.song_metadata.position
 	var header_stroke: Variant = menu.library_header.material.get_shader_parameter("stroke_scale")
 	var tag := TextServerManager.get_primary_interface().name_to_tag("wght")
@@ -817,6 +942,7 @@ func check_song_settings(editor: GuiEditor) -> void:
 	editor.reset_button.pressed.emit()
 	editor.save_button.pressed.emit()
 	editor.size_sliders.song_title_weight.value = 730
+	shade_slider.value = 37
 	editor.size_spins.song_title_size_pt.value = 26.9
 	var size_at_26_9 := title.get_theme_font_size("font_size") * title.scale.y
 	editor.size_sliders.song_title_size_pt.value = 27.0
@@ -847,6 +973,7 @@ func check_song_settings(editor: GuiEditor) -> void:
 	check_nameplates(menu, 16.3, 0.8, 650, 21)
 	check(is_equal_approx(title.get_theme_font_size("font_size") * title.scale.y, size_at_27) and is_equal_approx(editor.layout.song_title_spacing, 1.3) and editor.layout.song_title_weight == 730, "Nameplate edits leave the information title size, tracking and weight intact")
 	pick(editor.preview_song, (short_index + 1) % menu.tracks.size())
+	check_cover_shade(menu, 37)
 	check_nameplates(menu, 16.3, 0.8, 650, 21)
 	face = title.get_theme_font("font") as FontVariation
 	check(is_equal_approx(face.spacing_glyph * title.scale.x, 1.3) and face.variation_opentype[tag] == 730, "Switching songs keeps the shared information title settings")
@@ -864,19 +991,25 @@ func check_song_settings(editor: GuiEditor) -> void:
 	game.song_preview_enabled = false
 	root.add_child(game)
 	game.dial.select_index(short_index, false)
+	check_cover_shade(game, 37)
 	var game_face := game.song_title_label.get_theme_font("font") as FontVariation
 	check(game_face.variation_opentype[tag] == 730 and is_equal_approx(game_face.spacing_glyph * game.song_title_label.scale.x, 1.3) and game.song_title_label.get_theme_font_size("font_size") == fitted_size and is_equal_approx(game.song_rule.material.get_shader_parameter("stroke_scale"), 3.1), "A newly opened game reads all four saved song settings")
 	check_nameplates(game, 16.3, 0.8, 650, 21)
 	editor.reset_button.pressed.emit()
 	check_nameplates(menu, 13.5, 1.0, 325)
+	check_cover_shade(menu, 37)
 	check(editor.layout.song_title_weight == 730 and is_equal_approx(editor.layout.song_title_size_pt, 27.0), "Resetting nameplates preserves the saved information title style")
 	editor.song_sections.current_tab = 0
 	editor.reset_button.pressed.emit()
+	check_cover_shade(menu, 30)
+	check(shade_slider.value == 30 and shade_field.value == 30 and GuiLayout.read(layout_path).song_shade_percent == 37,
+			"Resetting song info restores the preview shade but waits for Save to change the game")
 	check(editor.layout.song_title_weight == 280 and is_equal_approx(editor.layout.song_title_size_pt, 20.3) and editor.layout.song_title_spacing == 1 and editor.layout.song_rule_thickness_percent == 100, "The song page restores the information title and divider defaults")
 	check_nameplates(menu, 13.5, 1.0, 325)
 	check(is_equal_approx(GuiLayout.read(layout_path).song_title_size_pt, 27.0) and is_equal_approx(GuiLayout.read(layout_path).dial_title_size_pt, 16.3) and editor.unsaved, "Restoring both groups of defaults waits for Save")
 	editor.save_button.pressed.emit()
 	game._reload_layout()
+	check_cover_shade(game, 30)
 	check_nameplates(game, 13.5, 1.0, 325)
 	check(game.song_title_label.get_theme_font_size("font_size") == title.get_theme_font_size("font_size") and is_equal_approx(game.song_rule.material.get_shader_parameter("stroke_scale"), 1.0), "Reloading the layout refreshes the currently selected song")
 	game.queue_free()

@@ -2,6 +2,7 @@
 /.godot/
 /android/.gradle/
 /android/build/
+/android/.build_version
 
 # Downloaded engine/export templates and build outputs.
 /.tools/
@@ -23,6 +24,7 @@ export_credentials.cfg
 *.jks
 *.p12
 *.pfx
+*.dpapi
 
 # Editor and operating-system files.
 /.idea/

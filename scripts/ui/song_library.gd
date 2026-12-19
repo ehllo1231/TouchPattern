@@ -11,9 +11,14 @@ const PREVIEW_LENGTH := PREVIEW_LEAD_IN + HIGHLIGHT_LENGTH
 
 # Recent selections and scores from earlier builds refer to the old chart paths.
 const RENAMED_CHARTS := {
-	"res://Songs/JAKDU/JAKDU (easy).json": "res://Songs/Frenzied Rite/Frenzied Rite (easy).json",
-	"res://Songs/JAKDU/JAKDU (normal).json": "res://Songs/Frenzied Rite/Frenzied Rite (normal).json",
-	"res://Songs/JAKDU/JAKDU.json": "res://Songs/Frenzied Rite/Frenzied Rite.json",
+	"res://Songs/Frenzied Rite/Frenzied Rite (easy).json": "res://Songs/RITEX/RITEX (easy).json",
+	"res://Songs/Frenzied Rite/Frenzied Rite (normal).json": "res://Songs/RITEX/RITEX (normal).json",
+	"res://Songs/Frenzied Rite/Frenzied Rite.json": "res://Songs/RITEX/RITEX.json",
+	"res://Songs/JAKDU/JAKDU (easy).json": "res://Songs/RITEX/RITEX (easy).json",
+	"res://Songs/JAKDU/JAKDU (normal).json": "res://Songs/RITEX/RITEX (normal).json",
+	"res://Songs/JAKDU/JAKDU.json": "res://Songs/RITEX/RITEX.json",
+	"res://Songs/Jump Tape/Jump Tape (easy).json": "res://Songs/Keep Me Jumping/Keep Me Jumping (easy).json",
+	"res://Songs/Jump Tape/Jump Tape (normal).json": "res://Songs/Keep Me Jumping/Keep Me Jumping (normal).json",
 	"res://Songs/Wanny's Castle/Wanny's Castle (easy).json": "res://Songs/Castle of Drazel/Castle of Drazel (easy).json",
 	"res://Songs/Wanny's Castle/Wanny's Castle (normal).json": "res://Songs/Castle of Drazel/Castle of Drazel (normal).json",
 }

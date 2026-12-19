@@ -67,6 +67,10 @@ var result_variant := OptionButton.new()
 var song_sections := TabContainer.new()
 var rank_settings := VBoxContainer.new()
 var level_settings := VBoxContainer.new()
+var record_settings := VBoxContainer.new()
+var record_variant := OptionButton.new()
+var sweep_hint := _hint("")
+var _rank_preview_accuracy := 100.0
 var level_choices := ButtonGroup.new()
 var rank_choices := ButtonGroup.new()
 var preview_song := OptionButton.new()
@@ -160,6 +164,13 @@ func _build_ui() -> void:
 	_add_control(game_settings, "demo_grid_size", "시범 그리드", AppStyle.TEXT, GuiLayout.MIN_GRID_SIZE, GuiLayout.MAX_GRID_SIZE, 1, "px")
 	_add_control(game_settings, "play_grid_size", "플레이 그리드", GameGrid.TEAL, GuiLayout.MIN_GRID_SIZE, GuiLayout.MAX_GRID_SIZE, 1, "px")
 	game_settings.add_child(_hint("2×2 그리드의 한 변 길이를 조절합니다.\n중심 위치는 유지됩니다.\n\n기준 화면: 540 × 960\n기본 크기: 260 × 260"))
+	var orbit_settings := VBoxContainer.new()
+	orbit_settings.add_theme_constant_override("separation", 12)
+	game_settings.add_child(orbit_settings)
+	orbit_settings.add_child(AppStyle.label("시범 타일 원호", 16))
+	_add_control(orbit_settings, "orbit_range_percent", "그라데이션 범위", AppStyle.TEXT, 0, 100, 1, "%")
+	_add_control(orbit_settings, "orbit_offset_y", "세로 이동", AppStyle.TEXT, -GuiLayout.MAX_ORBIT_OFFSET_Y, GuiLayout.MAX_ORBIT_OFFSET_Y, 1, "px")
+	orbit_settings.add_child(_hint("범위를 넓히면 원호가 위아래로 길어집니다. 0%에서는 양옆 마름모만 보입니다.\n세로 이동 값이 양수면 원호와 양옆 마름모가 함께 내려갑니다."))
 	var cue_settings := VBoxContainer.new()
 	game_settings.add_child(cue_settings)
 	cue_settings.add_child(AppStyle.label("전환 마름모", 16))
@@ -577,6 +588,8 @@ func _update_repeat_transport() -> void:
 
 
 func _build_song_settings() -> void:
+	# Keep all five tabs visible at once, including the record controls.
+	song_settings.custom_minimum_size.x = 330
 	song_settings.add_theme_constant_override("separation", 14)
 	song_settings.add_child(AppStyle.label("모든 곡에 적용", 14, AppStyle.MUTED))
 	var content := StyleBoxEmpty.new()
@@ -585,22 +598,24 @@ func _build_song_settings() -> void:
 	var active := AppStyle.box(Color("263c47"), 8, AppStyle.MINT)
 	var inactive := AppStyle.box(Color("192638"), 8, AppStyle.LINE)
 	for style in [active, inactive]:
-		style.content_margin_left = 8
-		style.content_margin_right = 8
+		style.content_margin_left = 6
+		style.content_margin_right = 6
 	song_sections.add_theme_stylebox_override("tab_selected", active)
 	song_sections.add_theme_stylebox_override("tab_unselected", inactive)
 	song_sections.add_theme_color_override("font_selected_color", AppStyle.MINT)
 	song_settings.add_child(song_sections)
 	var info := VBoxContainer.new()
 	var plates := VBoxContainer.new()
-	info.add_theme_constant_override("separation", 14)
+	info.add_theme_constant_override("separation", 8)
 	plates.add_theme_constant_override("separation", 8)
-	for section in [info, plates, rank_settings, level_settings]:
+	for section in [info, plates, rank_settings, level_settings, record_settings]:
 		song_sections.add_child(section)
 	song_sections.set_tab_title(0, "곡 정보")
 	song_sections.set_tab_title(1, "다이얼 네임판")
 	song_sections.set_tab_title(2, "랭크")
 	song_sections.set_tab_title(3, "난이도")
+	song_sections.set_tab_title(4, "기록")
+	_add_control(info, "song_shade_percent", "배경 암부 농도", AppStyle.TEXT, 0, 100, 1, "%")
 	_add_control(info, "song_title_weight", "곡명 글자 두께", AppStyle.TEXT, 100, 900, 10, "")
 	_add_control(info, "song_title_size_pt", "곡명 글자 크기", AppStyle.TEXT, GuiLayout.MIN_SONG_TITLE_PT, GuiLayout.MAX_SONG_TITLE_PT, 0.1, "pt")
 	_add_control(info, "song_title_spacing", "곡명 자간", AppStyle.TEXT, -1, 6, 0.1, "px")
@@ -615,6 +630,43 @@ func _build_song_settings() -> void:
 	plates.add_child(dial_preview_button)
 	_build_rank_settings()
 	_build_level_settings()
+	_build_record_settings()
+
+
+func _build_record_settings() -> void:
+	record_settings.add_theme_constant_override("separation", 6)
+	var row := HBoxContainer.new()
+	record_settings.add_child(row)
+	record_variant.add_item("FULL COMBO", RhythmSession.Achievement.FULL_COMBO)
+	record_variant.add_item("ALL PERFECT", RhythmSession.Achievement.ALL_PERFECT)
+	record_variant.accessibility_name = "달성 문구 미리보기"
+	record_variant.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	record_variant.custom_minimum_size.y = 40
+	record_variant.item_selected.connect(func(_index: int) -> void: _preview_record())
+	row.add_child(record_variant)
+	var replay := AppStyle.button("다시 보기", title_preview.record_heading.restart)
+	replay.focus_mode = Control.FOCUS_ALL
+	row.add_child(replay)
+	_add_control(record_settings, "song_achievement_seconds", "달성 문구 표시", AppStyle.TEXT,
+			GuiLayout.MIN_RECORD_HOLD, GuiLayout.MAX_RECORD_HOLD, 0.1, "초")
+	_add_control(record_settings, "song_best_record_seconds", "BEST RECORD 표시", AppStyle.TEXT,
+			GuiLayout.MIN_RECORD_HOLD, GuiLayout.MAX_RECORD_HOLD, 0.1, "초")
+	_add_control(record_settings, "song_record_fade_seconds", "문구 전환 시간", AppStyle.TEXT,
+			0, GuiLayout.MAX_RECORD_FADE, 0.1, "초")
+	_add_control(record_settings, "song_sweep_seconds", "반짝임 이동 시간", AppStyle.TEXT,
+			GuiLayout.MIN_RECORD_HOLD, GuiLayout.MAX_RECORD_HOLD, 0.01, "초")
+	record_settings.add_child(sweep_hint)
+	record_settings.add_child(_hint("전환 시간은 양방향에 각각 적용됩니다."))
+	record_settings.visibility_changed.connect(_preview_record)
+
+
+func _preview_record() -> void:
+	if record_settings.is_visible_in_tree():
+		title_preview.preview_achievement = record_variant.get_selected_id() as RhythmSession.Achievement
+		title_preview.preview_accuracy = 100.0 if title_preview.preview_achievement == RhythmSession.Achievement.ALL_PERFECT else 97.7
+	else:
+		title_preview.preview_achievement = RhythmSession.Achievement.NONE
+		title_preview.preview_accuracy = _rank_preview_accuracy
 
 
 func _build_level_settings() -> void:
@@ -679,7 +731,10 @@ func _build_rank_settings() -> void:
 				art.set_select_grade(rank, layout.rank_color(rank))
 		)
 		var sample := 100.0 if rank == "S" else (lower + upper) * 0.5
-		choice.pressed.connect(func() -> void: title_preview.preview_accuracy = sample)
+		choice.pressed.connect(func() -> void:
+			_rank_preview_accuracy = sample
+			title_preview.preview_accuracy = sample
+		)
 		choice.button_pressed = rank == "S"
 		rank_settings.add_child(choice)
 		upper = lower
@@ -695,7 +750,9 @@ func _song_preview_input(event: InputEvent) -> void:
 	var over_level := dial.is_diamond_at(local)
 	var art := title_preview.rank_art
 	var over_rank := art.is_visible_in_tree() and art.get_global_rect().grow(7.0 / preview_frame.scale.x).has_point(point)
-	preview_area.mouse_default_cursor_shape = CURSOR_POINTING_HAND if over_level or over_rank else CURSOR_ARROW
+	var heading := title_preview.record_heading
+	var over_heading := heading.is_visible_in_tree() and heading.get_global_rect().has_point(point)
+	preview_area.mouse_default_cursor_shape = CURSOR_POINTING_HAND if over_level or over_rank or over_heading else CURSOR_ARROW
 	if not event is InputEventMouseButton or event.button_index != MOUSE_BUTTON_LEFT or not event.pressed:
 		return
 	if over_level:
@@ -705,6 +762,10 @@ func _song_preview_input(event: InputEvent) -> void:
 	elif over_rank:
 		song_sections.current_tab = rank_settings.get_index()
 		size_sliders.song_rank_scale_percent.grab_focus()
+		preview_area.accept_event()
+	elif over_heading:
+		song_sections.current_tab = record_settings.get_index()
+		size_sliders.song_achievement_seconds.grab_focus()
 		preview_area.accept_event()
 
 
@@ -777,7 +838,7 @@ func _build_transition_settings() -> void:
 
 func _add_control(parent: VBoxContainer, key: String, caption: String, accent: Color, minimum: float, maximum: float, increment: float, unit: String) -> void:
 	var column := VBoxContainer.new()
-	column.add_theme_constant_override("separation", 8)
+	column.add_theme_constant_override("separation", 3 if parent == record_settings else 8)
 	parent.add_child(column)
 	var row := HBoxContainer.new()
 	column.add_child(row)
@@ -793,7 +854,8 @@ func _add_control(parent: VBoxContainer, key: String, caption: String, accent: C
 	spin.custom_minimum_size = Vector2(120, 40)
 	row.add_child(spin)
 	var slider := HSlider.new()
-	if song_settings.is_ancestor_of(parent):
+	# Keep wheel scrolling through the inspector from editing values on the way.
+	if song_settings.is_ancestor_of(parent) or parent == game_settings or game_settings.is_ancestor_of(parent):
 		slider.scrollable = false
 	slider.min_value = minimum
 	slider.max_value = maximum
@@ -1090,6 +1152,10 @@ func _change_fade_points(points: PackedVector2Array) -> void:
 
 func _sync_controls() -> void:
 	_sync_repeat_controls()
+	if layout.song_sweep_seconds > layout.song_achievement_seconds:
+		sweep_hint.text = "표시 시간에 맞춰 %.1f초 동안 반짝입니다." % layout.song_achievement_seconds
+	else:
+		sweep_hint.text = "반짝임이 왼쪽에서 오른쪽으로 한 번 지나갑니다."
 	sky_quality.select(clampi(layout.title_sky_quality, 0, 3))
 	fade_graph.configure(layout.fade_points(), RhythmSession.DIAMOND_LEAD_BEATS)
 	for key in size_spins:

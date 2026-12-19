@@ -41,6 +41,7 @@ var preview_level := 0:
 		preview_level = value
 		queue_redraw()
 var _titles := PackedStringArray()
+var _locked := PackedByteArray()
 var _charts: Array[Array] = []
 var _chart_order: Array[Array] = []
 var _selected_charts := PackedInt32Array()
@@ -78,6 +79,7 @@ var _dragged := false
 var _return_tap_point := Vector2.INF
 var _return_key: Key = KEY_NONE
 var _return_input_until := 0
+var _guard_burst := false
 var _repeat_return_press := false
 
 
@@ -177,6 +179,8 @@ func set_titles(titles: PackedStringArray, tracks: Array = [], difficulty: int =
 	_stop_snap()
 	_pointer = NO_POINTER
 	_titles = titles.duplicate()
+	_locked.resize(titles.size())
+	_locked.fill(0)
 	_charts.clear()
 	_chart_order.clear()
 	_selected_charts.clear()
@@ -207,6 +211,12 @@ func set_titles(titles: PackedStringArray, tracks: Array = [], difficulty: int =
 	_destination = 0
 	_set_difficulty_color(false)
 	_set_phase(0.0)
+	_update_accessible_name()
+
+
+func set_locked(rows: PackedByteArray) -> void:
+	_locked = rows
+	_refresh()
 	_update_accessible_name()
 
 
@@ -484,6 +494,7 @@ func _refresh() -> void:
 		panel.material.set_shader_parameter("bar_size", rect.size)
 		panel.material.set_shader_parameter("focus_amount", focus)
 		panel.material.set_shader_parameter("playable", chart_index(song) >= 0)
+		panel.material.set_shader_parameter("locked", bool(_locked[song]))
 		var title_scale := lerpf(1.0, _focused_title_scale, focus)
 		label.text = _titles[song]
 		label.scale = Vector2.ONE * (title_scale / _title_units)
@@ -627,11 +638,12 @@ func _gui_input(event: InputEvent) -> void:
 	accept_event()
 
 
-func ignore_repeated_return_input(viewport_point: Vector2, key: Key) -> void:
+func ignore_repeated_return_input(viewport_point: Vector2, key: Key, guard_burst := false) -> void:
 	if not viewport_point.is_finite() and key == KEY_NONE:
 		return
 	_return_tap_point = viewport_point
 	_return_key = key
+	_guard_burst = guard_burst
 	# Library layout and its first render can take longer than a double tap.
 	# Protect the handoff immediately, then start the interval on its first frame.
 	_return_input_until = -1
@@ -651,6 +663,8 @@ func _input(event: InputEvent) -> void:
 		var key: Key = event.physical_keycode if event.physical_keycode != KEY_NONE else event.keycode
 		if key == _return_key and _in_return_window():
 			get_viewport().set_input_as_handled()
+			if _guard_burst:
+				return
 		_return_input_until = 0
 	elif event is InputEventJoypadButton:
 		_return_input_until = 0
@@ -665,7 +679,8 @@ func _begin_pointer(pointer: int, point: Vector2) -> void:
 	_pressed_at = Time.get_ticks_msec()
 	var viewport_point := get_global_transform_with_canvas() * point
 	_repeat_return_press = _in_return_window() and viewport_point.distance_to(_return_tap_point) <= DRAG_SLOP
-	_return_input_until = 0
+	if not (_repeat_return_press and _guard_burst):
+		_return_input_until = 0
 	_press_phase = _phase
 	_pressed_target = _target_at(point)
 	_dragged = false
@@ -676,6 +691,7 @@ func _move_pointer(pointer: int, point: Vector2) -> void:
 	if _pointer != pointer:
 		return
 	if not _dragged and point.distance_to(_press_position) > DRAG_SLOP:
+		_return_input_until = 0
 		_dragged = true
 	if _dragged and _titles.size() > 1:
 		var pitch := maxf(1.0, size.y * RADIUS_RATIO * sin(SLOT_ANGLE))
@@ -714,6 +730,8 @@ func _tap_target(target: Vector2i) -> void:
 
 func _update_accessible_name() -> void:
 	accessibility_name = "곡 선택" if selected < 0 else "곡 선택 · " + _titles[selected]
+	if selected >= 0 and _locked[selected]:
+		accessibility_name += " · 잠김 · 정식판 구매 또는 복원"
 	var chart := chart_index(selected)
 	if chart >= 0:
 		var entry: Dictionary = _charts[selected][chart]

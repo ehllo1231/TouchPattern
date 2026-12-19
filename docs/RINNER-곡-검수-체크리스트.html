@@ -1,0 +1,181 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RINNER 곡 검수 체크리스트</title>
+<style>
+  @font-face {
+    font-family: RinnerKR;
+    src: local("Noto Sans KR"), local("Malgun Gothic"), local("Apple SD Gothic Neo"),
+         url("../assets/fonts/NotoSansKR.ttf");
+    font-display: block;
+  }
+  * { box-sizing: border-box }
+  body {
+    margin: 0;
+    background: radial-gradient(ellipse at 30% 0, #1b1b36, transparent 65%), #0d0e18;
+    min-height: 100vh;
+    color: #f5f5ff;
+    font: 15px/1.45 "Segoe UI", Arial, RinnerKR, sans-serif;
+    font-variant-numeric: tabular-nums;
+  }
+  main { width: min(920px, 94%); margin: auto; padding: 4vh 0 24px }
+  header, footer, .brand, .summary { display: flex; align-items: center; gap: 10px }
+  header, footer, .summary { justify-content: space-between }
+  header { align-items: flex-end; margin-bottom: 22px }
+  .brand { font-size: 13px; font-weight: 800; letter-spacing: .23em; color: #c2b5ff }
+  h1 { margin: 5px 0 0; font-size: clamp(21px, 4vw, 30px); letter-spacing: -.045em }
+  .progress { width: 28%; margin-bottom: 6px }
+  .summary, footer { color: #afb3cc; font-size: 13px }
+  .summary span, #songs { font-family: RinnerKR, sans-serif }
+  output { font-size: 16px; color: #f5f5ff; font-weight: 700 }
+  progress { display: block; width: 100%; height: 6px; margin-top: 9px; border: 0; border-radius: 4px; overflow: hidden; background: #34344d }
+  progress::-webkit-progress-bar { background: #34344d }
+  progress::-webkit-progress-value { background: #73e6d4 }
+  progress::-moz-progress-bar { background: #73e6d4 }
+  table { width: 100%; table-layout: fixed; border-spacing: 0; border: 1px solid #34344b; border-radius: 14px; background: #161725 }
+  th, td { padding: 0; text-align: center }
+  tr > :first-child { width: 36%; text-align: left; padding: 0 0 0 22px }
+  tr > :nth-child(2) { --tone: #69e3cf }
+  tr > :nth-child(3) { --tone: #bea6ff }
+  tr > :nth-child(4) { --tone: #ffc379 }
+  tr > :nth-child(5) { --tone: #ff8b9e }
+  thead th { position: sticky; top: 0; z-index: 1; height: 46px; color: var(--tone, #c9cbe0); font-size: 13px; background: #222337 }
+  thead th:first-child { border-radius: 13px 0 0 0 }
+  thead th:last-child { border-radius: 0 13px 0 0 }
+  tbody th, td { border-top: 1px solid #292a3d }
+  tbody th { font-weight: 600; word-break: keep-all; overflow-wrap: anywhere }
+  tbody tr:hover { background: #ffffff04 }
+  .index { display: inline-block; width: 34px; color: #868ba6; font: 12px monospace }
+  label { display: flex; align-items: center; justify-content: center; gap: 9px; min-height: clamp(46px, 6.3vh, 60px); cursor: pointer; user-select: none; color: #c5c7dc; font-size: 13px }
+  input {
+    appearance: none;
+    width: 21px; height: 21px; margin: 0;
+    border: 1.5px solid #8085a2; border-radius: 6px;
+    display: grid; place-items: center; cursor: inherit;
+  }
+  label:hover input:enabled { border-color: var(--tone) }
+  input:focus-visible { outline: 2px solid white; outline-offset: 3px }
+  input:checked { background: var(--tone); border-color: var(--tone) }
+  input:checked::after { content: ""; width: 5px; height: 10px; border: solid #141524; border-width: 0 2px 2px 0; transform: translateY(-1px) rotate(45deg) }
+  label:has(:checked) { color: var(--tone); background: color-mix(in srgb, var(--tone) 7%, transparent) }
+  label:has(:disabled) { cursor: not-allowed }
+  input:disabled { background: #212233; border-color: #343549 }
+  input:disabled::after { content: ""; width: 9px; height: 2px; background: #666a83 }
+  footer { margin: 14px 2px; flex-wrap: wrap }
+  @media (max-width: 620px) {
+    header { flex-wrap: wrap; margin-bottom: 12px }
+    .progress { width: 100% }
+    tr > :first-child { width: 34%; padding-left: 9px }
+    thead th { font-size: clamp(10px, 2.7vw, 13px); height: 40px }
+    tbody th { font-size: 13px }
+    .index { display: none }
+    label { flex-direction: column; min-height: 60px; gap: 2px; font-size: 11px }
+    footer { font-size: 12px }
+  }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div>
+      <div class="brand">
+        <svg width="25" height="22" viewBox="0 0 25 22" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true">
+          <path d="M2 9v4 M7 5v12 M12 2v18 M17 7v8 M22 9v4"/>
+        </svg>
+        RINNER
+      </div>
+      <h1>곡 검수 체크리스트</h1>
+    </div>
+    <div class="progress">
+      <div class="summary"><span>검수 완료</span> <output></output></div>
+      <progress aria-label="채보 검수 진행률" value="0"></progress>
+    </div>
+  </header>
+  <table aria-label="곡별 난이도 검수">
+    <thead>
+      <tr><th scope="col" id="songs">곡명</th><th scope="col">EASY</th><th scope="col">NORMAL</th><th scope="col">HARD</th><th scope="col">EX-HARD</th></tr>
+    </thead>
+    <tbody></tbody>
+  </table>
+  <footer>
+    <span>− 표시가 있는 칸은 채보가 없어요.</span>
+    <span id="save" role="status">이 브라우저에 자동 저장</span>
+  </footer>
+  <noscript>체크리스트를 사용하려면 JavaScript를 켜 주세요.</noscript>
+</main>
+<script>
+  // Songs 폴더의 곡명과 난이도별 레벨. null은 채보 없음.
+  const songs = [
+    ["Castle of Drazel", 3, 6, null, null],
+    ["Electric Dreams", 3, 6, 7, null],
+    ["Keep Me Jumping", 2, 5, null, null],
+    ["MAL-F", 5, 7, 9, null],
+    ["Neon Nights", 2, 4, null, null],
+    ["RITEX", 4, 7, 9, null],
+    ["Spin Me Around", 1, 6, null, null],
+    ["夜明けごっこ", 3, 5, 7, null],
+    ["影だけ笑う", 2, 5, null, null],
+    ["마음대로 안 되나요", 2, 5, null, null],
+    ["해가 지는 게 아쉬웠는데", 1, 4, null, null]
+  ];
+  const body = document.querySelector("tbody");
+  const headers = document.querySelector("thead tr").cells;
+  document.querySelector("#songs").textContent = "곡명 · " + songs.length + "곡";
+  songs.forEach(([title, ...levels], index) => {
+    const row = body.insertRow();
+    const name = document.createElement("th");
+    name.scope = "row";
+    const number = document.createElement("span");
+    number.className = "index";
+    number.setAttribute("aria-hidden", "true");
+    number.textContent = String(index + 1).padStart(2, "0");
+    name.append(number, title);
+    row.append(name);
+    levels.forEach((level, i) => {
+      const difficulty = headers[i + 1].textContent;
+      const label = document.createElement("label");
+      const box = document.createElement("input");
+      box.type = "checkbox";
+      box.autocomplete = "off";
+      box.disabled = level === null;
+      box.value = title + "/" + difficulty;
+      const detail = box.disabled ? "채보 없음" : "Lv. " + level;
+      box.setAttribute("aria-label", title + " " + difficulty + " " + detail);
+      label.append(box);
+      if (box.disabled) label.title = detail;
+      else label.append(detail);
+      row.insertCell().append(label);
+    });
+  });
+
+  const key = "rinner.songReview.v1";
+  const boxes = [...body.querySelectorAll("input:enabled")];
+  const progress = document.querySelector("progress");
+  progress.max = boxes.length;
+  function update() {
+    const done = boxes.filter(box => box.checked).map(box => box.value);
+    progress.value = done.length;
+    document.querySelector("output").textContent = done.length + " / " + boxes.length;
+    return done;
+  }
+  function showSaveError() {
+    document.querySelector("#save").textContent = "자동 저장 불가 · 이 창에서만 유지됩니다.";
+  }
+  try {
+    const entries = JSON.parse(localStorage.getItem(key) || "[]");
+    const saved = new Set(entries.map(value => value
+      .replace(/^Frenzied Rite\//, "RITEX/")
+      .replace(/^Jump Tape\//, "Keep Me Jumping/")));
+    for (const box of boxes) box.checked = saved.has(box.value);
+  } catch { showSaveError(); }
+  update();
+  body.addEventListener("change", () => {
+    const done = update();
+    try { localStorage.setItem(key, JSON.stringify(done)); }
+    catch { showSaveError(); }
+  });
+</script>
+</body>
+</html>

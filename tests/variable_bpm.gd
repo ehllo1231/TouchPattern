@@ -77,7 +77,39 @@ func wait_for_analysis(maker: ChartMaker) -> void:
 	check(maker._beat_analysis_thread == null, "Analysis completes")
 
 
+func check_drum_timing() -> void:
+	var fixed := {"bpm": 120.0, "offset_seconds": 0.0}
+	var points: Array[Vector2] = []
+	var drums: Array[Vector2] = []
+	for i in 33:
+		var time := i * 0.5
+		drums.append(Vector2(time, 0.04))
+		if i == 8:
+			time -= 0.065
+		elif i == 13 or (i >= 18 and i < 25):
+			time += 0.030
+		points.append(Vector2(i, time))
+	var bass := BpmDetector.NewSongGrid.from_times(points, 0.0002)
+	var sparse := BpmDetector.Competition._check_drum_intervals(bass, fixed, drums.slice(6, 11), 16.0, 0.0)
+	check(sparse == bass, "A handful of cymbal hits cannot move the beat")
+	var timing := BpmDetector.Competition._check_drum_intervals(bass, fixed, drums, 16.0, 0.0)
+	check(absf(TouchChart.beat_to_seconds(timing, 8) - 4.0) < 0.001, "Use the steady drum pulse at a short-long reversal")
+	check(absf(TouchChart.beat_to_seconds(timing, 13) - 6.53) < 0.001, "Keep an isolated small accent")
+	check(absf(TouchChart.beat_to_seconds(timing, 21) - 10.5) < 0.001, "Keep time through a sustained bass displacement")
+
+
 func run() -> void:
+	check_drum_timing()
+	# The pickup is longer than the following beats. Reconstruct the silent
+	# lead-in without moving any of the measured pulses or double-shifting it.
+	var measured := {"offset_seconds": 0.38, "bpm": 100.0, "bpm_changes": [{"beat": 1.0, "bpm": 120.0}, {"beat": 9.5, "bpm": 130.0}]}
+	var authored := {"offset_seconds": -0.10, "bpm": 120.0}
+	var anchored := BpmDetector.NewSongGrid.on_chart(measured, authored, 0.0)
+	check(absf(anchored.offset_seconds + 0.120) < 0.0005, "An uneven pickup does not define the silent beat before it")
+	for pulse in [0.0, 1.0, 9.5, 22.0]:
+		check(absf(TouchChart.beat_to_seconds(anchored, pulse + 1.0) - TouchChart.beat_to_seconds(measured, pulse)) < 0.001, "Retain attack time at %s" % pulse)
+	var later := BpmDetector.NewSongGrid.on_chart(measured, {"offset_seconds": 1.48, "bpm": 120.0}, 0.0)
+	check(later.bpm == 120.0 and later.bpm_changes[0].beat == 7.5 and measured.bpm_changes[0].beat == 1.0, "Trim earlier sections without mutating the source map")
 	var chart := {"offset_seconds": -0.13, "bpm": 120.0, "bpm_changes": [{"beat": 3.5, "bpm": 150}, {"beat": 9, "bpm": 80}]}
 	for point: Vector2 in [Vector2(-1, -0.63), Vector2(3.5, 1.62), Vector2(5, 2.22), Vector2(9, 3.82), Vector2(10, 4.57)]:
 		check(absf(TouchChart.beat_to_seconds(chart, point.x) - point.y) < 0.00001, "Piecewise time at beat %s" % point.x)

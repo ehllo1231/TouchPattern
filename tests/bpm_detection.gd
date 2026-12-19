@@ -113,7 +113,9 @@ func _run() -> void:
 	var reference_tracks := {
 		"res://assets/audio/first_echo.wav": 112.0,
 		"res://Songs/Electric Dreams/Electric Dreams.mp3": 117.97,
-		"res://Songs/Jump Tape/Jump Tape.mp3": 122.0,
+		# 398 independently measured attacks span 483 eighths at 250 ms
+		# per eighth. The opening interval alone would suggest 122 BPM.
+		"res://Songs/Keep Me Jumping/Keep Me Jumping.mp3": 120.0,
 		"res://Songs/夜明けごっこ/夜明けごっこ.mp3": 142.021,
 	}
 	for audio_path: String in reference_tracks:

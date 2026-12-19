@@ -92,6 +92,10 @@ func analyze_new_song(audio: AudioStream, preferred_bpm: float) -> Dictionary:
 	var sampled := _read_envelope(audio, INF, true)
 	if not str(sampled.error).is_empty():
 		return sampled
+	return _measure_grid(audio, preferred_bpm, sampled)
+
+
+func _measure_grid(audio: AudioStream, preferred_bpm: float, sampled: Dictionary, current: Dictionary = {}, phase: float = 0.0, treble: Dictionary = {}) -> Dictionary:
 	var peaks := _onsets(sampled.envelope, sampled.time_scale)
 	var first := float(sampled.envelope[0])
 	if first >= 0.025 and first > sampled.envelope[1] and (peaks.is_empty() or peaks[0].x > 0.06):
@@ -123,7 +127,7 @@ func analyze_new_song(audio: AudioStream, preferred_bpm: float) -> Dictionary:
 		if info.get("steady", false):
 			return initial if _report(100) else {"error": "cancelled"}
 	sampled.erase("samples")
-	var high := TreblePulseGrid.measure(audio, _report)
+	var high := treble if not treble.is_empty() else TreblePulseGrid.measure(audio, _report)
 	if high.has("error"):
 		return high
 	var treble_bpm := 0.0
@@ -138,7 +142,33 @@ func analyze_new_song(audio: AudioStream, preferred_bpm: float) -> Dictionary:
 			return fast
 		treble_bpm = fast.get("bpm", coarse.get("bpm", 0.0))
 	var kind: String = "drums" if info.get("repeated", false) else info.get("source", "bass")
-	return _choose_grid(initial, kind, wide, bass, peaks, high, treble_bpm, audio.get_length(), sampled, clampf(preferred_bpm, MIN_BPM, MAX_BPM))
+	var timing := _choose_grid(initial, kind, wide, bass, peaks, high, treble_bpm, audio.get_length(), sampled, clampf(preferred_bpm, MIN_BPM, MAX_BPM), info)
+	if current.is_empty() or timing.get("bpm_changes", []).is_empty():
+		return timing
+	return _fit_chart_grid(timing, current, phase, audio.get_length(), bass, peaks, high, info.get("winner") == "bass")
+
+
+func _fit_chart_grid(timing: Dictionary, current: Dictionary, phase: float, duration: float, bass: Array[Vector2], peaks: Array[Vector2], high: Dictionary, check_drums: bool) -> Dictionary:
+	var measured := NewSongGrid.on_chart(timing, current, phase)
+	if measured.is_empty() or measured.offset_seconds >= duration or absf(measured.offset_seconds) > 600.0:
+		return {}
+	# Only move an authored origin within the fine-alignment window. Do not
+	# accept an octave change or an unrelated pulse just because it is dense.
+	var period := 60.0 / float(current.bpm)
+	var mean_period := (duration - float(measured.offset_seconds)) / TouchChart.seconds_to_beat(measured, duration)
+	if absf(measured.offset_seconds - current.offset_seconds) > minf(MAX_OFFSET_SHIFT, period * 0.20) or absf(mean_period / period - 1.0) > 0.20:
+		return {}
+	if check_drums:
+		measured = Competition.check_bass_timing(measured, current, high, duration, phase)
+	var upper: Array[Vector2] = []
+	if high.has("peaks"):
+		upper = high.peaks
+	var old_score := Competition.score(current, duration, bass, peaks, upper, phase)
+	var new_score := Competition.score(measured, duration, bass, peaks, upper, phase)
+	if not is_finite(new_score) or new_score <= old_score + 0.01:
+		return {}
+	measured.measured_grid = true
+	return measured
 
 
 func _low_grid(audio: AudioStream, preferred_bpm: float, fixed: Dictionary, peaks: Array[Vector2], bass: Array[Vector2], secondary: Array[Vector2], samples: PackedVector2Array, sample_rate: float, wide: Dictionary, info: Dictionary) -> Dictionary:
@@ -187,7 +217,7 @@ func _low_grid(audio: AudioStream, preferred_bpm: float, fixed: Dictionary, peak
 # Every candidate is judged on the same three sets of observations. In
 # particular, fitting hundreds of low-frequency peaks does not make them
 # the correct clock for a syncopated bass part.
-func _choose_grid(initial: Dictionary, kind: String, wide: Dictionary, bass: Array[Vector2], peaks: Array[Vector2], high: Dictionary, high_bpm: float, duration: float, sampled: Dictionary, preferred: float) -> Dictionary:
+func _choose_grid(initial: Dictionary, kind: String, wide: Dictionary, bass: Array[Vector2], peaks: Array[Vector2], high: Dictionary, high_bpm: float, duration: float, sampled: Dictionary, preferred: float, selection: Dictionary = {}) -> Dictionary:
 	var candidates := {}
 	if initial.has("offset_seconds"):
 		candidates[kind] = initial
@@ -207,7 +237,11 @@ func _choose_grid(initial: Dictionary, kind: String, wide: Dictionary, bass: Arr
 			other.offset_seconds += -half if regular.offset_seconds >= half else half
 			var first_score := Competition.score(regular, duration, bass, peaks, treble)
 			var other_score := Competition.score(other, duration, bass, peaks, treble)
-			candidates["regular"] = other if other_score > first_score else regular
+			var chosen := other if other_score > first_score else regular
+			var earlier := regular if regular.offset_seconds < other.offset_seconds else other
+			if chosen.offset_seconds > earlier.offset_seconds and Competition.opening_accent(earlier.offset_seconds, half, bass, peaks, treble):
+				chosen = earlier
+			candidates["regular"] = chosen
 		var tracked := TreblePulseGrid.track(high.edges, high_bpm, duration, {}, treble, 0.0, info)
 		if tracked.is_empty():
 			tracked = TreblePulseGrid.track_drift(treble, high_bpm, duration, _report.bind(96))
@@ -223,10 +257,15 @@ func _choose_grid(initial: Dictionary, kind: String, wide: Dictionary, bass: Arr
 			rates[name] = TouchChart.seconds_to_beat(timing, duration) * 60.0 / span
 	var winner := ""
 	var best := -INF
+	# Only compare slot coverage when a continuous eighth-note train
+	# is independently audible. Sparse hats need not define the beat.
+	var continuous := candidates.has("regular") and Competition.eighth_coverage(candidates.regular, duration, treble) >= 0.90
 	for name: String in rates:
 		if not _report(96):
 			return {"error": "cancelled"}
 		var quality := Competition.score(candidates[name], duration, bass, peaks, treble)
+		if continuous:
+			quality += 0.15 * Competition.eighth_coverage(candidates[name], duration, treble)
 		for rate: float in rates.values():
 			if absf(rates[name] / rate - 2.0) < 0.1 or absf(rates[name] / rate - 0.5) < 0.025:
 				quality *= 0.7 + 0.3 * _tempo_prior(rates[name], preferred)
@@ -236,12 +275,16 @@ func _choose_grid(initial: Dictionary, kind: String, wide: Dictionary, bass: Arr
 			best = quality
 	if winner.is_empty():
 		return initial
+	selection.winner = winner
 	var selected: Dictionary = candidates[winner]
 	var refined := {}
 	match winner:
 		"regular", "treble":
 			var locked := int(info.get("locked_until", -1)) if winner == "treble" else -1
-			refined = Competition.subdivide(selected, high, duration, _report.bind(98), false, locked)
+			var guide := PackedFloat64Array()
+			if winner == "treble" and locked < 0 and candidates.has("regular"):
+				guide = Competition.drift_guide(selected, candidates.regular, duration)
+			refined = Competition.subdivide(selected, high, duration, _report.bind(98), false, locked, guide)
 		"drums":
 			if not treble.is_empty():
 				refined = Competition.subdivide(selected, high, duration, _report.bind(98), true)
@@ -259,6 +302,8 @@ func _bass_attacks(level: PackedFloat32Array, time_scale: float = 1.0, secondary
 # Compare the phase of the pulse in successive windows. A constant offset
 # rotates every window equally, even when beat zero is far from the first kick.
 func _grid_drifts(peaks: Array[Vector2], period: float) -> bool:
+	if peaks.is_empty():
+		return false
 	var window := 8.0 * period
 	var start := peaks[0].x
 	var reference := NAN
@@ -279,7 +324,7 @@ func _grid_drifts(peaks: Array[Vector2], period: float) -> bool:
 			var midpoint := previous + angle_difference(previous, angle) * 0.5
 			if not is_finite(reference):
 				reference = midpoint
-			elif absf(angle_difference(reference, midpoint)) * period / TAU > 0.080:
+			elif absf(angle_difference(reference, midpoint)) * period / TAU > 0.020:
 				return true
 		previous = angle
 	return false
@@ -343,15 +388,22 @@ func analyze_changes(audio: AudioStream, preferred_bpm: float, offset: float, ch
 	# Recheck an existing subdivision map against the offbeats before
 	# replacing it with a new section fit based solely on quarters.
 	var subdivisions := changes.any(func(c: Dictionary) -> bool: return not is_equal_approx(c.beat - phase, roundf(c.beat - phase)))
-	var sampled := _read_envelope(audio, INF, subdivisions)
+	var sampled := _read_envelope(audio, INF, subdivisions or changes.is_empty())
 	if not str(sampled.error).is_empty():
 		return sampled
-	sampled.erase("samples")
 	var peaks := _onsets(sampled.envelope, sampled.time_scale)
+	var current := {"bpm": preferred_bpm, "offset_seconds": offset, "bpm_changes": changes}
+	# A populated fixed-tempo chart can have local timing errors too small
+	# for a section fit. Give it the same attack analysis as a blank draft.
+	# Preserve clear step changes, including intentional half/double time.
+	if changes.is_empty() and _accent_map(_accents(peaks, 0.85), TouchChart.beat_to_seconds(current, phase)).is_empty():
+		var measured := _measure_grid(audio, preferred_bpm, sampled, current, phase)
+		if measured.get("measured_grid", false) or measured.get("error") == "cancelled":
+			return measured
+	sampled.erase("samples")
 	var duration := audio.get_length()
 	# Fit the recurring pulse in its own beat coordinates. A pattern can
 	# start at e.g. 3.5 and have notes every whole beat from there.
-	var current := {"bpm": preferred_bpm, "offset_seconds": offset, "bpm_changes": changes}
 	var result := _analyze_map(audio, sampled.envelope, peaks, current, phase)
 	if not str(result.error).is_empty() or result.get("kept_timing", false):
 		return result
@@ -766,6 +818,15 @@ func align_offset(audio: AudioStream, bpm: float, offset_hint: float, changes: A
 		if candidate.get("votes", 0) > 0:
 			candidates.append(candidate)
 	var best := Competition.choose_shift(candidates, timing, phase, audio.get_length(), bass, peaks, high)
+	# A fixed grid can look aligned on average while the first beat and
+	# later sections disagree. Use the measured origin in that case, but
+	# never replace the tempo map from the fine-alignment button.
+	if changes.is_empty() and _grid_drifts(peaks, period):
+		var measured := _measure_grid(audio, bpm, sampled.duplicate(), timing, phase, treble)
+		if measured.get("error") == "cancelled":
+			return measured
+		if measured.get("measured_grid", false):
+			return {"error": "", "offset_seconds": measured.offset_seconds, "grid_drifts": true}
 	if best.has("delta"):
 		var delta := float(best.delta)
 		if changes.is_empty():

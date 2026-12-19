@@ -434,7 +434,13 @@ func _load_chart(path: String, from_phrase: int = -1) -> void:
 	detail_label.text = "%s · %s BPM%s" % [str(chart.get("artist", "TouchPattern")), str(chart.bpm), " · AUTO" if auto_mode else ""]
 	timing_spin.set_value_no_signal(offset_ms)
 	_reset_session()
-	note_sounds.prepare_demo_mix(stream, session.demo_times, _music_end_seconds())
+	var music_end := _music_end_seconds()
+	var auto_times := PackedFloat64Array()
+	if auto_mode and note_sounds.config.input_enabled:
+		for note in session.notes:
+			if note.time >= 0.0 and note.time < music_end:
+				auto_times.append(note.time)
+	note_sounds.prepare_demo_mix(stream, session.demo_times, music_end, false, auto_times)
 	progress.value = 0.0
 	var first := from_phrase if from_phrase >= 0 and from_phrase < chart.phrases.size() else 0
 	_set_phase("wait" if chart.phrases[first].get("rest", false) else "demo", first)
@@ -704,7 +710,11 @@ func _judged(kind: String, cell: int, error_ms: float) -> void:
 	if _showing_rest():
 		return
 	if auto_mode and not preview_mode and kind in ["PERFECT", "GOOD", "OK"]:
-		note_sounds.play_input()
+		# AUTO resolves in time order. Only the silent tail or a missing
+		# synchronized track needs a live clap from the judgment frame.
+		var mix := note_sounds.demo_mix
+		var onset := float(session.notes[session.resolved - 1].time)
+		note_sounds.play_input(mix != null and mix.stream_count > 2 and onset >= 0.0 and onset < _music_end_seconds())
 	input_pad.show_judgment(cell, kind)
 	if detailed_judgment:
 		timing_readout.show_judgment(kind, error_ms)
